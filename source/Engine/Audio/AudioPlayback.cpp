@@ -111,25 +111,22 @@ int AudioPlayback::RequestSamples(int samples, bool loop, int sample_to_loop_to)
 			Uint8* buffer = Buffer + (totalObtained * AudioManager::BytesPerSample);
 			int remaining = samples - totalObtained;
 
-			// If GetSamples returns zero, and this audio is supposed to loop,
-			// then seek to 'sample_to_loop_to' and call GetSamples again.
+			// If GetSamples returns zero, usually simply because there are no more samples, then
+			// return REQUEST_EOF if 'loop' is false; otherwise, seek to 'sample_to_loop_to' and
+			// try again. If for some reason GetSamples returns zero again, handle that too.
 			int num_samples = SoundData->GetSamples(buffer, remaining, LoopIndex);
 			if (num_samples == 0 && loop) {
 				SoundData->SeekSample(sample_to_loop_to);
 				num_samples = SoundData->GetSamples(buffer, remaining, LoopIndex);
 			}
 
-			// If GetSamples returns zero again:
 			if (num_samples == 0) {
 				if (totalObtained == 0) {
-					// This 'while' never obtained any sample data.
-					// It can happen if there is no more audio to play, or if
-					// or if the SoundFormat had an error obtaining samples.
+					// This never obtained any sample data, so return REQUEST_EOF.
 					return AudioManager::REQUEST_EOF;
 				}
 				else {
-					// Some sample data was obtained, so break out and return
-					// the amount.
+					// If some sample data was obtained, then break.
 					break;
 				}
 			}
