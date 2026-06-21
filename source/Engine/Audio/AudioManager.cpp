@@ -780,7 +780,7 @@ bool AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, fl
 		break;
 	// Normal
 	default:
-		if (speed == 0x10000) {
+		if (speed == 0x10000 && (bytes / bytesPerSample) == DeviceFormat.samples) {
 			if (!doPanning) {
 				SDL_MixAudioFormat(stream,
 					playback->Buffer,
