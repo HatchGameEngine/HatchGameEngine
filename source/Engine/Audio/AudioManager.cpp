@@ -227,6 +227,7 @@ void AudioManager::UpdateChannelPlayer(AudioPlayback* playback, ISound* sound) {
 		playback->SoundData->Samples.shrink_to_fit();
 	}
 
+	// FIXME: Shouldn't this be SeekSample(0)?
 	playback->SoundData->SampleIndex = 0;
 }
 
@@ -348,12 +349,18 @@ void AudioManager::PushMusic(ISound* music,
 
 	AudioManager::Unlock();
 }
+void AudioManager::RefreshMusicPosition() {
+	if (MusicStack.size() > 0) {
+		MusicStack[0]->RefreshPosition();
+	}
+}
 void AudioManager::RemoveMusic() {
 	AudioManager::Lock();
 	if (MusicStack.size() > 0) {
 		delete MusicStack[0];
-		MusicStack.erase(MusicStack.begin());
+		MusicStack.pop_front();
 	}
+	RefreshMusicPosition();
 	AudioManager::Unlock();
 }
 void AudioManager::RemoveMusic(ISound* music) {
@@ -362,6 +369,7 @@ void AudioManager::RemoveMusic(ISound* music) {
 		if (MusicStack[i]->Audio == music) {
 			delete MusicStack[i];
 			MusicStack.erase(MusicStack.begin() + i);
+			RefreshMusicPosition();
 			i--;
 		}
 	}
@@ -678,6 +686,8 @@ bool AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, fl
 		advanceReadIndex = len - bytes;
 	}
 
+	playback->SampleIndex = playback->SoundData->SampleIndex;
+
 	// Do volume mixing
 	if (audio->VolumeEffect.Active) {
 		audio->VolumeEffect.Update(effectTick);
@@ -841,6 +851,7 @@ void AudioManager::AudioCallback(void* data, Uint8* stream, int len) {
 				    audio, stream, len, MusicVolume * MasterVolume)) {
 				delete audio;
 				MusicStack.pop_front();
+				RefreshMusicPosition();
 			}
 		}
 	}

@@ -11,6 +11,7 @@ class AudioManager {
 private:
 	static bool UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier);
 	static void UpdateChannelPlayer(AudioPlayback* playback, ISound* sound);
+	static void RefreshMusicPosition();
 
 public:
 	static SDL_AudioDeviceID Device;

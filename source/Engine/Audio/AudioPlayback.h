@@ -14,6 +14,7 @@ public:
 	Uint8* UnconvertedSampleBuffer = NULL;
 	Uint32 BufferedSamples = 0;
 	SDL_AudioSpec Format;
+	size_t SampleIndex = 0;
 	size_t BytesPerSample = 0;
 	size_t RequiredSamples = 0;
 	size_t DeviceBytesPerSample = 0;

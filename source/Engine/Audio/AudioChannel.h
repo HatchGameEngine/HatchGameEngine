@@ -61,6 +61,12 @@ struct AudioChannel {
 	AudioChannelEffect FadeEffect;
 	bool StopAfterFadeOut = false;
 
+	void RefreshPosition() {
+		if (Playback && Playback->SoundData) {
+			Playback->SoundData->SeekSample(Playback->SampleIndex);
+		}
+	}
+
 	float GetVolume() {
 		float finalVolume = Volume;
 
