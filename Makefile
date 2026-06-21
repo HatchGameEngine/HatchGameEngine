@@ -27,6 +27,7 @@ CFILES := \
 	source/Libraries/stb_vorbis.c
 CPPFILES := \
 	source/Engine/Application.cpp \
+	source/Engine/Audio/AudioChannel.cpp \
 	source/Engine/Audio/AudioManager.cpp \
 	source/Engine/Audio/AudioPlayback.cpp \
 	source/Engine/Bytecode/Bytecode.cpp \

@@ -43,7 +43,8 @@ struct AudioChannelEffect {
 	}
 };
 
-struct AudioChannel {
+class AudioChannel {
+public:
 	ISound* Audio = nullptr;
 	AudioPlayback* Playback = nullptr;
 	bool Loop = false;
@@ -61,42 +62,20 @@ struct AudioChannel {
 	AudioChannelEffect FadeEffect;
 	bool StopAfterFadeOut = false;
 
-	void RefreshPosition() {
-		if (Playback && Playback->SoundData) {
-			Playback->SoundData->SeekSample(Playback->SampleIndex);
-		}
-	}
+	unsigned SampleReadIndex = 0;
+	unsigned SampleReadAccumulator = 0;
+	unsigned SampleWriteIndex = 0;
+	unsigned BufferIndex = 0;
 
-	float GetVolume() {
-		float finalVolume = Volume;
+	void SetAudio(ISound* sound, bool loop, int loopPoint, float pan, float speed, float volume, void* origin);
+	void UpdatePlayer(SoundFormat* soundData);
+	void RefreshPosition();
 
-		if (FadeEffect.Active) {
-			finalVolume *= FadeEffect.GetValue();
-		}
+	float GetVolume();
+	float GetDuration();
+	float GetPosition();
 
-		return finalVolume;
-	}
-
-	float GetDuration() {
-		if (Playback && Playback->SoundData) {
-			return Playback->SoundData->GetDuration();
-		}
-
-		return 0.0f;
-	}
-
-	float GetPosition() {
-		if (Playback && Playback->SoundData) {
-			return (double)Playback->SampleIndex / Playback->SoundData->InputFormat.freq;
-		}
-
-		return 0.0f;
-	}
-
-	~AudioChannel() {
-		delete Playback;
-		Playback = nullptr;
-	}
+	~AudioChannel();
 };
 
 #endif /* ENGINE_AUDIO_AUDIOCHANNEL_H */

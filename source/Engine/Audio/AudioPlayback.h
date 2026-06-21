@@ -5,9 +5,13 @@
 #include <Engine/Includes/StandardSDL2.h>
 #include <Engine/ResourceTypes/SoundFormats/SoundFormat.h>
 
+class AudioChannel;
+
 class AudioPlayback {
 private:
+	bool IsSameFormat(SDL_AudioSpec format);
 	void CreateConversionStream(SDL_AudioSpec format);
+	int HandleLoop(Uint8* buffer, int samples, int sampleToLoopTo);
 
 public:
 	Uint8* Buffer = NULL;
@@ -23,16 +27,24 @@ public:
 	bool OwnsSoundData = false;
 	Sint32 LoopIndex = -1;
 
+	enum {
+		REQUEST_EOF = 0,
+		REQUEST_ERROR = -1,
+		REQUEST_CONVERTING = -2,
+		REQUEST_FORMAT_CHANGED = -3
+	};
+
 	AudioPlayback(SDL_AudioSpec format,
 		size_t requiredSamples,
 		size_t audioBytesPerSample,
 		size_t deviceBytesPerSample);
+	void SetSoundData(SoundFormat* soundData);
 	void Change(SDL_AudioSpec format,
 		size_t requiredSamples,
 		size_t audioBytesPerSample,
 		size_t deviceBytesPerSample);
 	void Dispose();
-	int RequestSamples(int samples, bool loop, int sample_to_loop_to);
+	int RequestSamples(AudioChannel* channel, int samples, bool loop, int sampleToLoopTo);
 	void Seek(int samples);
 	~AudioPlayback();
 };

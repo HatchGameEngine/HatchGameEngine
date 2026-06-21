@@ -9,7 +9,16 @@
 
 class AudioManager {
 private:
-	static bool UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier);
+	static int UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier);
+	static bool DoMixing(AudioChannel* audio,
+		Uint8* stream,
+		int bytes,
+		Uint32 len,
+		int volume,
+		float volumeL,
+		float volumeR,
+		unsigned speed,
+		bool doPanning);
 	static void UpdateChannelPlayer(AudioPlayback* playback, ISound* sound);
 	static void RefreshMusicPosition();
 
@@ -21,8 +30,8 @@ public:
 	static Uint8 BytesPerSample;
 	static Uint8* MixBuffer;
 	static size_t MixBufferSize;
-	static deque<AudioChannel*> MusicStack;
-	static AudioChannel* SoundArray;
+	static std::deque<AudioChannel*> MusicStack;
+	static std::vector<AudioChannel> SoundArray;
 	static int SoundArrayLength;
 	static float MasterVolume;
 	static float MusicVolume;
@@ -31,18 +40,13 @@ public:
 	static Uint8* AudioQueue;
 	static size_t AudioQueueSize;
 	static size_t AudioQueueMaxSize;
-	enum {
-		REQUEST_EOF = 0,
-		REQUEST_ERROR = -1,
-		REQUEST_CONVERTING = -2,
-	};
 
 	static void CalculateCoeffs();
 	static Sint16 ProcessSample(Sint16 inSample, int channel);
 	static float ProcessSampleFloat(float inSample, int channel);
 	static void Init();
 	static void ClampParams(float& pan, float& speed, float& volume);
-	static void SetSound(int channel, ISound* music);
+	static void SetSound(int channel, ISound* sound);
 	static void SetSound(int channel,
 		ISound* sound,
 		bool loop,
@@ -51,7 +55,7 @@ public:
 		float speed,
 		float volume,
 		void* origin);
-	static int PlaySound(ISound* music,
+	static int PlaySound(ISound* sound,
 		bool loop,
 		int loopPoint,
 		float pan,

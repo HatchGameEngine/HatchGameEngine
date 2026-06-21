@@ -21,6 +21,9 @@
     <ClCompile Include="..\source\engine\Application.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\source\engine\audio\AudioChannel.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\source\engine\audio\AudioManager.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

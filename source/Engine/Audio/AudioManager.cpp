@@ -13,8 +13,8 @@ Uint8 AudioManager::BytesPerSample;
 Uint8* AudioManager::MixBuffer;
 size_t AudioManager::MixBufferSize;
 
-deque<AudioChannel*> AudioManager::MusicStack;
-AudioChannel* AudioManager::SoundArray = NULL;
+std::deque<AudioChannel*> AudioManager::MusicStack;
+std::vector<AudioChannel> AudioManager::SoundArray;
 int AudioManager::SoundArrayLength = 512;
 
 float AudioManager::MasterVolume = 1.0f;
@@ -118,7 +118,7 @@ float AudioManager::ProcessSampleFloat(float inSample, int channel) {
 void AudioManager::Init() {
 	CalculateCoeffs();
 
-	SoundArray = (AudioChannel*)Memory::Calloc(SoundArrayLength, sizeof(AudioChannel));
+	SoundArray.resize(SoundArrayLength);
 	for (int i = 0; i < SoundArrayLength; i++) {
 		SoundArray[i].Paused = true;
 	}
@@ -212,27 +212,8 @@ void AudioManager::ClampParams(float& pan, float& speed, float& volume) {
 	}
 }
 
-void AudioManager::UpdateChannelPlayer(AudioPlayback* playback, ISound* sound) {
-	if (!playback->SoundData) {
-		playback->SoundData = new SoundFormat;
-		playback->OwnsSoundData = true;
-	}
-
-	SoundFormat* srcSndData = sound->SoundData;
-	if (srcSndData) {
-		srcSndData->CopySamples(playback->SoundData);
-	}
-	else {
-		playback->SoundData->Samples.clear();
-		playback->SoundData->Samples.shrink_to_fit();
-	}
-
-	// FIXME: Shouldn't this be SeekSample(0)?
-	playback->SoundData->SampleIndex = 0;
-}
-
-void AudioManager::SetSound(int channel, ISound* music) {
-	AudioManager::SetSound(channel, music, false, 0, 0.0f, 1.0f, 1.0f, nullptr);
+void AudioManager::SetSound(int channel, ISound* sound) {
+	AudioManager::SetSound(channel, sound, false, 0, 0.0f, 1.0f, 1.0f, nullptr);
 }
 void AudioManager::SetSound(int channel,
 	ISound* sound,
@@ -245,43 +226,8 @@ void AudioManager::SetSound(int channel,
 	AudioManager::Lock();
 
 	AudioChannel* audio = &SoundArray[channel];
-	AudioPlayback* playback = audio->Playback;
 
-	AudioManager::ClampParams(pan, speed, volume);
-
-	audio->Audio = sound;
-	audio->Stopped = false;
-	audio->Paused = false;
-	audio->Origin = origin;
-	audio->Loop = loop;
-	audio->LoopPoint = loopPoint;
-	audio->FadeEffect.Active = false;
-	audio->StopAfterFadeOut = false;
-	audio->Pan = pan;
-	audio->Speed = speed;
-	audio->Volume = volume;
-
-	int requiredSamples = AudioManager::DeviceFormat.samples * AUDIO_FIRST_LOAD_SAMPLE_BOOST;
-	if (playback == nullptr) {
-		playback = new AudioPlayback(sound->Format,
-			requiredSamples,
-			sound->BytesPerSample,
-			AudioManager::BytesPerSample);
-		audio->Playback = playback;
-	}
-	else {
-		playback->Change(sound->Format,
-			requiredSamples,
-			sound->BytesPerSample,
-			AudioManager::BytesPerSample);
-	}
-
-	AudioManager::UpdateChannelPlayer(playback, sound);
-
-	playback->Seek(0);
-	if (playback->ConversionStream) {
-		SDL_AudioStreamClear(playback->ConversionStream);
-	}
+	audio->SetAudio(sound, loop, loopPoint, pan, speed, volume, origin);
 
 	AudioManager::Unlock();
 }
@@ -686,34 +632,54 @@ void AudioManager::MixAudioLR(Uint8* dest, Uint8* src, size_t len, float volumeL
 #undef PAN_STREAM_PTR
 }
 
-bool AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier) {
+enum {
+	CHANNEL_UPDATE_STOPPED,
+	CHANNEL_UPDATE_DONE,
+	CHANNEL_UPDATE_CONTINUE
+};
+
+int AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier) {
 	AudioPlayback* playback = audio->Playback;
 	if (!playback || !audio->Playback->SoundData) {
-		return false;
+		return CHANNEL_UPDATE_DONE;
 	}
 
 	float effectTick = (double)DeviceFormat.samples / DeviceFormat.freq;
 
 	if (audio->FadeEffect.Active) {
 		if (audio->FadeEffect.Update(effectTick) && audio->StopAfterFadeOut) {
-			return true;
+			return CHANNEL_UPDATE_STOPPED;
 		}
 	}
 
-	int bytesPerSample = BytesPerSample;
-	int bytes = playback->BufferedSamples * bytesPerSample;
-
-	unsigned advanceAccumulator = 0;
-	unsigned advanceReadIndex = 0;
-	unsigned advance = 0;
+	int bytes = playback->BufferedSamples * BytesPerSample;
 
 	// Read more bytes
 	if (bytes == 0) {
 		bytes = playback->RequestSamples(
-			DeviceFormat.samples, audio->Loop, audio->LoopPoint);
+			audio, DeviceFormat.samples, audio->Loop, audio->LoopPoint);
+
+		while (bytes == AudioPlayback::REQUEST_FORMAT_CHANGED) {
+			bytes = playback->RequestSamples(
+				audio, DeviceFormat.samples, audio->Loop, audio->LoopPoint);
+		}
+
+		switch (bytes) {
+		// End of file
+		case AudioPlayback::REQUEST_EOF:
+			return CHANNEL_UPDATE_STOPPED; // Stop playing audio.
+		// Waiting
+		case AudioPlayback::REQUEST_CONVERTING:
+			return CHANNEL_UPDATE_DONE;
+		// Error
+		case AudioPlayback::REQUEST_ERROR:
+			return CHANNEL_UPDATE_DONE;
+		}
+
+		audio->BufferIndex = 0;
 	}
 	else {
-		advanceReadIndex = len - bytes;
+		audio->BufferIndex = len - bytes;
 	}
 
 	playback->SampleIndex = playback->SoundData->SampleIndex;
@@ -765,89 +731,122 @@ bool AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, fl
 		}
 	}
 
+	audio->SampleReadIndex = 0;
+	audio->SampleReadAccumulator = 0;
+	audio->SampleWriteIndex = 0;
+
+	// Now mix it
 	int mixVolume = (int)(SDL_MIX_MAXVOLUME * finalVolume);
 	unsigned speed = (unsigned)(audio->Speed * 0x10000);
 
-	switch (bytes) {
-	// End of file
-	case REQUEST_EOF:
-		return true; // Stop playing audio.
-	// Waiting
-	case REQUEST_CONVERTING:
-		break;
-	// Error
-	case REQUEST_ERROR:
-		break;
-	// Normal
-	default:
-		if (speed == 0x10000 && (bytes / bytesPerSample) == DeviceFormat.samples) {
-			if (!doPanning) {
-				SDL_MixAudioFormat(stream,
-					playback->Buffer,
-					DeviceFormat.format,
-					(Uint32)bytes,
-					mixVolume);
-			}
-			else {
-				Uint32 mixAdvance = MixBufferSize * bytesPerSample;
-				for (Uint32 o = 0; o < (unsigned)len; o += mixAdvance) {
-					AudioManager::MixAudioLR(MixBuffer,
-						playback->Buffer + advanceReadIndex,
-						MixBufferSize,
-						volumeL,
-						volumeR);
-					SDL_MixAudioFormat(stream + o,
-						MixBuffer,
-						DeviceFormat.format,
-						mixAdvance,
-						mixVolume);
-					advanceReadIndex += mixAdvance;
-				}
-			}
+	if (DoMixing(audio, stream, bytes, len, mixVolume, volumeL, volumeR, speed, doPanning)) {
+		return CHANNEL_UPDATE_CONTINUE;
+	}
 
-			playback->BufferedSamples -= bytes / bytesPerSample;
+	return CHANNEL_UPDATE_DONE;
+}
+
+bool AudioManager::DoMixing(AudioChannel* audio,
+	Uint8* stream,
+	int bytes,
+	Uint32 len,
+	int volume,
+	float volumeL,
+	float volumeR,
+	unsigned speed,
+	bool doPanning) {
+	AudioPlayback* playback = audio->Playback;
+
+	if (speed == 0x10000 && (bytes / BytesPerSample) == DeviceFormat.samples) {
+		if (!doPanning) {
+			SDL_MixAudioFormat(stream,
+				playback->Buffer,
+				DeviceFormat.format,
+				(Uint32)bytes,
+				volume);
 		}
 		else {
-			for (Uint32 o = 0; o < (unsigned)len; o += bytesPerSample) {
-				advanceAccumulator += speed;
-				advance = advanceAccumulator >> 16;
-				advanceAccumulator &= 0xFFFF;
+			Uint32 mixAdvance = MixBufferSize * BytesPerSample;
+			for (; audio->SampleWriteIndex < len; audio->SampleWriteIndex += mixAdvance) {
+				MixAudioLR(MixBuffer,
+					playback->Buffer + audio->BufferIndex,
+					MixBufferSize,
+					volumeL,
+					volumeR);
 
-				if (doPanning) {
-					AudioManager::MixAudioLR(MixBuffer,
-						playback->Buffer + advanceReadIndex,
-						1,
-						volumeL,
-						volumeR);
-					SDL_MixAudioFormat(stream + o,
-						MixBuffer,
-						DeviceFormat.format,
-						(Uint32)bytesPerSample,
-						mixVolume);
-				}
-				else {
-					SDL_MixAudioFormat(stream + o,
-						playback->Buffer + advanceReadIndex,
-						DeviceFormat.format,
-						(Uint32)bytesPerSample,
-						mixVolume);
-				}
+				SDL_MixAudioFormat(stream + audio->SampleWriteIndex,
+					MixBuffer,
+					DeviceFormat.format,
+					mixAdvance,
+					volume);
 
-				advanceReadIndex += advance * bytesPerSample;
-				if (playback->BufferedSamples <= advance) {
-					playback->BufferedSamples = 0;
-					advanceReadIndex = 0;
+				audio->BufferIndex += mixAdvance;
+			}
+		}
 
-					bytes = playback->RequestSamples(DeviceFormat.samples,
-						audio->Loop,
-						audio->LoopPoint);
-				}
-				else {
-					playback->BufferedSamples -= advance;
-				}
+		playback->BufferedSamples -= bytes / BytesPerSample;
+
+		return false;
+	}
+
+	for (; audio->SampleWriteIndex < len; audio->SampleWriteIndex += BytesPerSample) {
+		audio->SampleReadAccumulator += speed;
+		audio->SampleReadIndex = audio->SampleReadAccumulator >> 16;
+		audio->SampleReadAccumulator &= 0xFFFF;
+
+		if (doPanning) {
+			MixAudioLR(MixBuffer,
+				playback->Buffer + audio->BufferIndex,
+				1,
+				volumeL,
+				volumeR);
+
+			SDL_MixAudioFormat(stream + audio->SampleWriteIndex,
+				MixBuffer,
+				DeviceFormat.format,
+				(Uint32)BytesPerSample,
+				volume);
+		}
+		else {
+			SDL_MixAudioFormat(stream + audio->SampleWriteIndex,
+				playback->Buffer + audio->BufferIndex,
+				DeviceFormat.format,
+				(Uint32)BytesPerSample,
+				volume);
+		}
+
+		audio->BufferIndex += audio->SampleReadIndex * BytesPerSample;
+
+		if (audio->SampleReadIndex < playback->BufferedSamples) {
+			playback->BufferedSamples -= audio->SampleReadIndex;
+		}
+		else {
+			audio->BufferIndex = 0;
+
+			playback->BufferedSamples = 0;
+
+			bytes = playback->RequestSamples(audio,
+				DeviceFormat.samples,
+				audio->Loop,
+				audio->LoopPoint);
+
+			switch (bytes) {
+			// End of file
+			case AudioPlayback::REQUEST_EOF:
+				return CHANNEL_UPDATE_STOPPED; // Stop playing audio.
+			// Waiting
+			case AudioPlayback::REQUEST_CONVERTING:
+				return CHANNEL_UPDATE_DONE;
+			// Error
+			case AudioPlayback::REQUEST_ERROR:
+				return CHANNEL_UPDATE_DONE;
+			// Format changed
+			case AudioPlayback::REQUEST_FORMAT_CHANGED:
+				return CHANNEL_UPDATE_CONTINUE;
 			}
 		}
 	}
+
 	return false;
 }
 
@@ -877,8 +876,12 @@ void AudioManager::AudioCallback(void* data, Uint8* stream, int len) {
 	if (MusicStack.size() > 0) {
 		AudioChannel* audio = MusicStack.front();
 		if (!audio->Paused) {
-			if (AudioManager::UpdateChannel(
-				    audio, stream, len, MusicVolume * MasterVolume)) {
+			int status = 0;
+			do {
+				status = UpdateChannel(audio, stream, len, MusicVolume * MasterVolume);
+			} while (status == CHANNEL_UPDATE_CONTINUE);
+
+			if (status == CHANNEL_UPDATE_STOPPED) {
 				delete audio;
 				MusicStack.pop_front();
 				RefreshMusicPosition();
@@ -892,7 +895,12 @@ void AudioManager::AudioCallback(void* data, Uint8* stream, int len) {
 			continue;
 		}
 
-		if (AudioManager::UpdateChannel(audio, stream, len, SoundVolume * MasterVolume)) {
+		int status = 0;
+		do {
+			status = UpdateChannel(audio, stream, len, SoundVolume * MasterVolume);
+		} while (status == CHANNEL_UPDATE_CONTINUE);
+
+		if (status == CHANNEL_UPDATE_STOPPED) {
 			audio->Stopped = true;
 		}
 	}
@@ -923,11 +931,12 @@ void AudioManager::AudioCallback(void* data, Uint8* stream, int len) {
 }
 
 void AudioManager::Dispose() {
-	if (SoundArray) {
+	if (SoundArray.size()) {
 		AudioManager::ClearSounds();
 	}
 
-	Memory::Free(SoundArray);
+	SoundArray.clear();
+
 	Memory::Free(AudioQueue);
 	Memory::Free(MixBuffer);
 
