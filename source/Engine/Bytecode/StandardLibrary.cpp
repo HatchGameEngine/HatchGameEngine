@@ -11849,18 +11849,35 @@ VMValue Music_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Music.GetDuration
  * \desc Gets the duration of the current track playing.
+ * \return decimal Returns a decimal value.
+ * \ns Music
+ */
+/***
+ * Music.GetDuration
+ * \desc Gets the duration of the current track playing.
  * \param music (integer): The music index to get the duration (in seconds) of.
  * \return decimal Returns a decimal value.
  * \ns Music
  */
 VMValue Music_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	ISound* audio = GET_ARG(0, GetMusic);
-	if (!audio) {
-		return DECIMAL_VAL(0.0);
+	if (argCount == 1) {
+		ISound* audio = GET_ARG(0, GetMusic);
+		if (audio) {
+			return DECIMAL_VAL((float)AudioManager::GetMusicDuration(audio));
+		}
 	}
-	return DECIMAL_VAL((float)AudioManager::GetMusicDuration(audio));
+	else {
+		CHECK_ARGCOUNT(0);
+		return DECIMAL_VAL((float)AudioManager::GetMusicDuration());
+	}
+	return DECIMAL_VAL(0.0);
 }
+/***
+ * Music.GetPosition
+ * \desc Gets the position of the current track playing.
+ * \return decimal Returns a decimal value.
+ * \ns Music
+ */
 /***
  * Music.GetPosition
  * \desc Gets the position of the current track playing.
@@ -11869,12 +11886,17 @@ VMValue Music_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \ns Music
  */
 VMValue Music_GetPosition(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	ISound* audio = GET_ARG(0, GetMusic);
-	if (!audio) {
-		return DECIMAL_VAL(0.0);
+	if (argCount == 1) {
+		ISound* audio = GET_ARG(0, GetMusic);
+		if (audio) {
+			return DECIMAL_VAL((float)AudioManager::GetMusicPosition(audio));
+		}
 	}
-	return DECIMAL_VAL((float)AudioManager::GetMusicPosition(audio));
+	else {
+		CHECK_ARGCOUNT(0);
+		return DECIMAL_VAL((float)AudioManager::GetMusicPosition());
+	}
+	return DECIMAL_VAL(0.0);
 }
 /***
  * Music.GetVolume

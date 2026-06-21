@@ -423,12 +423,30 @@ void AudioManager::AlterMusic(float pan, float speed, float volume) {
 	}
 	AudioManager::Unlock();
 }
+double AudioManager::GetMusicDuration() {
+	AudioManager::Lock();
+	double duration = 0.0;
+	if (MusicStack.size() > 0) {
+		duration = MusicStack[0]->GetDuration();
+	}
+	AudioManager::Unlock();
+	return duration;
+}
+double AudioManager::GetMusicPosition() {
+	AudioManager::Lock();
+	double position = 0.0;
+	if (MusicStack.size() > 0) {
+		position = MusicStack[0]->GetPosition();
+	}
+	AudioManager::Unlock();
+	return position;
+}
 double AudioManager::GetMusicDuration(ISound* music) {
 	AudioManager::Lock();
 	double duration = 0.0;
 	for (size_t i = 0; i < MusicStack.size(); i++) {
 		if (MusicStack[i]->Audio == music) {
-			duration = MusicStack[i]->Playback->SoundData->GetDuration();
+			duration = MusicStack[i]->GetDuration();
 			break;
 		}
 	}
@@ -440,7 +458,7 @@ double AudioManager::GetMusicPosition(ISound* music) {
 	double position = 0.0;
 	for (size_t i = 0; i < MusicStack.size(); i++) {
 		if (MusicStack[i]->Audio == music) {
-			position = MusicStack[i]->Playback->SoundData->GetPosition();
+			position = MusicStack[i]->GetPosition();
 			break;
 		}
 	}

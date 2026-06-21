@@ -77,6 +77,22 @@ struct AudioChannel {
 		return finalVolume;
 	}
 
+	float GetDuration() {
+		if (Playback && Playback->SoundData) {
+			return Playback->SoundData->GetDuration();
+		}
+
+		return 0.0f;
+	}
+
+	float GetPosition() {
+		if (Playback && Playback->SoundData) {
+			return (double)Playback->SampleIndex / Playback->SoundData->InputFormat.freq;
+		}
+
+		return 0.0f;
+	}
+
 	~AudioChannel() {
 		delete Playback;
 		Playback = nullptr;

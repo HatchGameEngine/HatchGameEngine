@@ -74,6 +74,8 @@ public:
 	static void ClearSounds();
 	static void FadeOutMusic(double seconds);
 	static void AlterMusic(float pan, float speed, float volume);
+	static double GetMusicDuration();
+	static double GetMusicPosition();
 	static double GetMusicDuration(ISound* music);
 	static double GetMusicPosition(ISound* music);
 	static void Lock();
