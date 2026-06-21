@@ -11833,18 +11833,29 @@ VMValue Music_Clear(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Music.IsPlaying
+ * \desc Checks to see if there is music currently playing.
+ * \return boolean Returns a boolean value.
+ * \ns Music
+ */
+/***
+ * Music.IsPlaying
  * \desc Checks to see if the specified music is currently playing.
- * \param music (integer): The music index to play.
+ * \param music (integer): The music index to check.
  * \return boolean Returns a boolean value.
  * \ns Music
  */
 VMValue Music_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	ISound* audio = GET_ARG(0, GetMusic);
-	if (!audio) {
-		return INTEGER_VAL(0);
+	if (argCount == 1) {
+		ISound* audio = GET_ARG(0, GetMusic);
+		if (!audio) {
+			return INTEGER_VAL(false);
+		}
+		return INTEGER_VAL(AudioManager::IsPlayingMusic(audio));
 	}
-	return INTEGER_VAL(AudioManager::IsPlayingMusic(audio));
+	else {
+		CHECK_ARGCOUNT(0);
+		return INTEGER_VAL(AudioManager::IsPlayingMusic());
+	}
 }
 /***
  * Music.GetDuration
