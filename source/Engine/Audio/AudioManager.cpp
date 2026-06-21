@@ -376,15 +376,27 @@ void AudioManager::RemoveMusic(ISound* music) {
 	AudioManager::Unlock();
 }
 bool AudioManager::IsPlayingMusic() {
-	return MusicStack.size() > 0;
+	bool isPlaying;
+
+	AudioManager::Lock();
+	isPlaying = MusicStack.size() > 0;
+	AudioManager::Unlock();
+
+	return isPlaying;
 }
 bool AudioManager::IsPlayingMusic(ISound* music) {
+	bool isPlaying = false;
+
+	AudioManager::Lock();
 	for (size_t i = 0; i < MusicStack.size(); i++) {
 		if (MusicStack[i]->Audio == music) {
-			return true;
+			isPlaying = true;
+			break;
 		}
 	}
-	return false;
+	AudioManager::Unlock();
+
+	return isPlaying;
 }
 void AudioManager::ClearMusic() {
 	AudioManager::Lock();
