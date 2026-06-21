@@ -254,9 +254,10 @@ void AudioManager::SetSound(int channel,
 	audio->Origin = origin;
 	audio->Loop = loop;
 	audio->LoopPoint = loopPoint;
-	audio->Fading = MusicFade_None;
+	audio->FadeEffect.Active = false;
+	audio->StopAfterFadeOut = false;
 	audio->Pan = pan;
-	audio->Speed = (Uint32)(speed * 0x10000);
+	audio->Speed = speed;
 	audio->Volume = volume;
 
 	int requiredSamples = AudioManager::DeviceFormat.samples * AUDIO_FIRST_LOAD_SAMPLE_BOOST;
@@ -283,9 +284,6 @@ void AudioManager::SetSound(int channel,
 
 	AudioManager::Unlock();
 }
-int AudioManager::PlaySound(ISound* music) {
-	return AudioManager::PlaySound(music, false, 0, 0.0f, 1.0f, 1.0f, nullptr);
-}
 int AudioManager::PlaySound(ISound* music,
 	bool loop,
 	int loopPoint,
@@ -305,15 +303,6 @@ int AudioManager::PlaySound(ISound* music,
 	return -1;
 }
 
-void AudioManager::PushMusic(ISound* music,
-	bool loop,
-	Uint32 lp,
-	float pan,
-	float speed,
-	float volume,
-	double fadeInAfterFinished) {
-	PushMusicAt(music, 0.0, loop, lp, pan, speed, volume, fadeInAfterFinished);
-}
 void AudioManager::PushMusicAt(ISound* music,
 	double at,
 	bool loop,
@@ -322,17 +311,15 @@ void AudioManager::PushMusicAt(ISound* music,
 	float speed,
 	float volume,
 	double fadeInAfterFinished) {
-	if (music->LoadFailed) {
-		return;
-	}
-
 	AudioManager::Lock();
 
 	if (MusicStack.size() > 0 && fadeInAfterFinished > 0.0) {
 		AudioChannel* front = MusicStack.front();
-		front->Fading = MusicFade_In;
-		front->FadeTimer = 0.0f;
-		front->FadeTimerMax = fadeInAfterFinished;
+
+		// If there already is a fade out happening, don't interrupt it.
+		if (!front->StopAfterFadeOut) {
+			front->FadeEffect.Set(0.0f, 1.0f, fadeInAfterFinished);
+		}
 	}
 
 	AudioManager::ClampParams(pan, speed, volume);
@@ -342,12 +329,9 @@ void AudioManager::PushMusicAt(ISound* music,
 	newms->Playback = music->CreatePlayer();
 	newms->Loop = loop;
 	newms->LoopPoint = lp;
-	newms->Fading = MusicFade_None;
 	newms->Pan = pan;
-	newms->Speed = (Uint32)(speed * 0x10000);
+	newms->Speed = speed;
 	newms->Volume = volume;
-	newms->FadeTimer = 1.0;
-	newms->FadeTimerMax = 1.0;
 
 	int start_sample = (int)std::ceil(at * music->Format.freq);
 
@@ -362,6 +346,14 @@ void AudioManager::PushMusicAt(ISound* music,
 
 	MusicStack.push_front(newms);
 
+	AudioManager::Unlock();
+}
+void AudioManager::RemoveMusic() {
+	AudioManager::Lock();
+	if (MusicStack.size() > 0) {
+		delete MusicStack[0];
+		MusicStack.erase(MusicStack.begin());
+	}
 	AudioManager::Unlock();
 }
 void AudioManager::RemoveMusic(ISound* music) {
@@ -408,9 +400,8 @@ void AudioManager::ClearSounds() {
 void AudioManager::FadeOutMusic(double seconds) {
 	AudioManager::Lock();
 	if (MusicStack.size() > 0) {
-		MusicStack[0]->Fading = MusicFade_Out;
-		MusicStack[0]->FadeTimer = seconds;
-		MusicStack[0]->FadeTimerMax = seconds;
+		MusicStack[0]->FadeEffect.Set(1.0f, 0.0f, seconds);
+		MusicStack[0]->StopAfterFadeOut = true;
 	}
 	AudioManager::Unlock();
 }
@@ -419,7 +410,7 @@ void AudioManager::AlterMusic(float pan, float speed, float volume) {
 	if (MusicStack.size() > 0) {
 		AudioManager::ClampParams(pan, speed, volume);
 		MusicStack[0]->Pan = pan;
-		MusicStack[0]->Speed = (Uint32)(speed * 0x10000);
+		MusicStack[0]->Speed = speed;
 		MusicStack[0]->Volume = volume;
 	}
 	AudioManager::Unlock();
@@ -473,7 +464,7 @@ void AudioManager::AlterChannel(int channel, float pan, float speed, float volum
 	if (!SoundArray[channel].Stopped && !SoundArray[channel].Paused) {
 		AudioManager::ClampParams(pan, speed, volume);
 		SoundArray[channel].Pan = pan;
-		SoundArray[channel].Speed = (Uint32)(speed * 0x10000);
+		SoundArray[channel].Speed = speed;
 		SoundArray[channel].Volume = volume;
 	}
 	AudioManager::Unlock();
@@ -657,35 +648,18 @@ void AudioManager::MixAudioLR(Uint8* dest, Uint8* src, size_t len, float volumeL
 #undef PAN_STREAM_PTR
 }
 
-bool AudioManager::HandleFading(AudioChannel* audio) {
-	if (audio->Fading == MusicFade_Out) {
-		audio->FadeTimer -= (double)DeviceFormat.samples / DeviceFormat.freq;
-		if (audio->FadeTimer < 0.0) {
-			audio->FadeTimer = 1.0;
-			audio->FadeTimerMax = 1.0;
-			audio->Fading = MusicFade_None;
-			return true; // Stop playing audio.
-		}
-	}
-	else if (audio->Fading == MusicFade_In) {
-		audio->FadeTimer += (double)DeviceFormat.samples / DeviceFormat.freq;
-		if (audio->FadeTimer > audio->FadeTimerMax) {
-			audio->FadeTimer = 1.0;
-			audio->FadeTimerMax = 1.0;
-			audio->Fading = MusicFade_None; // Stop fading
-			// in audio.
-		}
-	}
-	return false;
-}
-bool AudioManager::AudioPlayMix(AudioChannel* audio, Uint8* stream, int len, float volume) {
-	if (AudioManager::HandleFading(audio)) {
-		return true;
-	}
-
+bool AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier) {
 	AudioPlayback* playback = audio->Playback;
 	if (!playback || !audio->Playback->SoundData) {
 		return false;
+	}
+
+	float effectTick = (double)DeviceFormat.samples / DeviceFormat.freq;
+
+	if (audio->FadeEffect.Active) {
+		if (audio->FadeEffect.Update(effectTick) && audio->StopAfterFadeOut) {
+			return true;
+		}
 	}
 
 	int bytesPerSample = BytesPerSample;
@@ -694,7 +668,6 @@ bool AudioManager::AudioPlayMix(AudioChannel* audio, Uint8* stream, int len, flo
 	unsigned advanceAccumulator = 0;
 	unsigned advanceReadIndex = 0;
 	unsigned advance = 0;
-	unsigned speed = audio->Speed;
 
 	// Read more bytes
 	if (bytes == 0) {
@@ -705,27 +678,55 @@ bool AudioManager::AudioPlayMix(AudioChannel* audio, Uint8* stream, int len, flo
 		advanceReadIndex = len - bytes;
 	}
 
-	int mixVolume;
-	if (audio->Fading) {
-		mixVolume = (int)(SDL_MIX_MAXVOLUME * MasterVolume * volume *
-			(audio->FadeTimer / audio->FadeTimerMax));
-	}
-	else {
-		mixVolume = (int)(SDL_MIX_MAXVOLUME * MasterVolume * volume);
+	// Do volume mixing
+	if (audio->VolumeEffect.Active) {
+		audio->VolumeEffect.Update(effectTick);
+		audio->Volume = Math::Clamp(audio->VolumeEffect.GetValue(), 0.0f, 1.0f);
 	}
 
+	float finalVolume = audio->Volume;
+
+	if (audio->FadeEffect.Active) {
+		// This is 0.0 - 1.0
+		finalVolume *= audio->FadeEffect.GetValue();
+	}
+
+	finalVolume *= volumeMultiplier;
+
+	// Do panning
+	if (audio->PanningEffect.Active) {
+		audio->PanningEffect.Update(effectTick);
+		audio->Pan = Math::Clamp(audio->PanningEffect.GetValue(), -1.0f, 1.0f);
+	}
+
+	bool doPanning = false;
+	float panning = audio->Pan;
 	float volumeL = 1.0f;
 	float volumeR = 1.0f;
 
-	bool doPanning = audio->Pan != 0.0f && DeviceFormat.channels == 2;
-	if (doPanning) {
-		if (audio->Pan < 0.f) {
-			volumeR += audio->Pan;
+	if (panning != 0.0f && DeviceFormat.channels == 2) {
+		if (panning < 0.f) {
+			volumeR += panning;
 		}
 		else {
-			volumeL -= audio->Pan;
+			volumeL -= panning;
+		}
+
+		doPanning = true;
+	}
+
+	// Do speed changes
+	if (audio->SpeedEffect.Active) {
+		audio->SpeedEffect.Update(effectTick);
+		audio->Speed = audio->SpeedEffect.GetValue();
+
+		if (audio->Speed < 0.0f) {
+			audio->Speed = 0.0f;
 		}
 	}
+
+	int mixVolume = (int)(SDL_MIX_MAXVOLUME * finalVolume);
+	unsigned speed = (unsigned)(audio->Speed * 0x10000);
 
 	switch (bytes) {
 	// End of file
@@ -836,8 +837,8 @@ void AudioManager::AudioCallback(void* data, Uint8* stream, int len) {
 	if (MusicStack.size() > 0) {
 		AudioChannel* audio = MusicStack.front();
 		if (!audio->Paused) {
-			if (AudioManager::AudioPlayMix(
-				    audio, stream, len, audio->Volume * MusicVolume)) {
+			if (AudioManager::UpdateChannel(
+				    audio, stream, len, MusicVolume * MasterVolume)) {
 				delete audio;
 				MusicStack.pop_front();
 			}
@@ -850,7 +851,7 @@ void AudioManager::AudioCallback(void* data, Uint8* stream, int len) {
 			continue;
 		}
 
-		if (AudioManager::AudioPlayMix(audio, stream, len, audio->Volume * SoundVolume)) {
+		if (AudioManager::UpdateChannel(audio, stream, len, SoundVolume * MasterVolume)) {
 			audio->Stopped = true;
 		}
 	}

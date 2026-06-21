@@ -9,8 +9,8 @@
 
 class AudioManager {
 private:
+	static bool UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier);
 	static void UpdateChannelPlayer(AudioPlayback* playback, ISound* sound);
-	static bool HandleFading(AudioChannel* audio);
 
 public:
 	static SDL_AudioDeviceID Device;
@@ -50,7 +50,6 @@ public:
 		float speed,
 		float volume,
 		void* origin);
-	static int PlaySound(ISound* music);
 	static int PlaySound(ISound* music,
 		bool loop,
 		int loopPoint,
@@ -58,13 +57,6 @@ public:
 		float speed,
 		float volume,
 		void* origin);
-	static void PushMusic(ISound* music,
-		bool loop,
-		Uint32 lp,
-		float pan,
-		float speed,
-		float volume,
-		double fadeInAfterFinished);
 	static void PushMusicAt(ISound* music,
 		double at,
 		bool loop,
@@ -73,6 +65,7 @@ public:
 		float speed,
 		float volume,
 		double fadeInAfterFinished);
+	static void RemoveMusic();
 	static void RemoveMusic(ISound* music);
 	static bool IsPlayingMusic();
 	static bool IsPlayingMusic(ISound* music);
@@ -103,7 +96,6 @@ public:
 	static void StopAllOriginSounds(void* origin);
 	static void SetInterrupted(bool interrupted);
 	static void MixAudioLR(Uint8* dest, Uint8* src, size_t len, float volumeL, float volumeR);
-	static bool AudioPlayMix(AudioChannel* audio, Uint8* stream, int len, float volume);
 	static void AudioCallback(void* data, Uint8* stream, int len);
 	static void Dispose();
 };
