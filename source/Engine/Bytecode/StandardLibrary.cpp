@@ -12101,6 +12101,51 @@ VMValue Music_TweenSpeed(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
+ * Music.StopTweeningVolume
+ * \desc Interrupts the current volume change effect.
+ * \ns Music
+ */
+VMValue Music_StopTweeningVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		channel->VolumeEffect.Active = false;
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * Music.StopTweeningPanning
+ * \desc Interrupts the current panning change effect.
+ * \ns Music
+ */
+VMValue Music_StopTweeningPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		channel->PanningEffect.Active = false;
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * Music.StopTweeningSpeed
+ * \desc Interrupts the current speed change effect.
+ * \ns Music
+ */
+VMValue Music_StopTweeningSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		channel->SpeedEffect.Active = false;
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
  * Music.GetLoopPoint
  * \desc Gets the loop point of a music index, if it has one.
  * \param music (integer): The music index to get the loop point.
@@ -22675,6 +22720,9 @@ This class also houses the input action system.
 	DEF_NATIVE(Music, TweenVolume);
 	DEF_NATIVE(Music, TweenPanning);
 	DEF_NATIVE(Music, TweenSpeed);
+	DEF_NATIVE(Music, StopTweeningVolume);
+	DEF_NATIVE(Music, StopTweeningPanning);
+	DEF_NATIVE(Music, StopTweeningSpeed);
 	DEF_NATIVE(Music, GetLoopPoint);
 	DEF_NATIVE(Music, SetLoopPoint);
 	/***
