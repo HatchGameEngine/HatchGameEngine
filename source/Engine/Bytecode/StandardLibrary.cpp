@@ -11754,15 +11754,25 @@ VMValue Music_Play(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Music.Stop
+ * \desc Stops the music at the top of the music stack.
+ * \ns Music
+ */
+/***
+ * Music.Stop
  * \desc Removes the music from the music stack, stopping it if currently playing.
  * \param music (integer): The music index to stop.
  * \ns Music
  */
 VMValue Music_Stop(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	ISound* audio = GET_ARG(0, GetMusic);
-	if (audio) {
-		AudioManager::RemoveMusic(audio);
+	if (argCount == 1) {
+		ISound* audio = GET_ARG(0, GetMusic);
+		if (audio) {
+			AudioManager::RemoveMusic(audio);
+		}
+	}
+	else {
+		CHECK_ARGCOUNT(0);
+		AudioManager::RemoveMusic();
 	}
 	return NULL_VAL;
 }
