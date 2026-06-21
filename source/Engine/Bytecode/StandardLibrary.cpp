@@ -12101,6 +12101,57 @@ VMValue Music_TweenSpeed(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
+ * Music.IsTweeningVolume
+ * \desc Checks if there is a volume change effect on the current track playing.
+ * \return boolean Returns a boolean value.
+ * \ns Music
+ */
+VMValue Music_IsTweeningVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	bool isTweening = false;
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		isTweening = channel->VolumeEffect.Active;
+	}
+	AudioManager::Unlock();
+	return INTEGER_VAL(isTweening);
+}
+/***
+ * Music.IsTweeningPanning
+ * \desc Checks if there is a panning change effect on the current track playing.
+ * \return boolean Returns a boolean value.
+ * \ns Music
+ */
+VMValue Music_IsTweeningPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	bool isTweening = false;
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		isTweening = channel->PanningEffect.Active;
+	}
+	AudioManager::Unlock();
+	return INTEGER_VAL(isTweening);
+}
+/***
+ * Music.IsTweeningSpeed
+ * \desc Checks if there is a speed change effect on the current track playing.
+ * \return boolean Returns a boolean value.
+ * \ns Music
+ */
+VMValue Music_IsTweeningSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	bool isTweening = false;
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		isTweening = channel->SpeedEffect.Active;
+	}
+	AudioManager::Unlock();
+	return INTEGER_VAL(isTweening);
+}
+/***
  * Music.StopTweeningVolume
  * \desc Interrupts the current volume change effect.
  * \ns Music
@@ -22720,6 +22771,9 @@ This class also houses the input action system.
 	DEF_NATIVE(Music, TweenVolume);
 	DEF_NATIVE(Music, TweenPanning);
 	DEF_NATIVE(Music, TweenSpeed);
+	DEF_NATIVE(Music, IsTweeningVolume);
+	DEF_NATIVE(Music, IsTweeningPanning);
+	DEF_NATIVE(Music, IsTweeningSpeed);
 	DEF_NATIVE(Music, StopTweeningVolume);
 	DEF_NATIVE(Music, StopTweeningPanning);
 	DEF_NATIVE(Music, StopTweeningSpeed);
