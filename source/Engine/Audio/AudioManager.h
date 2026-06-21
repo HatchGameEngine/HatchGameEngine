@@ -57,7 +57,7 @@ public:
 		float speed,
 		float volume,
 		void* origin);
-	static void PushMusicAt(ISound* music,
+	static void PushMusic(ISound* music,
 		double at,
 		bool loop,
 		Uint32 lp,

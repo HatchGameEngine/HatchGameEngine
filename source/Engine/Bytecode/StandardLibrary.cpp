@@ -11740,7 +11740,7 @@ VMValue Music_Play(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	if (audio) {
-		AudioManager::PushMusicAt(audio,
+		AudioManager::PushMusic(audio,
 			startPoint,
 			loopPoint >= 0,
 			loopPoint >= 0 ? loopPoint : 0,
@@ -11867,6 +11867,48 @@ VMValue Music_GetPosition(int argCount, VMValue* args, Uint32 threadID) {
 	return DECIMAL_VAL((float)AudioManager::GetMusicPosition(audio));
 }
 /***
+ * Music.GetVolume
+ * \desc Gets the volume of the current track playing.
+ * \return decimal Returns a decimal value.
+ * \ns Music
+ */
+VMValue Music_GetVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		return DECIMAL_VAL(channel->GetVolume());
+	}
+	return DECIMAL_VAL(1.0);
+}
+/***
+ * Music.GetPanning
+ * \desc Gets the panning of the current track playing.
+ * \return decimal Returns a decimal value.
+ * \ns Music
+ */
+VMValue Music_GetPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		return DECIMAL_VAL(channel->Pan);
+	}
+	return DECIMAL_VAL(0.0);
+}
+/***
+ * Music.GetSpeed
+ * \desc Gets the speed of the current track playing.
+ * \return decimal Returns a decimal value.
+ * \ns Music
+ */
+VMValue Music_GetSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		return DECIMAL_VAL(channel->Speed);
+	}
+	return DECIMAL_VAL(1.0);
+}
+/***
  * Music.Alter
  * \desc Alters the playback conditions of the current track playing.
  * \param panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
@@ -11881,6 +11923,138 @@ VMValue Music_Alter(int argCount, VMValue* args, Uint32 threadID) {
 	float volume = GET_ARG(2, GetDecimal);
 
 	AudioManager::AlterMusic(panning, speed, volume);
+	return NULL_VAL;
+}
+/***
+ * Music.TweenVolume
+ * \desc Gradually changes the volume of the current track playing. This overrides any volume change effects, except fade outs.
+ * \param volume (decimal): The target volume of the audio. 0.0 is muted, 1.0 is normal volume.
+ * \param seconds (decimal): The time period to change the volume, in seconds.
+ * \ns Music
+ */
+/***
+ * Music.TweenVolume
+ * \desc Gradually changes the volume of the current track playing. This overrides any volume change effects, except fade outs.
+ * \param from (decimal): The start volume.
+ * \param to (decimal): The end volume.
+ * \param seconds (decimal): The time period to change the volume, in seconds.
+ * \ns Music
+ */
+VMValue Music_TweenVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(2);
+
+	float from, to, seconds;
+	if (argCount >= 3) {
+		from = GET_ARG(0, GetDecimal);
+		to = GET_ARG(1, GetDecimal);
+		seconds = GET_ARG(2, GetDecimal);
+	}
+	else {
+		to = GET_ARG(0, GetDecimal);
+		seconds = GET_ARG(1, GetDecimal);
+	}
+
+	if (seconds < 0.0f) {
+		seconds = 0.0f;
+	}
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		if (argCount < 3) {
+			from = channel->Volume;
+		}
+		channel->VolumeEffect.Set(from, to, seconds);
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * Music.TweenPanning
+ * \desc Gradually changes the panning of the current track playing. This overrides any panning change effects.
+ * \param panning (decimal): The target panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
+ * \param seconds (decimal): The time period to change the panning, in seconds.
+ * \ns Music
+ */
+/***
+ * Music.TweenPanning
+ * \desc Gradually changes the panning of the current track playing. This overrides any panning change effects.
+ * \param from (decimal): The start panning.
+ * \param to (decimal): The end panning.
+ * \param seconds (decimal): The time period to change the panning, in seconds.
+ * \ns Music
+ */
+VMValue Music_TweenPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(2);
+
+	float from, to, seconds;
+	if (argCount >= 3) {
+		from = GET_ARG(0, GetDecimal);
+		to = GET_ARG(1, GetDecimal);
+		seconds = GET_ARG(2, GetDecimal);
+	}
+	else {
+		to = GET_ARG(0, GetDecimal);
+		seconds = GET_ARG(1, GetDecimal);
+	}
+
+	if (seconds < 0.0f) {
+		seconds = 0.0f;
+	}
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		if (argCount < 3) {
+			from = channel->Pan;
+		}
+		channel->PanningEffect.Set(from, to, seconds);
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * Music.TweenSpeed
+ * \desc Gradually changes the speed of the current track playing. This overrides any speed change effects.
+ * \param speed (decimal): The target speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed.
+ * \param seconds (decimal): The time period to change the speed, in seconds.
+ * \ns Music
+ */
+/***
+ * Music.TweenSpeed
+ * \desc Gradually changes the speed of the current track playing. This overrides any speed change effects.
+ * \param from (decimal): The start speed.
+ * \param to (decimal): The end speed.
+ * \param seconds (decimal): The time period to change the speed, in seconds.
+ * \ns Music
+ */
+VMValue Music_TweenSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(2);
+
+	float from, to, seconds;
+	if (argCount >= 3) {
+		from = GET_ARG(0, GetDecimal);
+		to = GET_ARG(1, GetDecimal);
+		seconds = GET_ARG(2, GetDecimal);
+	}
+	else {
+		to = GET_ARG(0, GetDecimal);
+		seconds = GET_ARG(1, GetDecimal);
+	}
+
+	if (seconds < 0.0f) {
+		seconds = 0.0f;
+	}
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		if (argCount < 3) {
+			from = channel->Speed;
+		}
+		channel->SpeedEffect.Set(from, to, seconds);
+	}
+	AudioManager::Unlock();
 	return NULL_VAL;
 }
 /***
@@ -22451,7 +22625,13 @@ This class also houses the input action system.
 	DEF_NATIVE(Music, IsPlaying);
 	DEF_NATIVE(Music, GetDuration);
 	DEF_NATIVE(Music, GetPosition);
+	DEF_NATIVE(Music, GetVolume);
+	DEF_NATIVE(Music, GetPanning);
+	DEF_NATIVE(Music, GetSpeed);
 	DEF_NATIVE(Music, Alter);
+	DEF_NATIVE(Music, TweenVolume);
+	DEF_NATIVE(Music, TweenPanning);
+	DEF_NATIVE(Music, TweenSpeed);
 	DEF_NATIVE(Music, GetLoopPoint);
 	DEF_NATIVE(Music, SetLoopPoint);
 	/***

@@ -303,7 +303,7 @@ int AudioManager::PlaySound(ISound* music,
 	return -1;
 }
 
-void AudioManager::PushMusicAt(ISound* music,
+void AudioManager::PushMusic(ISound* music,
 	double at,
 	bool loop,
 	Uint32 lp,
