@@ -739,14 +739,10 @@ int AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, flo
 	int mixVolume = (int)(SDL_MIX_MAXVOLUME * finalVolume);
 	unsigned speed = (unsigned)(audio->Speed * 0x10000);
 
-	if (DoMixing(audio, stream, bytes, len, mixVolume, volumeL, volumeR, speed, doPanning)) {
-		return CHANNEL_UPDATE_CONTINUE;
-	}
-
-	return CHANNEL_UPDATE_DONE;
+	return DoMixing(audio, stream, bytes, len, mixVolume, volumeL, volumeR, speed, doPanning);
 }
 
-bool AudioManager::DoMixing(AudioChannel* audio,
+int AudioManager::DoMixing(AudioChannel* audio,
 	Uint8* stream,
 	int bytes,
 	Uint32 len,
@@ -786,7 +782,7 @@ bool AudioManager::DoMixing(AudioChannel* audio,
 
 		playback->BufferedSamples -= bytes / BytesPerSample;
 
-		return false;
+		return CHANNEL_UPDATE_DONE;
 	}
 
 	for (; audio->SampleWriteIndex < len; audio->SampleWriteIndex += BytesPerSample) {
@@ -847,7 +843,7 @@ bool AudioManager::DoMixing(AudioChannel* audio,
 		}
 	}
 
-	return false;
+	return CHANNEL_UPDATE_DONE;
 }
 
 void AudioManager::AudioCallback(void* data, Uint8* stream, int len) {

@@ -10,7 +10,7 @@
 class AudioManager {
 private:
 	static int UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier);
-	static bool DoMixing(AudioChannel* audio,
+	static int DoMixing(AudioChannel* audio,
 		Uint8* stream,
 		int bytes,
 		Uint32 len,
