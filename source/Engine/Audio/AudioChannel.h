@@ -62,6 +62,7 @@ public:
 	AudioChannelEffect VolumeEffect;
 	AudioChannelEffect PanningEffect;
 	AudioChannelEffect SpeedEffect;
+	AudioChannelEffect FilterAmountEffect;
 	AudioChannelEffect FadeEffect;
 	bool StopAfterFadeOut = false;
 

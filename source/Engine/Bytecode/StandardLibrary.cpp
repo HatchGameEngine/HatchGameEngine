@@ -11917,11 +11917,16 @@ VMValue Music_GetPosition(int argCount, VMValue* args, Uint32 threadID) {
  */
 VMValue Music_GetVolume(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(0);
+	float volume = 1.0f;
+
+	AudioManager::Lock();
 	if (AudioManager::MusicStack.size() > 0) {
 		AudioChannel* channel = AudioManager::MusicStack[0];
-		return DECIMAL_VAL(channel->GetVolume());
+		volume = channel->GetVolume();
 	}
-	return DECIMAL_VAL(1.0);
+	AudioManager::Unlock();
+
+	return DECIMAL_VAL(volume);
 }
 /***
  * Music.GetPanning
@@ -11931,11 +11936,16 @@ VMValue Music_GetVolume(int argCount, VMValue* args, Uint32 threadID) {
  */
 VMValue Music_GetPanning(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(0);
+	float panning = 0.0f;
+
+	AudioManager::Lock();
 	if (AudioManager::MusicStack.size() > 0) {
 		AudioChannel* channel = AudioManager::MusicStack[0];
-		return DECIMAL_VAL(channel->Pan);
+		panning = channel->Pan;
 	}
-	return DECIMAL_VAL(0.0);
+	AudioManager::Unlock();
+
+	return DECIMAL_VAL(panning);
 }
 /***
  * Music.GetSpeed
@@ -11945,11 +11955,37 @@ VMValue Music_GetPanning(int argCount, VMValue* args, Uint32 threadID) {
  */
 VMValue Music_GetSpeed(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(0);
+	float speed = 1.0f;
+
+	AudioManager::Lock();
 	if (AudioManager::MusicStack.size() > 0) {
 		AudioChannel* channel = AudioManager::MusicStack[0];
-		return DECIMAL_VAL(channel->Speed);
+		speed = channel->Speed;
 	}
-	return DECIMAL_VAL(1.0);
+	AudioManager::Unlock();
+
+	return DECIMAL_VAL(speed);
+}
+/***
+ * Music.GetFilterAmount
+ * \desc Gets the filter amount of the current track playing.
+ * \return decimal Returns a decimal value.
+ * \ns Music
+ */
+VMValue Music_GetFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	float amount = 0.0f;
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		if (channel->Filter) {
+			amount = channel->Filter->Amount;
+		}
+	}
+	AudioManager::Unlock();
+
+	return DECIMAL_VAL(amount);
 }
 /***
  * Music.Alter
@@ -12101,6 +12137,53 @@ VMValue Music_TweenSpeed(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
+ * Music.TweenFilterAmount
+ * \desc Gradually changes the filter amount of the current track playing. This overrides any filter amount change effects.
+ * \param filter (decimal): The target filter amount of the audio.
+ * \param seconds (decimal): The time period to change the filter amount, in seconds.
+ * \ns Music
+ */
+/***
+ * Music.TweenFilterAmount
+ * \desc Gradually changes the filter amount of the current track playing. This overrides any filter amount change effects.
+ * \param from (decimal): The start filter amount.
+ * \param to (decimal): The end filter amount.
+ * \param seconds (decimal): The time period to change the filter amount, in seconds.
+ * \ns Music
+ */
+VMValue Music_TweenFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(2);
+
+	float from, to, seconds;
+	if (argCount >= 3) {
+		from = GET_ARG(0, GetDecimal);
+		to = GET_ARG(1, GetDecimal);
+		seconds = GET_ARG(2, GetDecimal);
+	}
+	else {
+		to = GET_ARG(0, GetDecimal);
+		seconds = GET_ARG(1, GetDecimal);
+	}
+
+	if (seconds < 0.0f) {
+		seconds = 0.0f;
+	}
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		if (channel->Filter == nullptr) {
+			channel->Filter = new AudioFilter();
+		}
+		if (argCount < 3) {
+			from = channel->Filter->Amount;
+		}
+		channel->FilterAmountEffect.Set(from, to, seconds);
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
  * Music.IsTweeningVolume
  * \desc Checks if there is a volume change effect on the current track playing.
  * \return boolean Returns a boolean value.
@@ -12152,6 +12235,23 @@ VMValue Music_IsTweeningSpeed(int argCount, VMValue* args, Uint32 threadID) {
 	return INTEGER_VAL(isTweening);
 }
 /***
+ * Music.IsTweeningFilterAmount
+ * \desc Checks if there is a filter amount change effect on the current track playing.
+ * \return boolean Returns a boolean value.
+ * \ns Music
+ */
+VMValue Music_IsTweeningFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	bool isTweening = false;
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		isTweening = channel->FilterAmountEffect.Active;
+	}
+	AudioManager::Unlock();
+	return INTEGER_VAL(isTweening);
+}
+/***
  * Music.StopTweeningVolume
  * \desc Interrupts the current volume change effect.
  * \ns Music
@@ -12192,6 +12292,21 @@ VMValue Music_StopTweeningSpeed(int argCount, VMValue* args, Uint32 threadID) {
 	if (AudioManager::MusicStack.size() > 0) {
 		AudioChannel* channel = AudioManager::MusicStack[0];
 		channel->SpeedEffect.Active = false;
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * Music.StopTweeningFilterAmount
+ * \desc Interrupts the current filter amount change effect.
+ * \ns Music
+ */
+VMValue Music_StopTweeningFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		channel->FilterAmountEffect.Active = false;
 	}
 	AudioManager::Unlock();
 	return NULL_VAL;
@@ -22767,16 +22882,20 @@ This class also houses the input action system.
 	DEF_NATIVE(Music, GetVolume);
 	DEF_NATIVE(Music, GetPanning);
 	DEF_NATIVE(Music, GetSpeed);
+	DEF_NATIVE(Music, GetFilterAmount);
 	DEF_NATIVE(Music, Alter);
 	DEF_NATIVE(Music, TweenVolume);
 	DEF_NATIVE(Music, TweenPanning);
 	DEF_NATIVE(Music, TweenSpeed);
+	DEF_NATIVE(Music, TweenFilterAmount);
 	DEF_NATIVE(Music, IsTweeningVolume);
 	DEF_NATIVE(Music, IsTweeningPanning);
 	DEF_NATIVE(Music, IsTweeningSpeed);
+	DEF_NATIVE(Music, IsTweeningFilterAmount);
 	DEF_NATIVE(Music, StopTweeningVolume);
 	DEF_NATIVE(Music, StopTweeningPanning);
 	DEF_NATIVE(Music, StopTweeningSpeed);
+	DEF_NATIVE(Music, StopTweeningFilterAmount);
 	DEF_NATIVE(Music, GetLoopPoint);
 	DEF_NATIVE(Music, SetLoopPoint);
 	/***

@@ -593,6 +593,12 @@ int AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, flo
 		}
 	}
 
+	// Do filter amount changes
+	if (audio->Filter && audio->FilterAmountEffect.Active) {
+		audio->FilterAmountEffect.Update(effectTick);
+		audio->Filter->Amount = Math::Clamp(audio->FilterAmountEffect.GetValue(), 0.0f, 1.0f);
+	}
+
 	return DoMixing(audio, stream, len, audio->Pan, volume * volumeMultiplier, audio->Speed);
 }
 
