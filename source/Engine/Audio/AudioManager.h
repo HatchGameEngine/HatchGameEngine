@@ -3,6 +3,7 @@
 
 #include <Engine/Application.h>
 #include <Engine/Audio/AudioChannel.h>
+#include <Engine/Audio/AudioFilter.h>
 #include <Engine/Includes/Standard.h>
 #include <Engine/Includes/StandardSDL2.h>
 #include <Engine/ResourceTypes/ISound.h>
@@ -12,15 +13,13 @@ private:
 	static int UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier);
 	static int DoMixing(AudioChannel* audio,
 		Uint8* stream,
-		int bytes,
 		Uint32 len,
-		int volume,
-		float volumeL,
-		float volumeR,
-		unsigned speed,
-		bool doPanning);
+		float panning,
+		float volume,
+		float speed);
 	static void UpdateChannelPlayer(AudioPlayback* playback, ISound* sound);
 	static void RefreshMusicPosition();
+	static void DoFiltering(AudioFilter* filter, Uint8* stream, int len, size_t channels);
 
 public:
 	static SDL_AudioDeviceID Device;
@@ -36,14 +35,12 @@ public:
 	static float MasterVolume;
 	static float MusicVolume;
 	static float SoundVolume;
+	static AudioFilter* Filter;
 	static float LowPassFilter;
 	static Uint8* AudioQueue;
 	static size_t AudioQueueSize;
 	static size_t AudioQueueMaxSize;
 
-	static void CalculateCoeffs();
-	static Sint16 ProcessSample(Sint16 inSample, int channel);
-	static float ProcessSampleFloat(float inSample, int channel);
 	static void Init();
 	static void ClampParams(float& pan, float& speed, float& volume);
 	static void SetSound(int channel, ISound* sound);

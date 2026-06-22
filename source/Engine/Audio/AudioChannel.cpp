@@ -80,6 +80,6 @@ float AudioChannel::GetPosition() {
 }
 
 AudioChannel::~AudioChannel() {
+	delete Filter;
 	delete Playback;
-	Playback = nullptr;
 }

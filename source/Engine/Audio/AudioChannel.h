@@ -3,6 +3,7 @@
 
 class ISound;
 
+#include <Engine/Audio/AudioFilter.h>
 #include <Engine/Audio/AudioIncludes.h>
 #include <Engine/Audio/AudioPlayback.h>
 
@@ -51,10 +52,12 @@ public:
 	Uint32 LoopPoint = 0;
 	bool Paused = false;
 	bool Stopped = false;
-	float Speed = 1.0;
+	float Speed = 1.0f;
 	float Pan = 0.0f;
 	float Volume = 0.0f;
+	float LowPass = 0.0f;
 	void* Origin = nullptr;
+	AudioFilter* Filter = nullptr;
 
 	AudioChannelEffect VolumeEffect;
 	AudioChannelEffect PanningEffect;
