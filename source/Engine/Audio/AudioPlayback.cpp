@@ -40,8 +40,7 @@ void AudioPlayback::SetSoundData(SoundFormat* soundData) {
 		SoundData->Samples.shrink_to_fit();
 	}
 
-	// FIXME: Shouldn't this be SeekSample(0)?
-	SoundData->SampleIndex = 0;
+	SoundData->SeekSample(0);
 }
 
 void AudioPlayback::Change(SDL_AudioSpec format,
@@ -216,11 +215,11 @@ CONVERT:
 int AudioPlayback::HandleLoop(Uint8* buffer, int samples, int sampleToLoopTo) {
 	SDL_AudioSpec currentFormat = Format;
 
+	SoundData->SeekSample(sampleToLoopTo);
+
 	if (!IsSameFormat(currentFormat)) {
 		return REQUEST_FORMAT_CHANGED;
 	}
-
-	SoundData->SeekSample(sampleToLoopTo);
 
 	return SoundData->GetSamples(buffer, samples, LoopIndex);
 }

@@ -758,9 +758,6 @@ int AudioManager::DoMixing(AudioChannel* audio,
 			// Error
 			case AudioPlayback::REQUEST_ERROR:
 				return CHANNEL_UPDATE_DONE;
-			// Format changed
-			case AudioPlayback::REQUEST_FORMAT_CHANGED:
-				return CHANNEL_UPDATE_CONTINUE;
 			}
 		}
 	}

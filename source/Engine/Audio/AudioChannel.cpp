@@ -41,10 +41,6 @@ void AudioChannel::SetAudio(ISound* sound,
 
 	Playback->SetSoundData(sound->SoundData);
 	Playback->Seek(0);
-
-	if (Playback->ConversionStream) {
-		SDL_AudioStreamClear(Playback->ConversionStream);
-	}
 }
 
 void AudioChannel::RefreshPosition() {
