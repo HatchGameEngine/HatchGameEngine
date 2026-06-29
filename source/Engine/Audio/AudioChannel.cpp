@@ -12,7 +12,6 @@ void AudioChannel::SetAudio(ISound* sound,
 	void* origin) {
 	AudioManager::ClampParams(pan, speed, volume);
 
-	Audio = sound;
 	Origin = origin;
 	Loop = loop;
 	LoopPoint = loopPoint;
@@ -24,6 +23,12 @@ void AudioChannel::SetAudio(ISound* sound,
 	Paused = false;
 	FadeEffect.Active = false;
 	StopAfterFadeOut = false;
+
+	if (Audio == sound) {
+		return;
+	}
+
+	Audio = sound;
 
 	int requiredSamples = AudioManager::DeviceFormat.samples * AUDIO_FIRST_LOAD_SAMPLE_BOOST;
 	if (Playback == nullptr) {
