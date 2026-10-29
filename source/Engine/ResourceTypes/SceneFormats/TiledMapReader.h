@@ -27,9 +27,8 @@ private:
 	static void ParsePropertyNode(XMLNode* node, HashMap<Property>* properties);
 	static PropertyArray ParsePolyPoints(XMLNode* node);
 	static bool GetRelativeResourcePath(Token source, const char* parentFolder, char *resourcePath, size_t length);
-	static Tileset* ParseTilesetImage(XMLNode* node, int firstgid, const char* parentFolder);
-	static void
-	ParseTileAnimation(int tileID, int firstgid, Tileset* tilesetPtr, XMLNode* node);
+	static Tileset* ParseTilesetImage(XMLNode* node, int firstgid, int tileCount, const char* parentFolder);
+	static void ParseTileAnimation(int tileID, int firstgid, Tileset* tilesetPtr, XMLNode* node);
 	static void ParseTile(Tileset* tilesetPtr, XMLNode* node);
 	static void SetTileProperty(Tileset* tileset, int tileID, const char* name, Property value);
 	static void LoadTileset(XMLNode* tileset, const char* parentFolder);
