@@ -167,8 +167,10 @@ public:
 	void GetMethod(Token className);
 	void GetVariableDeclaration(bool constant);
 	void GetModuleVariableDeclaration();
-	void GetPropertyDeclaration(Token propertyName);
 	void GetClassDeclaration();
+	void GetClassBody(Token className, bool inner);
+	void GetNamespaceDeclaration();
+	void GetNamespaceBody(Token className, bool inner);
 	void GetEnumDeclaration(bool isLocal);
 	void GetImportDeclaration();
 	void GetUsingDeclaration();

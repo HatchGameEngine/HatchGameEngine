@@ -31,11 +31,15 @@ private:
 	bool HasProperty(ObjClass* klass, Uint32 hash, bool checkFields);
 	bool HasProperty(ObjClass* klass, Uint32 hash);
 	bool SetProperty(Table* fields, Uint32 hash, VMValue field, VMValue value);
+	bool DefineProperty(Table* fields, Uint32 hash, VMValue field, VMValue value);
+	VMValue DefineProperty(VMValue object, Uint32 hash, VMValue value);
 	bool CallBoundMethod(ObjBoundMethod* bound, int argCount);
 	bool CallValue(VMValue callee, int argCount);
 	bool CallForObject(VMValue callee, int argCount);
 	bool InstantiateClass(VMValue callee, int argCount);
-	bool DoClassExtension(VMValue value, VMValue originalValue, bool clearSrc);
+	bool DoExtension(VMValue value, VMValue originalValue, bool clearSrc);
+	bool DoClassExtension(ObjClass* src, ObjClass* dst, bool clearSrc);
+	bool DoNamespaceExtension(ObjNamespace* src, ObjNamespace* dst, bool clearSrc);
 
 public:
 	VMValue Stack[STACK_SIZE_MAX];
@@ -154,13 +158,13 @@ public:
 	VM_ADD_OPFUNC(OP_SET_GLOBAL);
 	VM_ADD_OPFUNC(OP_GET_LOCAL);
 	VM_ADD_OPFUNC(OP_SET_LOCAL);
-	VM_ADD_OPFUNC(OP_PRINT_STACK);
+	VM_ADD_OPFUNC(OP_DEFINE_PROPERTY);
 	VM_ADD_OPFUNC(OP_INHERIT);
 	VM_ADD_OPFUNC(OP_RETURN);
 	VM_ADD_OPFUNC(OP_METHOD_V4);
 	VM_ADD_OPFUNC(OP_CLASS);
 	VM_ADD_OPFUNC(OP_CALL);
-	VM_ADD_OPFUNC(OP_UNUSED_1);
+	VM_ADD_OPFUNC(OP_NAMESPACE);
 	VM_ADD_OPFUNC(OP_INVOKE_V3);
 	VM_ADD_OPFUNC(OP_JUMP);
 	VM_ADD_OPFUNC(OP_JUMP_IF_FALSE);

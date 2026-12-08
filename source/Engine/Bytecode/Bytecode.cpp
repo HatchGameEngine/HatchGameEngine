@@ -17,13 +17,13 @@ const char* Bytecode::OpcodeNames[OP_LAST] = {"OP_NOP",
 	"OP_SET_GLOBAL",
 	"OP_GET_LOCAL",
 	"OP_SET_LOCAL",
-	"OP_PRINT_STACK",
+	"OP_DEFINE_PROPERTY",
 	"OP_INHERIT",
 	"OP_RETURN",
 	"OP_METHOD_V4",
 	"OP_CLASS",
 	"OP_CALL",
-	"OP_UNUSED_1",
+	"OP_NAMESPACE",
 	"OP_INVOKE_V3",
 	"OP_JUMP",
 	"OP_JUMP_IF_FALSE",
@@ -521,6 +521,7 @@ int Bytecode::GetTotalOpcodeSize(uint8_t* op) {
 	case OP_GET_PROPERTY:
 	case OP_SET_PROPERTY:
 	case OP_HAS_PROPERTY:
+	case OP_DEFINE_PROPERTY:
 	case OP_USE_NAMESPACE:
 	case OP_INHERIT:
 		return 5;
@@ -568,6 +569,8 @@ int Bytecode::GetTotalOpcodeSize(uint8_t* op) {
 		return 1;
 	case OP_SET_ARGUMENT_SLOT:
 		return 2;
+	case OP_NAMESPACE:
+		return 5;
 	}
 	return 1;
 }

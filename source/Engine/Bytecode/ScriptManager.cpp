@@ -459,16 +459,21 @@ void ScriptManager::Unlock() {
 void ScriptManager::DefineMethod(VMThread* thread, ObjFunction* function, Uint32 hash) {
 	VMValue methodValue = OBJECT_VAL(function);
 
-	ObjClass* klass = AS_CLASS(thread->Peek(0));
-	klass->Methods->Put(hash, methodValue);
+	VMValue inner = thread->Peek(0);
+	if (IS_CLASS(inner)) {
+		ObjClass* klass = AS_CLASS(inner);
+		klass->Methods->Put(hash, methodValue);
 
-	if (hash == klass->Hash) {
-		klass->Initializer = methodValue;
+		if (hash == klass->Hash) {
+			klass->Initializer = methodValue;
+		}
+
+		function->Class = klass;
 	}
-
-	function->Class = klass;
-
-	thread->Pop();
+	else if (IS_NAMESPACE(inner)) {
+		ObjNamespace* ns = AS_NAMESPACE(inner);
+		ns->Fields->Put(hash, methodValue);
+	}
 }
 void ScriptManager::DefineNative(ObjClass* klass, const char* name, NativeFn function) {
 	if (function == NULL || klass == NULL || name == NULL) {

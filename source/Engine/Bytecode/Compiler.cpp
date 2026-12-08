@@ -1041,6 +1041,7 @@ void Compiler::EmitSetOperation(Uint8 setOp, int arg, Token name) {
 	switch (setOp) {
 	case OP_SET_GLOBAL:
 	case OP_SET_PROPERTY:
+	case OP_DEFINE_PROPERTY:
 		EmitByte(setOp);
 		EmitStringHash(name);
 		break;
@@ -3236,29 +3237,6 @@ void Compiler::GetModuleVariableDeclaration() {
 		ErrorAtCurrent("Expected 'var', 'const', or 'enum' after 'local' declaration.");
 	}
 }
-void Compiler::GetPropertyDeclaration(Token propertyName) {
-	do {
-		ParseVariable("Expected property name.", false);
-
-		Local local;
-		NamedVariable(propertyName, local, EXPRCONTEXT_VALUE);
-
-		Token token = parser.Previous;
-
-		if (MatchToken(TOKEN_ASSIGNMENT)) {
-			GetExpression();
-		}
-		else {
-			EmitByte(OP_NULL);
-		}
-
-		EmitSetOperation(OP_SET_PROPERTY, -1, token);
-
-		EmitByte(OP_POP);
-	} while (MatchToken(TOKEN_COMMA));
-
-	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after property declaration.");
-}
 void Compiler::GetClassDeclaration() {
 	ConsumeIdentifier("Expected class name.");
 
@@ -3293,21 +3271,166 @@ void Compiler::GetClassDeclaration() {
 	ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before class body.");
 
 	while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
-		Local local;
-		if (MatchToken(TOKEN_EVENT)) {
-			NamedVariable(className, local, EXPRCONTEXT_VALUE);
-			GetMethod(className);
-		}
-		else if (MatchToken(TOKEN_STATIC)) {
-			GetPropertyDeclaration(className);
-		}
-		else {
-			NamedVariable(className, local, EXPRCONTEXT_VALUE);
-			GetMethod(className);
-		}
+		GetClassBody(className, false);
 	}
 
 	ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after class body.");
+}
+void Compiler::GetClassBody(Token className, bool inner) {
+#define GET_CLASS() \
+	if (inner) { \
+		EmitCopy(1); \
+	} \
+	else { \
+		NamedVariable(className, local, EXPRCONTEXT_VALUE); \
+	}
+
+	Local local;
+	if (MatchToken(TOKEN_EVENT)) {
+		GET_CLASS();
+
+		// OP_METHOD pops the class from the stack.
+		GetMethod(className);
+	}
+	else if (MatchToken(TOKEN_STATIC)) {
+		do {
+			ParseVariable("Expected property name.", false);
+
+			GET_CLASS();
+
+			Token token = parser.Previous;
+
+			if (MatchToken(TOKEN_ASSIGNMENT)) {
+				GetExpression();
+			}
+			else {
+				EmitByte(OP_NULL);
+			}
+
+			EmitSetOperation(OP_SET_PROPERTY, -1, token);
+			EmitByte(OP_POP); // Pop the property that was left on the stack.
+		} while (MatchToken(TOKEN_COMMA));
+
+		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after property declaration.");
+	}
+	else {
+		GET_CLASS();
+
+		// OP_METHOD pops the class from the stack.
+		GetMethod(className);
+	}
+
+#undef GET_CLASS
+}
+void Compiler::GetNamespaceDeclaration() {
+	ConsumeIdentifier("Expected namespace name.");
+
+	Token nsName = parser.Previous;
+	DeclareVariable(&nsName, false);
+
+	EmitByte(OP_NAMESPACE);
+	EmitStringHash(nsName);
+
+	DefineVariableToken(nsName, false);
+
+	ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before namespace body.");
+
+	while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
+		GetNamespaceBody(nsName, false);
+	}
+
+	ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after class body.");
+}
+void Compiler::GetNamespaceBody(Token nsName, bool inner) {
+#define GET_NAMESPACE() \
+	if (inner) { \
+		EmitCopy(1); \
+	} \
+	else { \
+		NamedVariable(nsName, local, EXPRCONTEXT_VALUE); \
+	}
+
+	Local local;
+	if (MatchToken(TOKEN_CLASS)) {
+		ConsumeIdentifier("Expected class name.");
+
+		Token className = parser.Previous;
+		GET_NAMESPACE();
+
+		EmitByte(OP_CLASS);
+		EmitStringHash(className);
+		EmitByte(CLASS_TYPE_NORMAL);
+
+		if (MatchToken(TOKEN_LESS)) {
+			ConsumeIdentifier("Expected base class name.");
+			Token superName = parser.Previous;
+
+			EmitByte(OP_INHERIT);
+			EmitStringHash(superName);
+		}
+
+		ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before class body.");
+
+		while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
+			GetClassBody(className, true);
+		}
+
+		// The class is on top of the stack.
+		EmitSetOperation(OP_DEFINE_PROPERTY, -1, className);
+		EmitByte(OP_POP);
+
+		ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after class body.");
+	}
+	else if (MatchToken(TOKEN_NAMESPACE)) {
+		ConsumeIdentifier("Expected namespace name.");
+
+		Token innerNsName = parser.Previous;
+		GET_NAMESPACE();
+
+		EmitByte(OP_NAMESPACE);
+		EmitStringHash(innerNsName);
+
+		ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before namespace body.");
+
+		while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
+			GetNamespaceBody(innerNsName, true);
+		}
+
+		// The namespace is on top of the stack.
+		EmitSetOperation(OP_DEFINE_PROPERTY, -1, innerNsName);
+		EmitByte(OP_POP);
+
+		ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after namespace body.");
+	}
+	else if (MatchToken(TOKEN_STATIC)) {
+		do {
+			ParseVariable("Expected property name.", false);
+
+			GET_NAMESPACE();
+
+			Token token = parser.Previous;
+
+			if (MatchToken(TOKEN_ASSIGNMENT)) {
+				GetExpression();
+			}
+			else {
+				EmitByte(OP_NULL);
+			}
+
+			EmitSetOperation(OP_SET_PROPERTY, -1, token);
+			EmitByte(OP_POP); // Pop the property that was left on the stack.
+		} while (MatchToken(TOKEN_COMMA));
+
+		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after property declaration.");
+	}
+	else if (MatchToken(TOKEN_EVENT)) {
+		GET_NAMESPACE();
+
+		// OP_METHOD pops the class from the stack.
+		GetMethod((Token){TOKEN_ERROR});
+	}
+
+#undef GET_NAMESPACE
 }
 void Compiler::GetEnumDeclaration(bool isLocal) {
 	Token enumName;
@@ -3494,6 +3617,9 @@ void Compiler::GetEventDeclaration() {
 void Compiler::GetDeclaration() {
 	if (MatchToken(TOKEN_CLASS)) {
 		GetClassDeclaration();
+	}
+	else if (MatchToken(TOKEN_NAMESPACE)) {
+		GetNamespaceDeclaration();
 	}
 	else if (MatchToken(TOKEN_ENUM)) {
 		GetEnumDeclaration(false);

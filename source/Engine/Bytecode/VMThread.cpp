@@ -761,13 +761,13 @@ int VMThread::RunInstruction() {
 		VM_ADD_DISPATCH(OP_SET_GLOBAL),
 		VM_ADD_DISPATCH(OP_GET_LOCAL),
 		VM_ADD_DISPATCH(OP_SET_LOCAL),
-		VM_ADD_DISPATCH(OP_PRINT_STACK),
+		VM_ADD_DISPATCH(OP_DEFINE_PROPERTY),
 		VM_ADD_DISPATCH(OP_INHERIT),
 		VM_ADD_DISPATCH(OP_RETURN),
 		VM_ADD_DISPATCH(OP_METHOD_V4),
 		VM_ADD_DISPATCH(OP_CLASS),
 		VM_ADD_DISPATCH(OP_CALL),
-		VM_ADD_DISPATCH_NULL(OP_UNUSED_1),
+		VM_ADD_DISPATCH(OP_NAMESPACE),
 		VM_ADD_DISPATCH(OP_INVOKE),
 		VM_ADD_DISPATCH(OP_JUMP),
 		VM_ADD_DISPATCH(OP_JUMP_IF_FALSE),
@@ -919,28 +919,15 @@ int VMThread::RunInstruction() {
 			// If it already exists,
 			VMValue originalValue;
 			if (ScriptManager::Globals->GetIfExists(hash, &originalValue)) {
-				// If the value is a class and original
-				// is a class,
-				if (IS_CLASS(value) && IS_CLASS(originalValue)) {
-					DoClassExtension(value, originalValue, true);
-				}
-				// Otherwise,
-				else {
+				if (!DoExtension(value, originalValue, true)) {
 					ScriptManager::Globals->Put(hash, value);
 				}
 			}
 			// Otherwise, if it's a constant,
 			else if (ScriptManager::Constants->GetIfExists(hash, &originalValue)) {
-				// If the value is a class and original
-				// is a class,
-				if (IS_CLASS(value) && IS_CLASS(originalValue)) {
-					DoClassExtension(value, originalValue, true);
-				}
-				// Can't do that
-				else {
-					ThrowRuntimeError(false,
-						"Cannot redefine constant %s!",
-						GetVariableOrMethodName(hash));
+				if (!DoExtension(value, originalValue, true)) {
+					// Can't do that
+					ThrowRuntimeError(false, "Cannot redefine constant %s!", GetVariableOrMethodName(hash));
 				}
 			}
 			// Otherwise,
@@ -960,33 +947,18 @@ int VMThread::RunInstruction() {
 			// If it already exists,
 			VMValue originalValue;
 			if (ScriptManager::Constants->GetIfExists(hash, &originalValue)) {
-				// If the value is a class and original
-				// is a class,
-				if (IS_CLASS(value) && IS_CLASS(originalValue)) {
-					DoClassExtension(value, originalValue, true);
-				}
-				// Can't do that UNLESS it's the same
-				// exact value, in which case we do
-				// nothing
-				else if (!Value::ExactlyEqual(value, originalValue)) {
-					ThrowRuntimeError(false,
-						"Cannot redefine constant %s!",
-						GetVariableOrMethodName(hash));
+				if (!DoExtension(value, originalValue, true)) {
+					// Can't do that UNLESS it's the same exact value, in which case we do nothing
+					if (!Value::ExactlyEqual(value, originalValue)) {
+						ThrowRuntimeError(false, "Cannot redefine constant %s!", GetVariableOrMethodName(hash));
+					}
 				}
 			}
 			// Otherwise, if it's a global,
-			if (ScriptManager::Globals->GetIfExists(hash, &originalValue)) {
-				// If the value is a class and original
-				// is a class,
-				if (IS_CLASS(value) && IS_CLASS(originalValue)) {
-					DoClassExtension(value, originalValue, true);
-				}
-				// Can't do that either, we're trying
-				// to be a constant
-				else {
-					ThrowRuntimeError(false,
-						"Cannot redefine constant %s!",
-						GetVariableOrMethodName(hash));
+			else if (ScriptManager::Globals->GetIfExists(hash, &originalValue)) {
+				if (!DoExtension(value, originalValue, true)) {
+					// Can't do that either, we're trying to be a constant
+					ThrowRuntimeError(false, "Cannot redefine constant %s!", GetVariableOrMethodName(hash));
 				}
 			}
 			// Otherwise,
@@ -1108,6 +1080,15 @@ int VMThread::RunInstruction() {
 		Pop();
 		Push(INTEGER_VAL(false));
 		ScriptManager::Unlock();
+		VM_BREAK;
+	}
+	VM_CASE(OP_DEFINE_PROPERTY) {
+		Uint32 hash = ReadUInt32(frame);
+		VMValue value = Pop();
+		VMValue object = Pop();
+
+		Push(DefineProperty(object, hash, value));
+
 		VM_BREAK;
 	}
 	VM_CASE(OP_GET_ELEMENT) {
@@ -1360,10 +1341,6 @@ int VMThread::RunInstruction() {
 		free(textBuffer);
 
 		Pop();
-		VM_BREAK;
-	}
-	VM_CASE(OP_PRINT_STACK) {
-		PrintStack();
 		VM_BREAK;
 	}
 
@@ -1820,6 +1797,7 @@ int VMThread::RunInstruction() {
 		if ((unsigned)index < frame->Module->Functions->size()) {
 			ScriptManager::DefineMethod(this, (*frame->Module->Functions)[index], hash);
 		}
+		Pop();
 		VM_BREAK;
 	}
 	VM_CASE(OP_EVENT_V4) {
@@ -1836,6 +1814,16 @@ int VMThread::RunInstruction() {
 		if ((unsigned)index < frame->Module->Functions->size()) {
 			ScriptManager::DefineMethod(this, (*frame->Module->Functions)[index], hash);
 		}
+		Pop();
+		VM_BREAK;
+	}
+
+	VM_CASE(OP_NAMESPACE) {
+		Uint32 hash = ReadUInt32(frame);
+
+		ObjNamespace* ns = NewNamespace(hash);
+
+		Push(OBJECT_VAL(ns));
 		VM_BREAK;
 	}
 
@@ -1994,10 +1982,8 @@ int VMThread::RunInstruction() {
 				bool replace = true;
 
 				if (ScriptManager::Globals->GetIfExists(hash, &originalValue) ||
-					ScriptManager::Constants->GetIfExists(
-						hash, &originalValue)) {
-					if (IS_CLASS(value) && IS_CLASS(originalValue)) {
-						DoClassExtension(value, originalValue, false);
+					ScriptManager::Constants->GetIfExists(hash, &originalValue)) {
+					if (DoExtension(value, originalValue, false)) {
 						replace = false;
 					}
 				}
@@ -2258,9 +2244,6 @@ int VMThread::RunInstruction() {
 	VM_CASE(OP_NOP) {
 		VM_BREAK;
 	}
-	VM_CASE(OP_UNUSED_1) {
-		VM_BREAK;
-	}
 	VM_END();
 
 #ifdef VM_DEBUG_INSTRUCTIONS
@@ -2348,6 +2331,29 @@ int VMThread::Invoke(VMValue receiver, Uint8 argCount, Uint32 hash) {
 			"Method %s does not exist in %s!",
 			GetVariableOrMethodName(hash),
 			klass->Name);
+
+		return INVOKE_DOES_NOT_EXIST;
+	}
+	else if (IS_NAMESPACE(receiver)) {
+		VMValue result;
+		ObjNamespace* ns = AS_NAMESPACE(receiver);
+		if (ns->Fields->GetIfExists(hash, &result)) {
+			if (CallValue(result, argCount)) {
+				return INVOKE_OK;
+			}
+
+			ThrowRuntimeError(false,
+				"Could not call %s in %s!",
+				GetVariableOrMethodName(hash),
+				ns->Name);
+
+			return INVOKE_FAIL;
+		}
+
+		ThrowRuntimeError(false,
+			"Method %s does not exist in %s!",
+			GetVariableOrMethodName(hash),
+			ns->Name);
 
 		return INVOKE_DOES_NOT_EXIST;
 	}
@@ -2642,28 +2648,27 @@ VMValue VMThread::GetProperty(VMValue object, Uint32 hash) {
 }
 VMValue VMThread::SetProperty(VMValue object, Uint32 hash, VMValue value) {
 	Table* fields;
-	ObjClass* klass;
 	Obj* objPtr = AS_OBJECT(object);
 	ValueSetFn setter = nullptr;
 
 	if (IS_INSTANCEABLE(object)) {
 		ObjInstance* instance = AS_INSTANCE(object);
-		klass = instance->Object.Class;
+		ObjClass* klass = instance->Object.Class;
 		fields = instance->Fields;
 		setter = instance->PropertySet;
 	}
 	else if (IS_CLASS(object)) {
-		klass = AS_CLASS(object);
+		ObjClass* klass = AS_CLASS(object);
 		fields = klass->Fields;
 	}
 	else if (IS_OBJECT(object) && objPtr->Class) {
-		klass = objPtr->Class;
+		ObjClass* klass = objPtr->Class;
 		fields = klass->Fields;
 		setter = klass->PropertySet;
 	}
 	else if (IS_NAMESPACE(object)) {
-		ThrowRuntimeError(false, "Cannot modify a namespace.");
-		return value;
+		ObjNamespace* ns = AS_NAMESPACE(object);
+		fields = ns->Fields;
 	}
 	else if (IS_ENUM(object)) {
 		ThrowRuntimeError(false, "Cannot modify the values of an enumeration.");
@@ -2698,6 +2703,44 @@ VMValue VMThread::SetProperty(VMValue object, Uint32 hash, VMValue value) {
 	}
 
 	return value;
+}
+VMValue VMThread::DefineProperty(VMValue object, Uint32 hash, VMValue value) {
+	if (IS_NAMESPACE(object) && IS_NAMESPACE(value)) {
+		ObjNamespace* ns = AS_NAMESPACE(object);
+		Table* fields = ns->Fields;
+
+		VMValue originalValue;
+		if (fields->GetIfExists(hash, &originalValue)) {
+			if (ScriptManager::Lock()) {
+				DoNamespaceExtension(AS_NAMESPACE(value), AS_NAMESPACE(originalValue), true);
+				ScriptManager::Unlock();
+			}
+		}
+		else {
+			fields->Put(hash, value);
+		}
+
+		return value;
+	}
+	else if (IS_CLASS(object) && IS_CLASS(value)) {
+		ObjClass* klass = AS_CLASS(object);
+		Table* fields = klass->Fields;
+
+		VMValue originalValue;
+		if (fields->GetIfExists(hash, &originalValue)) {
+			if (ScriptManager::Lock()) {
+				DoClassExtension(AS_CLASS(value), AS_CLASS(originalValue), true);
+				ScriptManager::Unlock();
+			}
+		}
+		else {
+			fields->Put(hash, value);
+		}
+
+		return value;
+	}
+
+	return SetProperty(object, hash, value);
 }
 
 VMValue VMThread::GetElement(VMValue object, VMValue at) {
@@ -3465,9 +3508,25 @@ int VMThread::InvokeForInstance(ObjInstance* instance,
 
 	return INVOKE_DOES_NOT_EXIST;
 }
-bool VMThread::DoClassExtension(VMValue value, VMValue originalValue, bool clearSrc) {
-	ObjClass* src = AS_CLASS(value);
-	ObjClass* dst = AS_CLASS(originalValue);
+bool VMThread::DoExtension(VMValue value, VMValue originalValue, bool clearSrc) {
+	// If the value is a class and original is a class,
+	if (IS_CLASS(value) && IS_CLASS(originalValue)) {
+		DoClassExtension(AS_CLASS(value), AS_CLASS(originalValue), clearSrc);
+	}
+	// Otherwise, if the value is a namespace and original is a namespace,
+	else if (IS_NAMESPACE(value) && IS_NAMESPACE(originalValue)) {
+		DoNamespaceExtension(AS_NAMESPACE(value), AS_NAMESPACE(originalValue), clearSrc);
+	}
+	else {
+		return false;
+	}
+
+	return true;
+}
+bool VMThread::DoClassExtension(ObjClass* src, ObjClass* dst, bool clearSrc) {
+	if (src == dst) {
+		return true;
+	}
 
 	src->Methods->WithAll([dst](Uint32 hash, VMValue value) -> void {
 		dst->Methods->Put(hash, value);
@@ -3492,6 +3551,28 @@ bool VMThread::DoClassExtension(VMValue value, VMValue originalValue, bool clear
 		else {
 			dst->Parent = src->Parent;
 		}
+	}
+
+	return true;
+}
+bool VMThread::DoNamespaceExtension(ObjNamespace* src, ObjNamespace* dst, bool clearSrc) {
+	if (src == dst) {
+		return true;
+	}
+
+	src->Fields->WithAll([this, dst, clearSrc](Uint32 hash, VMValue value) -> void {
+		VMValue originalValue;
+		if (dst->Fields->GetIfExists(hash, &originalValue)) {
+			if (!DoExtension(value, originalValue, clearSrc)) {
+				dst->Fields->Put(hash, value);
+			}
+		}
+		else {
+			dst->Fields->Put(hash, value);
+		}
+	});
+	if (clearSrc) {
+		src->Fields->Clear();
 	}
 
 	return true;

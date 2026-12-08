@@ -588,8 +588,7 @@ enum OpCode : uint8_t {
 	OP_SET_GLOBAL,
 	OP_GET_LOCAL,
 	OP_SET_LOCAL,
-	//
-	OP_PRINT_STACK,
+	OP_DEFINE_PROPERTY,
 	//
 	OP_INHERIT,
 	OP_RETURN,
@@ -597,7 +596,7 @@ enum OpCode : uint8_t {
 	OP_CLASS,
 	// Function Operations
 	OP_CALL,
-	OP_UNUSED_1, // Formerly OP_SUPER
+	OP_NAMESPACE,
 	OP_INVOKE_V3,
 	// Jumping
 	OP_JUMP,

@@ -184,7 +184,6 @@ int BytecodeDebugger::DebugInstruction(Chunk* chunk, int offset) {
 	case OP_DEFINE_MODULE_LOCAL:
 	case OP_ENUM_NEXT:
 	case OP_NEW_HITBOX:
-	case OP_UNUSED_1:
 	case OP_LOAD_INDIRECT:
 	case OP_STORE_INDIRECT:
 	case OP_LOCATION_ELEMENT:
@@ -209,11 +208,13 @@ int BytecodeDebugger::DebugInstruction(Chunk* chunk, int offset) {
 	case OP_GET_PROPERTY:
 	case OP_SET_PROPERTY:
 	case OP_HAS_PROPERTY:
+	case OP_DEFINE_PROPERTY:
 	case OP_USE_NAMESPACE:
 	case OP_INHERIT:
 	case OP_LOCATION_GLOBAL:
 	case OP_LOCATION_PROPERTY:
 	case OP_LOCATION_SUPER_PROPERTY:
+	case OP_NAMESPACE:
 		return HashInstruction(instruction, chunk, offset);
 	case OP_SET_MODULE_LOCAL:
 	case OP_GET_MODULE_LOCAL:
