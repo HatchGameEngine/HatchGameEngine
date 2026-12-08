@@ -32,6 +32,8 @@ Token InstanceToken = Token{0, NULL, 0, 0, 0};
 
 bool ShouldEmitValue = false;
 
+#define RVALUE_CONTEXT(context) ((context) == EXPRCONTEXT_LOCATION ? EXPRCONTEXT_VALUE : (context))
+
 struct VariableWarning {
 	int Line;
 	std::string VariableName;
@@ -1285,7 +1287,7 @@ Uint8 Compiler::IndirectLoadOpcodeToDirect(Uint8 op) {
 }
 
 ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext context) {
-	bool emitValue = ShouldEmitValue || context == EXPRCONTEXT_VALUE;
+	bool emitValue = ShouldEmitValue || context != EXPRCONTEXT_LOCATION;
 	Uint8 getOp;
 
 	VariableToken = name;
@@ -1315,7 +1317,7 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 			if (IdentifiersEqual(&name, &constLocal->Name)) {
 				constLocal->Resolved = true;
 				EmitConstant(constLocal->ConstantVal);
-				return EXPRCONTEXT_VALUE;
+				return RVALUE_CONTEXT(context);
 			}
 		}
 
@@ -1342,7 +1344,7 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 				if (IdentifiersEqual(&name, &constLocal->Name)) {
 					constLocal->Resolved = true;
 					EmitConstant(constLocal->ConstantVal);
-					return EXPRCONTEXT_VALUE;
+					return RVALUE_CONTEXT(context);
 				}
 			}
 
@@ -1351,7 +1353,7 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 				VMValue value;
 				if (StandardConstants->GetIfExists(name.ToString().c_str(), &value)) {
 					EmitConstant(value);
-					return EXPRCONTEXT_VALUE;
+					return RVALUE_CONTEXT(context);
 				}
 				else {
 					getOp = OP_GET_GLOBAL;
@@ -1371,13 +1373,13 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 
 	if (local.Constant && local.ConstantVal.Type != VAL_ERROR) {
 		EmitConstant(local.ConstantVal);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitGetOperation(getOp, arg, name);
 	}
 
-	return emitValue ? EXPRCONTEXT_VALUE : EXPRCONTEXT_LOCATION;
+	return emitValue ? RVALUE_CONTEXT(context) : EXPRCONTEXT_LOCATION;
 }
 void Compiler::ScopeBegin() {
 	ScopeDepth++;
@@ -1578,7 +1580,7 @@ Uint8 Compiler::GetArgumentList() {
 		Error("Not an lvalue."); \
 	}
 #define CHECK_RVALUE() \
-	if (context != EXPRCONTEXT_VALUE) { \
+	if (context == EXPRCONTEXT_LOCATION) { \
 		Error("Not an rvalue."); \
 	}
 #define CONVERT_LVALUE_TO_RVALUE() \
@@ -1600,7 +1602,7 @@ ExprContext Compiler::GetSuper(ExprContext context) {
 
 	if (ShouldEmitValue) {
 		EmitBytes(OP_GET_LOCAL, 0);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitBytes(OP_LOCATION_STACK, 0);
@@ -1614,14 +1616,14 @@ ExprContext Compiler::GetDot(ExprContext context) {
 	ConsumeIdentifier("Expected property name after '.'.");
 	Token nameToken = parser.Previous;
 
-	if (MatchToken(TOKEN_LEFT_PAREN)) {
+	if (context != EXPRCONTEXT_NEW_OPERATOR && MatchToken(TOKEN_LEFT_PAREN)) {
 		CONVERT_LVALUE_TO_RVALUE();
 
 		uint8_t argCount = GetArgumentList();
 
 		EmitCall(nameToken, argCount, isSuper);
 
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 
 	if (ShouldEmitValue) {
@@ -1629,7 +1631,7 @@ ExprContext Compiler::GetDot(ExprContext context) {
 			EmitByte(OP_GET_SUPERCLASS);
 		}
 		EmitGetOperation(OP_GET_PROPERTY, -1, nameToken);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		Uint8 opcode = isSuper ? OP_LOCATION_SUPER_PROPERTY : OP_LOCATION_PROPERTY;
@@ -1645,7 +1647,7 @@ ExprContext Compiler::GetElement(ExprContext context) {
 
 	if (ShouldEmitValue) {
 		EmitByte(OP_GET_ELEMENT);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitByte(OP_LOCATION_ELEMENT);
@@ -1675,7 +1677,7 @@ ExprContext Compiler::GetLiteral(ExprContext context) {
 		break;
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetInteger(ExprContext context) {
 	int value = 0;
@@ -1694,7 +1696,7 @@ ExprContext Compiler::GetInteger(ExprContext context) {
 
 	EmitConstant(INTEGER_VAL(value));
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetDecimal(ExprContext context) {
 	float value = (float)atof(parser.Previous.Start);
@@ -1706,7 +1708,7 @@ ExprContext Compiler::GetDecimal(ExprContext context) {
 
 	EmitConstant(DECIMAL_VAL(value));
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 int Compiler::ParseHexChars(Uint32* codepoint, char* src, char* srcEnd, int maxChars) {
 	int count = 0;
@@ -1832,7 +1834,7 @@ ObjString* Compiler::MakeString(Token token) {
 ExprContext Compiler::GetString(ExprContext context) {
 	ObjString* string = Compiler::MakeString(parser.Previous);
 	EmitConstant(OBJECT_VAL(string));
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetArray(ExprContext context) {
 	Uint32 count = 0;
@@ -1850,7 +1852,7 @@ ExprContext Compiler::GetArray(ExprContext context) {
 	EmitByte(OP_NEW_ARRAY);
 	EmitUint32(count);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetMap(ExprContext context) {
 	Uint32 count = 0;
@@ -1873,10 +1875,14 @@ ExprContext Compiler::GetMap(ExprContext context) {
 	EmitByte(OP_NEW_MAP);
 	EmitUint32(count);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetVariable(ExprContext context) {
-	return NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	if (context != EXPRCONTEXT_NEW_OPERATOR) {
+		context = EXPRCONTEXT_LOCATION;
+	}
+
+	return NamedVariable(parser.Previous, VariableLocal, context);
 }
 ExprContext Compiler::GetLogicalAND(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1888,7 +1894,7 @@ ExprContext Compiler::GetLogicalAND(ExprContext context) {
 
 	PatchJump(endJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetLogicalOR(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1902,7 +1908,7 @@ ExprContext Compiler::GetLogicalOR(ExprContext context) {
 	ParsePrecedence(PREC_OR);
 	PatchJump(endJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetConditional(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1919,7 +1925,7 @@ ExprContext Compiler::GetConditional(ExprContext context) {
 	ParsePrecedence(PREC_TERNARY);
 	PatchJump(elseJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetUnary(ExprContext context) {
 	Token previousToken = parser.Previous;
@@ -1961,15 +1967,15 @@ ExprContext Compiler::GetUnary(ExprContext context) {
 
 	ResetVariableLocal();
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetNew(ExprContext context) {
 	CHECK_RVALUE();
 
-	Local local;
-
-	ConsumeIdentifier("Expected class name.");
-	NamedVariable(parser.Previous, local, EXPRCONTEXT_VALUE);
+	ShouldEmitValue = true;
+	ParsePrecedence(PREC_ASSIGNMENT, EXPRCONTEXT_NEW_OPERATOR);
+	ResetVariableLocal();
+	ShouldEmitValue = false;
 
 	uint8_t argCount = 0;
 	if (MatchToken(TOKEN_LEFT_PAREN)) {
@@ -1977,7 +1983,7 @@ ExprContext Compiler::GetNew(ExprContext context) {
 	}
 	EmitBytes(OP_NEW, argCount);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetHitbox(ExprContext context) {
 	if (!MatchToken(TOKEN_LEFT_BRACE)) {
@@ -2026,7 +2032,7 @@ ExprContext Compiler::GetHitbox(ExprContext context) {
 
 	if (count == 0) {
 		EmitConstant(HITBOX_VAL(0, 0, 0, 0));
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else if (count != 4) {
 		Error("Must construct hitbox with exactly four values.");
@@ -2035,12 +2041,12 @@ ExprContext Compiler::GetHitbox(ExprContext context) {
 	if (allConstants) {
 		CurrentChunk()->Count = codePointer;
 		EmitConstant(HITBOX_VAL(values.data()));
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 
 	EmitByte(OP_NEW_HITBOX);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetBinary(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -2115,7 +2121,7 @@ ExprContext Compiler::GetBinary(ExprContext context) {
 		break;
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetAssignment(ExprContext context) {
 	if (VariableLocal.Constant) {
@@ -2150,21 +2156,21 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		EmitByte(OP_LOAD_VALUE);
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetHas(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
 	ConsumeIdentifier("Expected property name.");
 	EmitByte(OP_HAS_PROPERTY);
 	EmitStringHash(parser.Previous);
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetCall(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
 	Uint8 argCount = GetArgumentList();
 	EmitByte(OP_CALL);
 	EmitByte(argCount);
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetExpression() {
 	ExprContext context = ParsePrecedence(PREC_ASSIGNMENT, EXPRCONTEXT_VALUE);
@@ -3091,7 +3097,7 @@ void Compiler::GetMethod(Token className) {
 	// If the method has the same name as its class, it's an
 	// initializer.
 	int type = FUNCTIONTYPE_METHOD;
-	if (IdentifiersEqual(&className, &parser.Previous)) {
+	if (className.Type == TOKEN_IDENTIFIER && IdentifiersEqual(&className, &parser.Previous)) {
 		type = FUNCTIONTYPE_CONSTRUCTOR;
 	}
 
@@ -3553,7 +3559,7 @@ void Compiler::MakeRules() {
 	Rules[TOKEN_LOGICAL_OR] = ParseRule{NULL, &Compiler::GetLogicalOR, PREC_OR};
 	Rules[TOKEN_LOGICAL_NOT] = ParseRule{&Compiler::GetUnary, NULL, PREC_UNARY};
 	Rules[TOKEN_TYPEOF] = ParseRule{&Compiler::GetUnary, NULL, PREC_UNARY};
-	Rules[TOKEN_NEW] = ParseRule{&Compiler::GetNew, NULL, PREC_UNARY};
+	Rules[TOKEN_NEW] = ParseRule{&Compiler::GetNew, NULL, PREC_CALL};
 	Rules[TOKEN_NOT_EQUALS] = ParseRule{NULL, &Compiler::GetBinary, PREC_EQUALITY};
 	Rules[TOKEN_EQUALS] = ParseRule{NULL, &Compiler::GetBinary, PREC_EQUALITY};
 	Rules[TOKEN_HAS] = ParseRule{NULL, &Compiler::GetHas, PREC_EQUALITY};
@@ -3608,6 +3614,10 @@ ExprContext Compiler::ParsePrecedence(Precedence precedence, ExprContext context
 	}
 
 	while (precedence <= GetRule(parser.Current.Type)->Precedence) {
+		if (context == EXPRCONTEXT_NEW_OPERATOR && parser.Current.Type == TOKEN_LEFT_PAREN) {
+			break;
+		}
+
 		AdvanceToken();
 		ParseFn infixRule = GetRule(parser.Previous.Type)->Infix;
 		if (infixRule) {
