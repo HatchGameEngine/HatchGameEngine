@@ -40,6 +40,7 @@ void GLShaderBuilder::AddUniformsToShaderText() {
 	}
 	if (Uniforms.u_tintColor) {
 		AddUniform("u_tintColor", Shader::DATATYPE_FLOAT_VEC4);
+		AddUniform("u_tintMode", Shader::DATATYPE_INT);
 	}
 	if (Uniforms.u_materialColors) {
 		AddUniform("u_diffuseColor", Shader::DATATYPE_FLOAT_VEC4);
