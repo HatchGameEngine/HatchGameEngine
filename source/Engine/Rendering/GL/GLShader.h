@@ -114,6 +114,7 @@ public:
 	GLint LocScreenTextureSize;
 	GLint LocColor;
 	GLint LocTintColor;
+	GLint LocTintMode;
 	GLint LocDiffuseColor;
 	GLint LocSpecularColor;
 	GLint LocAmbientColor;
