@@ -19,6 +19,7 @@
 #include <Engine/ResourceTypes/ImageFormats/PNG.h>
 #include <Engine/ResourceTypes/ModLoader.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
+#include <Engine/ResourceTypes/SceneFormats/RSDKSceneReader.h>
 #include <Engine/Scene/SceneInfo.h>
 #include <Engine/TextFormats/XML/XMLNode.h>
 #include <Engine/TextFormats/XML/XMLParser.h>
@@ -1823,6 +1824,7 @@ void Application::RunFrame(int runFrames) {
 
 		ModLoader::SaveMods();
 		ModLoader::LoadMods(false);
+		RSDKSceneReader::UnloadNameLists();
 		Application::Restart(false);
 		Application::StartGame(StartingScene);
 		Application::UpdateWindowTitle();

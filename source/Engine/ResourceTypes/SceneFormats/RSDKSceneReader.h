@@ -21,6 +21,7 @@ public:
 	static bool Read(const char* filename, const char* parentFolder);
 	static bool ReadObjectDefinition(Stream* r, Entity** objSlots, const int maxObjSlots);
 	static bool Read(Stream* r, const char* parentFolder);
+	static void UnloadNameLists();
 };
 
 #endif /* ENGINE_RESOURCETYPES_SCENEFORMATS_RSDKSCENEREADER_H */

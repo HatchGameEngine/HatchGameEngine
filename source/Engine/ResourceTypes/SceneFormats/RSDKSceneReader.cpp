@@ -11,6 +11,7 @@
 #include <Engine/IO/ResourceStream.h>
 #include <Engine/Includes/HashMap.h>
 #include <Engine/ResourceTypes/ImageFormats/GIF.h>
+#include <Engine/ResourceTypes/ModLoader.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
 #include <Engine/Scene.h>
 #include <Engine/Scene/SceneLayer.h>
@@ -29,6 +30,7 @@ bool RSDKSceneReader::Initialized = false;
 
 static char* ObjectNames = NULL;
 static char* PropertyNames = NULL;
+static std::vector<char*> NameBuffers;
 static HashMap<const char*>* ObjectHashes = NULL;
 static HashMap<const char*>* PropertyHashes = NULL;
 
@@ -143,26 +145,38 @@ void RSDKSceneReader::GameConfig_GetColors(const char* filename) {
 		gameConfigReader->Close();
 	}
 }
-void RSDKSceneReader::LoadObjectList() {
-	// Object names
-	Stream* r = ResourceStream::New("ObjectList.txt");
-	if (!r) {
-		return;
+// Reads a name list into a null-terminated buffer, from the game's own resources (mod is null) or from one mod
+static char* ReadNameList(ModInfo* mod, const char* filename) {
+	Uint8* data = NULL;
+	size_t size = 0;
+	if (mod) {
+		if (!ModLoader::LoadModFile(mod, filename, &data, &size)) {
+			return NULL;
+		}
+	}
+	else {
+		VirtualFileSystem* vfs = ResourceManager::GetVFS();
+		if (!vfs || !vfs->LoadFile(filename, &data, &size)) {
+			return NULL;
+		}
 	}
 
-	size_t sz = r->Length();
-	if (sz == 0) {
-		return;
+	if (size == 0) {
+		Memory::Free(data);
+		return NULL;
 	}
 
-	ObjectNames = (char*)malloc(sz + 1);
-	r->ReadBytes(ObjectNames, sz);
-	ObjectNames[sz] = 0;
+	char* names = (char*)malloc(size + 1);
+	memcpy(names, data, size);
+	names[size] = 0;
+	Memory::Free(data);
 
-	ObjectHashes = new HashMap<const char*>(CombinedHash::EncryptData, 1024);
-
-	char* nameHead = ObjectNames;
-	char* nameStart = ObjectNames;
+	NameBuffers.push_back(names);
+	return names;
+}
+static void AddObjectNames(char* names) {
+	char* nameHead = names;
+	char* nameStart = names;
 	while (*nameHead) {
 		if (*nameHead == '\r') {
 			*nameHead = 0;
@@ -188,26 +202,10 @@ void RSDKSceneReader::LoadObjectList() {
 		nameHead++;
 	}
 	ObjectHashes->Put(nameStart, nameStart);
-	HACK_PlayerNameHash = ObjectHashes->HashFunction("Player", 6);
-
-	r->Close();
 }
-void RSDKSceneReader::LoadPropertyList() {
-	// Property Names
-	Stream* r = ResourceStream::New("PropertyList.txt");
-	if (!r) {
-		return;
-	}
-
-	size_t sz = r->Length();
-	PropertyNames = (char*)malloc(sz + 1);
-	r->ReadBytes(PropertyNames, sz);
-	PropertyNames[sz] = 0;
-
-	PropertyHashes = new HashMap<const char*>(CombinedHash::EncryptData, 512);
-
-	char* nameHead = PropertyNames;
-	char* nameStart = PropertyNames;
+static void AddPropertyNames(char* names) {
+	char* nameHead = names;
+	char* nameStart = names;
 	while (*nameHead) {
 		if (*nameHead == '\r') {
 			*nameHead = 0;
@@ -223,9 +221,71 @@ void RSDKSceneReader::LoadPropertyList() {
 		nameHead++;
 	}
 	PropertyHashes->Put(nameStart, nameStart);
-	FilterHash = PropertyHashes->HashFunction("filter", 6);
+}
+// The game's ObjectList.txt, plus the ObjectList.txt of every active mod, so mods can add their own objects
+void RSDKSceneReader::LoadObjectList() {
+	ObjectHashes = new HashMap<const char*>(CombinedHash::EncryptData, 1024);
 
-	r->Close();
+	ObjectNames = ReadNameList(NULL, "ObjectList.txt");
+	if (ObjectNames) {
+		AddObjectNames(ObjectNames);
+	}
+
+	for (size_t m = 0; m < ModLoader::Mods.size(); m++) {
+		if (!ModLoader::Mods[m].Active) {
+			continue;
+		}
+
+		char* modNames = ReadNameList(&ModLoader::Mods[m], "ObjectList.txt");
+		if (modNames) {
+			AddObjectNames(modNames);
+			if (!ObjectNames) {
+				ObjectNames = modNames;
+			}
+		}
+	}
+
+	HACK_PlayerNameHash = ObjectHashes->HashFunction("Player", 6);
+}
+// The game's PropertyList.txt, plus the PropertyList.txt of every active mod, so mods can add their own properties
+void RSDKSceneReader::LoadPropertyList() {
+	PropertyHashes = new HashMap<const char*>(CombinedHash::EncryptData, 512);
+
+	PropertyNames = ReadNameList(NULL, "PropertyList.txt");
+	if (PropertyNames) {
+		AddPropertyNames(PropertyNames);
+	}
+
+	for (size_t m = 0; m < ModLoader::Mods.size(); m++) {
+		if (!ModLoader::Mods[m].Active) {
+			continue;
+		}
+
+		char* modNames = ReadNameList(&ModLoader::Mods[m], "PropertyList.txt");
+		if (modNames) {
+			AddPropertyNames(modNames);
+			if (!PropertyNames) {
+				PropertyNames = modNames;
+			}
+		}
+	}
+
+	FilterHash = PropertyHashes->HashFunction("filter", 6);
+}
+// Frees the name lists, so they're read again (with the active mods' names) the next time an RSDK scene loads
+void RSDKSceneReader::UnloadNameLists() {
+	for (size_t i = 0; i < NameBuffers.size(); i++) {
+		free(NameBuffers[i]);
+	}
+	NameBuffers.clear();
+
+	delete ObjectHashes;
+	delete PropertyHashes;
+	ObjectHashes = NULL;
+	PropertyHashes = NULL;
+	ObjectNames = NULL;
+	PropertyNames = NULL;
+	RSDKSceneReader::Initialized = false;
 }
 bool RSDKSceneReader::Read(const char* filename, const char* parentFolder) {
 	Stream* r = ResourceStream::New(filename);
