@@ -40,6 +40,7 @@ private:
 	bool DoExtension(VMValue value, VMValue originalValue, bool clearSrc);
 	bool DoClassExtension(ObjClass* src, ObjClass* dst, bool clearSrc);
 	bool DoNamespaceExtension(ObjNamespace* src, ObjNamespace* dst, bool clearSrc);
+	void UseNamespace(ObjNamespace* ns);
 
 public:
 	VMValue Stack[STACK_SIZE_MAX];
@@ -222,7 +223,7 @@ public:
 	VM_ADD_OPFUNC(OP_GET_MODULE_LOCAL);
 	VM_ADD_OPFUNC(OP_SET_MODULE_LOCAL);
 	VM_ADD_OPFUNC(OP_DEFINE_MODULE_LOCAL);
-	VM_ADD_OPFUNC(OP_USE_NAMESPACE);
+	VM_ADD_OPFUNC(OP_USE_NAMESPACE_V5);
 	VM_ADD_OPFUNC(OP_DEFINE_CONSTANT);
 	VM_ADD_OPFUNC(OP_INTEGER);
 	VM_ADD_OPFUNC(OP_DECIMAL);
@@ -239,6 +240,7 @@ public:
 	VM_ADD_OPFUNC(OP_LOCATION_ELEMENT);
 	VM_ADD_OPFUNC(OP_LOAD_INDIRECT);
 	VM_ADD_OPFUNC(OP_STORE_INDIRECT);
+	VM_ADD_OPFUNC(OP_USE_NAMESPACE);
 #endif
 };
 

@@ -187,6 +187,7 @@ int BytecodeDebugger::DebugInstruction(Chunk* chunk, int offset) {
 	case OP_LOAD_INDIRECT:
 	case OP_STORE_INDIRECT:
 	case OP_LOCATION_ELEMENT:
+	case OP_USE_NAMESPACE:
 		return SimpleInstruction(instruction, chunk, offset);
 	case OP_COPY:
 	case OP_CALL:
@@ -209,7 +210,7 @@ int BytecodeDebugger::DebugInstruction(Chunk* chunk, int offset) {
 	case OP_SET_PROPERTY:
 	case OP_HAS_PROPERTY:
 	case OP_DEFINE_PROPERTY:
-	case OP_USE_NAMESPACE:
+	case OP_USE_NAMESPACE_V5:
 	case OP_INHERIT:
 	case OP_LOCATION_GLOBAL:
 	case OP_LOCATION_PROPERTY:

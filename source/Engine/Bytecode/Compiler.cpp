@@ -3576,10 +3576,8 @@ void Compiler::GetUsingDeclaration() {
 	}
 
 	do {
-		ConsumeIdentifier("Expected namespace name.");
-		Token nsName = parser.Previous;
+		GetExpression();
 		EmitByte(OP_USE_NAMESPACE);
-		EmitStringHash(nsName);
 	} while (MatchToken(TOKEN_COMMA));
 
 	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after 'using' declaration.");

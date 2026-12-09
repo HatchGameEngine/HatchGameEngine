@@ -825,7 +825,7 @@ int VMThread::RunInstruction() {
 		VM_ADD_DISPATCH(OP_GET_MODULE_LOCAL),
 		VM_ADD_DISPATCH(OP_SET_MODULE_LOCAL),
 		VM_ADD_DISPATCH(OP_DEFINE_MODULE_LOCAL),
-		VM_ADD_DISPATCH(OP_USE_NAMESPACE),
+		VM_ADD_DISPATCH(OP_USE_NAMESPACE_V5),
 		VM_ADD_DISPATCH(OP_DEFINE_CONSTANT),
 		VM_ADD_DISPATCH(OP_INTEGER),
 		VM_ADD_DISPATCH(OP_DECIMAL),
@@ -841,7 +841,8 @@ int VMThread::RunInstruction() {
 		VM_ADD_DISPATCH(OP_LOCATION_SUPER_PROPERTY),
 		VM_ADD_DISPATCH(OP_LOCATION_ELEMENT),
 		VM_ADD_DISPATCH(OP_LOAD_INDIRECT),
-		VM_ADD_DISPATCH(OP_STORE_INDIRECT)
+		VM_ADD_DISPATCH(OP_STORE_INDIRECT),
+		VM_ADD_DISPATCH(OP_USE_NAMESPACE)
 	};
 #define VM_START(ins) \
 	goto* dispatch_table[(ins)]; \
@@ -1949,7 +1950,7 @@ int VMThread::RunInstruction() {
 		VM_BREAK;
 	}
 
-	VM_CASE(OP_USE_NAMESPACE) {
+	VM_CASE(OP_USE_NAMESPACE_V5) {
 		Uint32 hash = ReadUInt32(frame);
 		if (ScriptManager::Lock()) {
 			VMValue result;
@@ -1968,32 +1969,7 @@ int VMThread::RunInstruction() {
 				VM_BREAK;
 			}
 
-			ObjNamespace* ns = AS_NAMESPACE(result);
-
-			// Namespace already in use, so do nothing
-			if (ns->InUse) {
-				ScriptManager::Unlock();
-				VM_BREAK;
-			}
-
-			ns->Fields->WithAll([this](Uint32 hash, VMValue value) -> void {
-				VMValue originalValue;
-
-				bool replace = true;
-
-				if (ScriptManager::Globals->GetIfExists(hash, &originalValue) ||
-					ScriptManager::Constants->GetIfExists(hash, &originalValue)) {
-					if (DoExtension(value, originalValue, false)) {
-						replace = false;
-					}
-				}
-
-				if (replace) {
-					ScriptManager::Globals->Put(hash, value);
-				}
-			});
-
-			ns->InUse = true;
+			UseNamespace(AS_NAMESPACE(result));
 
 			ScriptManager::Unlock();
 		}
@@ -2237,6 +2213,23 @@ int VMThread::RunInstruction() {
 		}
 
 		Push(value);
+
+		VM_BREAK;
+	}
+
+	VM_CASE(OP_USE_NAMESPACE) {
+		VMValue value = Pop();
+		if (ScriptManager::Lock()) {
+			if (!IS_NAMESPACE(value)) {
+				ThrowRuntimeError(false, "Value was not a namespace.");
+				ScriptManager::Unlock();
+				VM_BREAK;
+			}
+
+			UseNamespace(AS_NAMESPACE(value));
+
+			ScriptManager::Unlock();
+		}
 
 		VM_BREAK;
 	}
@@ -2705,14 +2698,19 @@ VMValue VMThread::SetProperty(VMValue object, Uint32 hash, VMValue value) {
 	return value;
 }
 VMValue VMThread::DefineProperty(VMValue object, Uint32 hash, VMValue value) {
-	if (IS_NAMESPACE(object) && IS_NAMESPACE(value)) {
+	if (IS_NAMESPACE(object) && (IS_NAMESPACE(value) || IS_CLASS(value))) {
 		ObjNamespace* ns = AS_NAMESPACE(object);
 		Table* fields = ns->Fields;
 
 		VMValue originalValue;
 		if (fields->GetIfExists(hash, &originalValue)) {
 			if (ScriptManager::Lock()) {
-				DoNamespaceExtension(AS_NAMESPACE(value), AS_NAMESPACE(originalValue), true);
+				if (IS_NAMESPACE(value)) {
+					DoNamespaceExtension(AS_NAMESPACE(value), AS_NAMESPACE(originalValue), true);
+				}
+				else {
+					DoClassExtension(AS_CLASS(value), AS_CLASS(originalValue), true);
+				}
 				ScriptManager::Unlock();
 			}
 		}
@@ -3576,6 +3574,32 @@ bool VMThread::DoNamespaceExtension(ObjNamespace* src, ObjNamespace* dst, bool c
 	}
 
 	return true;
+}
+void VMThread::UseNamespace(ObjNamespace* ns) {
+	// Namespace already in use, so do nothing
+	if (ns->InUse) {
+		ScriptManager::Unlock();
+		return;
+	}
+
+	ns->Fields->WithAll([this](Uint32 hash, VMValue value) -> void {
+		VMValue originalValue;
+
+		bool replace = true;
+
+		if (ScriptManager::Globals->GetIfExists(hash, &originalValue) ||
+			ScriptManager::Constants->GetIfExists(hash, &originalValue)) {
+			if (DoExtension(value, originalValue, false)) {
+				replace = false;
+			}
+		}
+
+		if (replace) {
+			ScriptManager::Globals->Put(hash, value);
+		}
+	});
+
+	ns->InUse = true;
 }
 bool VMThread::Import(VMValue value) {
 	bool result = false;

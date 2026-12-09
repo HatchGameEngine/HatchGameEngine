@@ -81,7 +81,7 @@ const char* Bytecode::OpcodeNames[OP_LAST] = {"OP_NOP",
 	"OP_GET_MODULE_LOCAL",
 	"OP_SET_MODULE_LOCAL",
 	"OP_DEFINE_MODULE_LOCAL",
-	"OP_USE_NAMESPACE",
+	"OP_USE_NAMESPACE_V5",
 	"OP_DEFINE_CONSTANT",
 	"OP_INTEGER",
 	"OP_DECIMAL",
@@ -97,7 +97,8 @@ const char* Bytecode::OpcodeNames[OP_LAST] = {"OP_NOP",
 	"OP_LOCATION_SUPER_PROPERTY",
 	"OP_LOCATION_ELEMENT",
 	"OP_LOAD_INDIRECT",
-	"OP_STORE_INDIRECT"};
+	"OP_STORE_INDIRECT",
+	"OP_USE_NAMESPACE"};
 
 Bytecode::Bytecode() {
 	Version = LatestVersion;
@@ -522,7 +523,7 @@ int Bytecode::GetTotalOpcodeSize(uint8_t* op) {
 	case OP_SET_PROPERTY:
 	case OP_HAS_PROPERTY:
 	case OP_DEFINE_PROPERTY:
-	case OP_USE_NAMESPACE:
+	case OP_USE_NAMESPACE_V5:
 	case OP_INHERIT:
 		return 5;
 	case OP_SET_MODULE_LOCAL:
@@ -571,6 +572,8 @@ int Bytecode::GetTotalOpcodeSize(uint8_t* op) {
 		return 2;
 	case OP_NAMESPACE:
 		return 5;
+	case OP_USE_NAMESPACE:
+		return 1;
 	}
 	return 1;
 }
