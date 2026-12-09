@@ -41,7 +41,6 @@ HashMap<BytecodeContainer>* ScriptManager::Sources = NULL;
 HashMap<ObjClass*>* ScriptManager::Classes = NULL;
 HashMap<ObjModule*>* ScriptManager::Modules = NULL;
 HashMap<char*>* ScriptManager::Tokens = NULL;
-vector<ObjNamespace*> ScriptManager::AllNamespaces;
 vector<ObjClass*> ScriptManager::ClassImplList;
 
 std::unordered_map<void*, Obj*> ScriptManager::Registry;
@@ -198,7 +197,6 @@ void ScriptManager::Dispose() {
 	Registry.clear();
 	UserdataMap.clear();
 	ClassImplList.clear();
-	AllNamespaces.clear();
 	ModuleList.clear();
 	TempModuleList.clear();
 
