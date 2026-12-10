@@ -10,6 +10,7 @@
 #include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/MapImpl.h>
 #include <Engine/Bytecode/TypeImpl/MaterialImpl.h>
+#include <Engine/Bytecode/TypeImpl/NamespaceImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
 #include <Engine/Bytecode/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/StringImpl.h>
@@ -218,20 +219,10 @@ ObjMap* NewMap() {
 	return (ObjMap*)MapImpl::Constructor();
 }
 ObjNamespace* NewNamespace(Uint32 hash) {
-	ObjNamespace* ns = ALLOCATE_OBJ(ObjNamespace, OBJ_NAMESPACE);
-	Memory::Track(ns, "NewNamespace");
-	ns->Fields = new Table(NULL, 16);
-	ns->Name = StringUtils::Create(GetClassName(hash));
-	ns->Fields->Put("HasField", OBJECT_VAL(NewNative(VM_HasField)));
-	ns->Fields->Put("GetField", OBJECT_VAL(NewNative(VM_GetField)));
-	ns->Fields->Put("SetField", OBJECT_VAL(NewNative(VM_SetField)));
-	return ns;
+	return (ObjNamespace*)NamespaceImpl::New(hash);
 }
 ObjNamespace* NewNamespace(const char* nsName) {
-	ObjNamespace* ns = NewNamespace(GetClassHash(nsName));
-	ns->Name = (char*)Memory::Realloc(ns->Name, strlen(nsName) + 1);
-	memcpy(ns->Name, nsName, strlen(nsName) + 1);
-	return ns;
+	return (ObjNamespace*)NamespaceImpl::New(nsName);
 }
 ObjEnum* NewEnum(Uint32 hash) {
 	ObjEnum* enumeration = ALLOCATE_OBJ(ObjEnum, OBJ_ENUM);

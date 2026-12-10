@@ -1049,7 +1049,7 @@ int VMThread::RunInstruction() {
 		else if (IS_NAMESPACE(object)) {
 			ObjNamespace* ns = AS_NAMESPACE(object);
 			if (ScriptManager::Lock()) {
-				if (ns->Fields->Exists(hash)) {
+				if (ns->Fields->Exists(hash) || ns->Object.Class->Methods->Exists(hash)) {
 					Pop();
 					Push(INTEGER_VAL(true));
 					ScriptManager::Unlock();
@@ -2330,7 +2330,7 @@ int VMThread::Invoke(VMValue receiver, Uint8 argCount, Uint32 hash) {
 	else if (IS_NAMESPACE(receiver)) {
 		VMValue result;
 		ObjNamespace* ns = AS_NAMESPACE(receiver);
-		if (ns->Fields->GetIfExists(hash, &result)) {
+		if (ns->Fields->GetIfExists(hash, &result) || ns->Object.Class->Methods->GetIfExists(hash, &result)) {
 			if (CallValue(result, argCount)) {
 				return INVOKE_OK;
 			}
@@ -2520,7 +2520,7 @@ bool VMThread::HasProperty(VMValue object, Uint32 hash) {
 
 		bool result = false;
 		if (ScriptManager::Lock()) {
-			result = ns->Fields->Exists(hash);
+			result = ns->Fields->Exists(hash) || ns->Object.Class->Methods->Exists(hash);
 			ScriptManager::Unlock();
 		}
 
@@ -2613,6 +2613,10 @@ VMValue VMThread::GetProperty(VMValue object, Uint32 hash) {
 				ScriptManager::Unlock();
 				return result;
 			}
+			else if (ns->Object.Class->Methods->GetIfExists(hash, &result)) {
+				ScriptManager::Unlock();
+				return result;
+			}
 
 			ThrowRuntimeError(false,
 				"Could not find %s in namespace!",
@@ -2664,11 +2668,6 @@ VMValue VMThread::SetProperty(VMValue object, Uint32 hash, VMValue value) {
 		ObjClass* klass = AS_CLASS(object);
 		fields = klass->Fields;
 	}
-	else if (IS_OBJECT(object) && objPtr->Class) {
-		ObjClass* klass = objPtr->Class;
-		fields = klass->Fields;
-		setter = klass->PropertySet;
-	}
 	else if (IS_NAMESPACE(object)) {
 		ObjNamespace* ns = AS_NAMESPACE(object);
 		fields = ns->Fields;
@@ -2676,6 +2675,11 @@ VMValue VMThread::SetProperty(VMValue object, Uint32 hash, VMValue value) {
 	else if (IS_ENUM(object)) {
 		ThrowRuntimeError(false, "Cannot modify the values of an enumeration.");
 		return value;
+	}
+	else if (IS_OBJECT(object) && objPtr->Class) {
+		ObjClass* klass = objPtr->Class;
+		fields = klass->Fields;
+		setter = klass->PropertySet;
 	}
 	else {
 		ThrowRuntimeError(false,

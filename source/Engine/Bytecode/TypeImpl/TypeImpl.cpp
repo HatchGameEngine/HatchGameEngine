@@ -7,6 +7,7 @@
 #include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/MapImpl.h>
 #include <Engine/Bytecode/TypeImpl/MaterialImpl.h>
+#include <Engine/Bytecode/TypeImpl/NamespaceImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
 #include <Engine/Bytecode/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/StringImpl.h>
@@ -19,6 +20,7 @@ void TypeImpl::Init() {
 	FontImpl::Init();
 	FunctionImpl::Init();
 	MaterialImpl::Init();
+	NamespaceImpl::Init();
 	MapImpl::Init();
 	ShaderImpl::Init();
 	StreamImpl::Init();

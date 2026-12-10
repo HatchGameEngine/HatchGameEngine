@@ -9,6 +9,7 @@
 #include <Engine/Bytecode/TypeImpl/FunctionImpl.h>
 #include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/MapImpl.h>
+#include <Engine/Bytecode/TypeImpl/NamespaceImpl.h>
 #include <Engine/Bytecode/TypeImpl/StringImpl.h>
 #include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Bytecode/Value.h>
@@ -292,13 +293,6 @@ void ScriptManager::FreeEnumeration(Obj* object) {
 
 	delete enumeration->Fields;
 }
-void ScriptManager::FreeNamespace(Obj* object) {
-	ObjNamespace* ns = (ObjNamespace*)object;
-
-	Memory::Free(ns->Name);
-
-	delete ns->Fields;
-}
 void ScriptManager::FreeBoundMethod(Obj* object) {
 	ObjBoundMethod* boundMethod = (ObjBoundMethod*)object;
 
@@ -413,7 +407,7 @@ void ScriptManager::DestroyObject(Obj* object) {
 		FreeClass(object);
 		break;
 	case OBJ_NAMESPACE:
-		FreeNamespace(object);
+		NamespaceImpl::Dispose(object);
 		break;
 	case OBJ_ENUM:
 		FreeEnumeration(object);
