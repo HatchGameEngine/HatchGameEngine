@@ -222,6 +222,9 @@ ObjNamespace* NewNamespace(Uint32 hash) {
 	Memory::Track(ns, "NewNamespace");
 	ns->Fields = new Table(NULL, 16);
 	ns->Name = StringUtils::Create(GetClassName(hash));
+	ns->Fields->Put("HasField", OBJECT_VAL(NewNative(VM_HasField)));
+	ns->Fields->Put("GetField", OBJECT_VAL(NewNative(VM_GetField)));
+	ns->Fields->Put("SetField", OBJECT_VAL(NewNative(VM_SetField)));
 	return ns;
 }
 ObjNamespace* NewNamespace(const char* nsName) {

@@ -2490,7 +2490,6 @@ void VMThread::CallInitializer(VMValue value) {
 }
 
 bool VMThread::HasProperty(VMValue object, Uint32 hash) {
-
 	if (IS_INSTANCEABLE(object)) {
 		ObjInstance* instance = AS_INSTANCE(object);
 
@@ -2516,7 +2515,18 @@ bool VMThread::HasProperty(VMValue object, Uint32 hash) {
 
 		return HasProperty(klass, hash);
 	}
-	if (IS_OBJECT(object) && AS_OBJECT(object)->Class) {
+	else if (IS_NAMESPACE(object)) {
+		ObjNamespace* ns = AS_NAMESPACE(object);
+
+		bool result = false;
+		if (ScriptManager::Lock()) {
+			result = ns->Fields->Exists(hash);
+			ScriptManager::Unlock();
+		}
+
+		return result;
+	}
+	else if (IS_OBJECT(object) && AS_OBJECT(object)->Class) {
 		Obj* objPtr = AS_OBJECT(object);
 
 		return HasProperty(objPtr, objPtr->Class, hash, false, objPtr->Class->PropertyGet);
