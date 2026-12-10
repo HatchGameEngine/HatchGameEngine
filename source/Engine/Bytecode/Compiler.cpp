@@ -3402,9 +3402,9 @@ void Compiler::GetNamespaceBody(Token nsName, bool inner) {
 
 		ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after namespace body.");
 	}
-	else if (MatchToken(TOKEN_STATIC)) {
+	else if (MatchToken(TOKEN_VAR)) {
 		do {
-			ParseVariable("Expected property name.", false);
+			ParseVariable("Expected variable name.", false);
 
 			GET_NAMESPACE();
 
@@ -3421,9 +3421,11 @@ void Compiler::GetNamespaceBody(Token nsName, bool inner) {
 			EmitByte(OP_POP); // Pop the property that was left on the stack.
 		} while (MatchToken(TOKEN_COMMA));
 
-		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after property declaration.");
+		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after variable declaration.");
 	}
-	else if (MatchToken(TOKEN_EVENT)) {
+	else {
+		ConsumeToken(TOKEN_EVENT, "Expected 'class', 'namespace', 'var', or 'event' in namespace body.");
+
 		GET_NAMESPACE();
 
 		// OP_METHOD pops the class from the stack.
