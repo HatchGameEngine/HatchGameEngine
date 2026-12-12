@@ -930,10 +930,10 @@ void ThrowElementTypeMismatchError(size_t element, const char* expected, const c
 }
 /***
  * \method SetTexture
- * \desc Assigns an Image to a specific texture unit linked to an uniform variable.<br/>\
+ * \desc Assigns a Drawable to a specific texture unit linked to an uniform variable.<br/>\
 The texture unit must have been defined using <ref Shader.AssignTextureUnit> for this function to succeed.
  * \param uniform (string): The name of the uniform.
- * \param image (integer): The image index to bind to the uniform.
+ * \param drawable (Drawable): The Drawable to bind to the uniform.
  * \ns Shader
  */
 VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, Uint32 threadID) {
@@ -951,9 +951,9 @@ VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, Uint32 threadID) 
 	}
 
 	if (!IS_NULL(args[2])) {
-		Image* image = GET_ARG(2, GetImage);
-		if (image != nullptr) {
-			texture = image->TexturePtr;
+		Texture* drawable = GET_ARG(2, GetDrawable);
+		if (drawable != nullptr) {
+			texture = drawable;
 		}
 	}
 
