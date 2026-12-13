@@ -523,6 +523,10 @@ void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors 
 		GL_PreparePaletteShader(shader, texture, paletteID);
 	}
 
+	if (Graphics::UseTinting && shader->LocTintMode != -1) {
+		glUniform1i(shader->LocTintMode, Graphics::TintMode);
+	}
+
 	if (shader->LocDotPatternX != -1) {
 		if (shader->CachedDotPatternX != Graphics::DotPatternX) {
 			glUniform1i(shader->LocDotPatternX, Graphics::DotPatternX);
