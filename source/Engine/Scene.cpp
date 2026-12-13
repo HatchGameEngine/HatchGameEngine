@@ -80,11 +80,11 @@ Entity* Scene::ObjectLast = NULL;
 // Tile variables
 vector<Tileset> Scene::Tilesets;
 vector<TileSpriteInfo> Scene::TileSpriteInfos;
-int Scene::TileCount = 0;
+size_t Scene::TileCount = 0;
 int Scene::TileWidth = 16;
 int Scene::TileHeight = 16;
-int Scene::BaseTileCount = 0;
-int Scene::BaseTilesetCount = 0;
+size_t Scene::BaseTileCount = 0;
+size_t Scene::BaseTilesetCount = 0;
 bool Scene::TileCfgLoaded = false;
 vector<TileConfig*> Scene::TileCfg;
 Uint16 Scene::EmptyTile = 0x000;
@@ -678,7 +678,6 @@ void Scene::SetCurrent(const char* categoryName, const char* sceneName) {
 		return;
 	}
 
-	SceneListCategory& category = SceneInfo::Categories[categoryID];
 	Scene::ActiveCategory = categoryID;
 
 	int entryID = SceneInfo::GetEntryID(categoryID, sceneName);
@@ -971,7 +970,7 @@ Tileset* Scene::GetTileset(int tileID) {
 	// TODO: Optimize this.
 	for (size_t i = Scene::Tilesets.size(); i > 0; i--) {
 		Tileset* tileset = &Scene::Tilesets[i - 1];
-		if (tileID >= tileset->StartTile) {
+		if (tileID >= (int)tileset->StartTile) {
 			return tileset;
 		}
 	}
@@ -1048,7 +1047,13 @@ bool Scene::SetView(int viewIndex) {
 		Texture* tar = currentView->DrawTarget;
 
 		size_t stride = currentView->Software ? (size_t)currentView->Stride : view_w;
-		int format = currentView->Software ? TextureFormat_RGBA8888 : Graphics::TextureFormat;
+		int format;
+		if (currentView->Software) {
+			format = TextureFormat_RGBA8888;
+		}
+		else {
+			format = Graphics::TextureFormat;
+		}
 		if (tar->Width != stride || tar->Height != view_h || tar->Format != format) {
 			Graphics::GfxFunctions = &Graphics::Internal;
 			Graphics::SetTextureInterpolation(false);
@@ -2395,7 +2400,7 @@ Entity* Scene::SpawnObject(const char* objectName, float x, float y) {
 Entity* Scene::TrySpawnObject(ObjectList* list, float x, float y) {
 	try {
 		return Scene::SpawnObject(list, x, y);
-	} catch (const std::runtime_error& error) {
+	} catch (const std::runtime_error&) {
 		return nullptr;
 	}
 }
@@ -2404,7 +2409,7 @@ Entity* Scene::TrySpawnObject(ObjectList* list, float x, float y) {
 Entity* Scene::TrySpawnObject(const char* objectName, float x, float y) {
 	try {
 		return Scene::SpawnObject(objectName, x, y);
-	} catch (const std::runtime_error& error) {
+	} catch (const std::runtime_error&) {
 		return nullptr;
 	}
 }
@@ -3851,8 +3856,8 @@ void Scene::SetTile(int layerIndex,
 }
 
 // Tile Collision
-int Scene::CollisionAt(int x, int y, int collisionField, int collideSide, int* angle) {
-	if (collisionField < 0 || collisionField >= Scene::TileCfg.size()) {
+int Scene::CollisionAt(int x, int y, int collisionField, int collideSide) {
+	if (collisionField < 0 || (size_t)collisionField >= Scene::TileCfg.size()) {
 		return -1;
 	}
 
@@ -3899,8 +3904,8 @@ int Scene::CollisionAt(int x, int y, int collisionField, int collideSide, int* a
 		x = probeXOG;
 		y = probeYOG;
 
-		x -= layer->OffsetX;
-		y -= layer->OffsetY;
+		x += layer->OffsetX;
+		y += layer->OffsetY;
 
 		// Check Layer Width
 		temp = layer->Width << 4;
@@ -3977,7 +3982,7 @@ int Scene::CollisionInLine(int x,
 	int collisionField,
 	bool compareAngle,
 	Sensor* sensor) {
-	if (checkLen < 0 || collisionField < 0 || collisionField >= Scene::TileCfg.size()) {
+	if (checkLen < 0 || collisionField < 0 || (size_t)collisionField >= Scene::TileCfg.size()) {
 		return -1;
 	}
 
@@ -4320,7 +4325,10 @@ void Scene::AddViewableEntitySensors(Entity* entity, bool wasOnGround) {
 	float x = entity->X;
 	float y = entity->Y;
 
-	bool sameState = (wasOnGround == entity->OnGround);
+	bool sameState = false;
+	if (wasOnGround == entity->OnGround) {
+		sameState = true;
+	}
 
 	if (entity->OnGround) {
 		// Copy the sensors so we don't overwrite the original results
@@ -4723,8 +4731,8 @@ bool Scene::CheckTileCollision(Entity* entity,
 			continue;
 		}
 
-		int colX = posX - layer->OffsetX;
-		int colY = posY - layer->OffsetY;
+		int colX = posX + layer->OffsetX;
+		int colY = posY + layer->OffsetY;
 
 		int mainCoord = isVertical ? colY : colX;
 		int crossCoord = isVertical ? colX : colY;
@@ -4801,15 +4809,15 @@ bool Scene::CheckTileCollision(Entity* entity,
 
 		if (setPos && collided) {
 			if (isVertical) {
-				entity->Y = (float)(colY + layer->OffsetY) - yOffset;
+				entity->Y = (float)(colY - layer->OffsetY) - yOffset;
 			}
 			else {
-				entity->X = (float)(colX + layer->OffsetX) - xOffset;
+				entity->X = (float)(colX - layer->OffsetX) - xOffset;
 			}
 		}
 
-		posX = layer->OffsetX + colX;
-		posY = layer->OffsetY + colY;
+		posX = colX - layer->OffsetX;
+		posY = colY - layer->OffsetY;
 	}
 	return collided;
 }
@@ -4849,8 +4857,8 @@ bool Scene::CheckTileGrip(Entity* entity,
 			continue;
 		}
 
-		int colX = posX - layer->OffsetX;
-		int colY = posY - layer->OffsetY;
+		int colX = posX + layer->OffsetX;
+		int colY = posY + layer->OffsetY;
 
 		int mainCoord = isVertical ? colY : colX;
 		int crossCoord = isVertical ? colX : colY;
@@ -4922,15 +4930,15 @@ bool Scene::CheckTileGrip(Entity* entity,
 
 		if (collided) {
 			if (isVertical) {
-				entity->Y = (float)(colY + layer->OffsetY) - yOffset;
+				entity->Y = (float)(colY - layer->OffsetY) - yOffset;
 			}
 			else {
-				entity->X = (float)(colX + layer->OffsetX) - xOffset;
+				entity->X = (float)(colX - layer->OffsetX) - xOffset;
 			}
 		}
 
-		posX = layer->OffsetX + colX;
-		posY = layer->OffsetY + colY;
+		posX = colX - layer->OffsetX;
+		posY = colY - layer->OffsetY;
 	}
 	return collided;
 }
@@ -5671,8 +5679,8 @@ void Scene::CheckVerticalPosition(CollisionSensor* sensor, bool isFloor) {
 				continue;
 			}
 
-			int colX = posX - layer->OffsetX;
-			int colY = posY - layer->OffsetY;
+			int colX = posX + layer->OffsetX;
+			int colY = posY + layer->OffsetY;
 			int cy = isFloor ? ((colY & -TileHeight) - TileHeight)
 					 : ((colY & -TileHeight) + TileHeight);
 			int step = isFloor ? TileHeight : -TileHeight;
@@ -5712,8 +5720,8 @@ void Scene::CheckVerticalPosition(CollisionSensor* sensor, bool isFloor) {
 
 							if (mask < 0xFF) {
 								if (!sensor->Collided ||
-									(isFloor ? startY >= ty + layer->OffsetY
-										 : startY <= ty + layer->OffsetY)) {
+									(isFloor ? startY >= ty - layer->OffsetY
+										 : startY <= ty - layer->OffsetY)) {
 									if (abs(colY - ty) <=
 										CollisionTolerance) {
 										bool angleValid =
@@ -5743,9 +5751,9 @@ void Scene::CheckVerticalPosition(CollisionSensor* sensor, bool isFloor) {
 												true;
 											sensor->Angle =
 												tileAngle;
-											sensor->Y = (float)(ty +
+											sensor->Y = (float)(ty -
 												layer->OffsetY);
-											startY = ty + layer->OffsetY;
+											startY = ty - layer->OffsetY;
 											i = 3;
 										}
 									}
@@ -5784,8 +5792,8 @@ void Scene::CheckHorizontalPosition(CollisionSensor* sensor, bool isLeft) {
 				continue;
 			}
 
-			int colX = posX - layer->OffsetX;
-			int colY = posY - layer->OffsetY;
+			int colX = posX + layer->OffsetX;
+			int colY = posY + layer->OffsetY;
 			int cx = isLeft ? ((colX & -TileWidth) - TileWidth)
 					: ((colX & -TileWidth) + TileWidth);
 			int step = isLeft ? TileWidth : -TileWidth;
@@ -5826,8 +5834,8 @@ void Scene::CheckHorizontalPosition(CollisionSensor* sensor, bool isLeft) {
 
 							if (mask < 0xFF) {
 								if (!sensor->Collided ||
-									(isLeft ? startX >= tx + layer->OffsetX
-										: startX <= tx + layer->OffsetX)) {
+									(isLeft ? startX >= tx - layer->OffsetX
+										: startX <= tx - layer->OffsetX)) {
 									if (abs(colX - tx) <=
 											CollisionTolerance &&
 										abs(sensor->Angle -
@@ -5837,9 +5845,9 @@ void Scene::CheckHorizontalPosition(CollisionSensor* sensor, bool isLeft) {
 											true;
 										sensor->Angle =
 											tileAngle;
-										sensor->X = (float)(tx +
+										sensor->X = (float)(tx -
 											layer->OffsetX);
-										startX = tx + layer->OffsetX;
+										startX = tx - layer->OffsetX;
 										i = 3;
 									}
 								}
@@ -5879,8 +5887,8 @@ void Scene::CheckVerticalCollision(CollisionSensor* sensor, bool isFloor) {
 			continue;
 		}
 
-		int colX = posX - layer->OffsetX;
-		int colY = posY - layer->OffsetY;
+		int colX = posX + layer->OffsetX;
+		int colY = posY + layer->OffsetY;
 		if (colX < 0 || colX >= TileWidth * layer->Width) {
 			continue;
 		}
@@ -5906,7 +5914,7 @@ void Scene::CheckVerticalCollision(CollisionSensor* sensor, bool isFloor) {
 				continue;
 			}
 
-			int worldY = cy + mask + layer->OffsetY;
+			int worldY = cy + mask - layer->OffsetY;
 			float distance = sensor->Y - worldY;
 			bool isPast = isFloor ? (distance >= 0.0f) : (distance <= 0.0f);
 			if (!isPast || abs(distance) > CollisionMinimumDistance) {
@@ -5954,8 +5962,8 @@ void Scene::CheckHorizontalCollision(CollisionSensor* sensor, bool isLeft) {
 			continue;
 		}
 
-		int colX = posX - layer->OffsetX;
-		int colY = posY - layer->OffsetY;
+		int colX = posX + layer->OffsetX;
+		int colY = posY + layer->OffsetY;
 		if (colY < 0 || colY >= TileHeight * layer->Height) {
 			continue;
 		}
@@ -5987,7 +5995,7 @@ void Scene::CheckHorizontalCollision(CollisionSensor* sensor, bool isLeft) {
 				continue;
 			}
 
-			int worldX = tx + layer->OffsetX;
+			int worldX = tx - layer->OffsetX;
 			if (!found || (isLeft ? worldX < collidePos : worldX > collidePos)) {
 				found = true;
 				collidePos = worldX;
