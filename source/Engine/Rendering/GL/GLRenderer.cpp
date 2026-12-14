@@ -3652,7 +3652,7 @@ void GLRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	VertexBuffer* vertexBuffer = scene->Buffer;
 	GL_VertexBuffer* driverData = (GL_VertexBuffer*)vertexBuffer->DriverData;
 
-	bool useBatching = true;
+	bool useBatching = ((scene->DrawMode | drawMode) & DrawMode_PrimitiveMask) != DrawMode_LINES;
 	bool remakeVtxIdxBuf = false;
 	bool driverDataChanged = driverData->Changed;
 	if (driverDataChanged) {
