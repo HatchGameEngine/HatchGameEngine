@@ -87,6 +87,7 @@ public:
 	static float BlendColors[4];
 	static float TintColors[4];
 	static int BlendMode;
+	static Uint32 CompareColor;
 	static int TintMode;
 	static bool StencilEnabled;
 	static int StencilTest;

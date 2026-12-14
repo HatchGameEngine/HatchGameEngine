@@ -51,7 +51,6 @@ private:
 
 public:
 	static GraphicsFunctions BackendFunctions;
-	static Uint32 CompareColor;
 	static Sint32 SpriteDeformBuffer[MAX_FRAMEBUFFER_HEIGHT];
 	static bool UseSpriteDeform;
 	static Contour ContourBuffer[MAX_FRAMEBUFFER_HEIGHT];

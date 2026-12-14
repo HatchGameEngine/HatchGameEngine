@@ -60,6 +60,7 @@ float Graphics::BlendColors[4];
 float Graphics::TintColors[4];
 
 int Graphics::BlendMode = BlendMode_NORMAL;
+Uint32 Graphics::CompareColor = 0xFF000000U;
 int Graphics::TintMode = TintMode_SRC_NORMAL;
 
 bool Graphics::StencilEnabled = false;

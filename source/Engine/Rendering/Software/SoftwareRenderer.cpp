@@ -26,7 +26,6 @@
 #endif
 
 GraphicsFunctions SoftwareRenderer::BackendFunctions;
-Uint32 SoftwareRenderer::CompareColor = 0xFF000000U;
 Sint32 SoftwareRenderer::SpriteDeformBuffer[MAX_FRAMEBUFFER_HEIGHT];
 bool SoftwareRenderer::UseSpriteDeform = false;
 Contour SoftwareRenderer::ContourBuffer[MAX_FRAMEBUFFER_HEIGHT];
@@ -502,7 +501,7 @@ void SoftwareRenderer::PixelNoFiltSetMatchEqual(Uint32* src,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
-	if ((*dst & 0xFCFCFC) == (SoftwareRenderer::CompareColor & 0xFCFCFC)) {
+	if ((*dst & 0xFCFCFC) == (Graphics::CompareColor & 0xFCFCFC)) {
 		*dst = *src;
 	}
 }
@@ -511,7 +510,7 @@ void SoftwareRenderer::PixelNoFiltSetMatchNotEqual(Uint32* src,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
-	if ((*dst & 0xFCFCFC) != (SoftwareRenderer::CompareColor & 0xFCFCFC)) {
+	if ((*dst & 0xFCFCFC) != (Graphics::CompareColor & 0xFCFCFC)) {
 		*dst = *src;
 	}
 }
@@ -563,7 +562,7 @@ void SoftwareRenderer::PixelTintSetMatchEqual(Uint32* src,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
-	if ((*dst & 0xFCFCFC) == (SoftwareRenderer::CompareColor & 0xFCFCFC)) {
+	if ((*dst & 0xFCFCFC) == (Graphics::CompareColor & 0xFCFCFC)) {
 		*dst = 0xFF000000 |
 			CurrentTintFunction(src, dst, state.Tint.Color, state.Tint.Amount);
 	}
@@ -573,7 +572,7 @@ void SoftwareRenderer::PixelTintSetMatchNotEqual(Uint32* src,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
-	if ((*dst & 0xFCFCFC) != (SoftwareRenderer::CompareColor & 0xFCFCFC)) {
+	if ((*dst & 0xFCFCFC) != (Graphics::CompareColor & 0xFCFCFC)) {
 		*dst = 0xFF000000 |
 			CurrentTintFunction(src, dst, state.Tint.Color, state.Tint.Amount);
 	}
