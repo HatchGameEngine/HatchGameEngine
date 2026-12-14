@@ -966,7 +966,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 		Vector3 polygonVertex[MAX_POLYGON_VERTICES];
 		Vector2 polygonUV[MAX_POLYGON_VERTICES];
 		Uint32 polygonVertexIndex = 0;
-		Uint32 numOutside = 0;
+		Uint32 outsideAll = 0xF;
 
 		faceInfoPtr = &vertexBuffer->FaceInfoBuffer[f];
 
@@ -1168,13 +1168,11 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-#define POINT_IS_OUTSIDE(i) \
-	(polygonVertex[i].X < 0 || polygonVertex[i].Y < 0 || polygonVertex[i].X > widthSubpx || \
-		polygonVertex[i].Y > heightSubpx)
+#define POINT_OUTSIDE_SIDES(i) \
+	((polygonVertex[i].X < 0) | ((polygonVertex[i].Y < 0) << 1) | ((polygonVertex[i].X > widthSubpx) << 2) | \
+		((polygonVertex[i].Y > heightSubpx) << 3))
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 				polygonUV[polygonVertexIndex].X = vertex->UV.X;
@@ -1183,7 +1181,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
@@ -1263,9 +1261,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 				polygonUV[polygonVertexIndex].X = vertex->UV.X;
@@ -1274,7 +1270,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
@@ -1345,9 +1341,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 
@@ -1360,11 +1354,11 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
-#undef POINT_IS_OUTSIDE
+#undef POINT_OUTSIDE_SIDES
 
 			texturePtr = nullptr;
 			if (faceInfoPtr->DrawMode & DrawMode_TEXTURED) {
