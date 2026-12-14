@@ -1206,7 +1206,8 @@ void GL_SetState(GL_State& state,
 	GL_BindTexture(state.TexturePtr, GL_REPEAT);
 
 	if (state.UsePalette) {
-		GL_PreparePaletteShader(GLRenderer::CurrentShader, state.TexturePtr, 0);
+		GL_CheckPaletteUpdate();
+		GL_PreparePaletteShader(GLRenderer::CurrentShader, state.TexturePtr, Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0);
 	}
 
 	if (shader->LocColor != -1 && changeShader) {
