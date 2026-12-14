@@ -638,6 +638,7 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 	size_t numElements = 1;
 
 	bool isArrayOfMatrices = false;
+	bool isArrayOfVectors = false;
 
 	char errorString[128];
 
@@ -662,19 +663,25 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 	else {
 		numElements = Shader::GetDataTypeElementCount(dataType);
 
-		if (numElements > 1 && (arrayLength % numElements) != 0) {
-			snprintf(errorString,
-				sizeof errorString,
-				"Expected array length to be a multiple of %zu, but it had %zu elements instead!",
-				numElements,
-				arrayLength);
+		isArrayOfVectors = numElements > 1 && arrayLength > 0 && IS_ARRAY((*array->Values)[0]);
 
-			throw ScriptException(std::string(errorString));
+		if (numElements > 1 && !isArrayOfVectors) {
+			if ((arrayLength % numElements) != 0) {
+				snprintf(errorString,
+					sizeof errorString,
+					"Expected array length to be a multiple of %zu, but it had %zu elements instead!",
+					numElements,
+					arrayLength);
+
+				throw ScriptException(std::string(errorString));
+			}
+
+			count = arrayLength / numElements;
 		}
 	}
 
 	// Allocate the memory
-	size_t totalDataSize = arrayLength * numElements;
+	size_t totalDataSize = count * numElements;
 
 	switch (dataType) {
 	case Shader::DATATYPE_FLOAT:
@@ -704,6 +711,16 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 
 	// Read the values
 	switch (dataType) {
+	case Shader::DATATYPE_FLOAT_VEC2:
+	case Shader::DATATYPE_FLOAT_VEC3:
+	case Shader::DATATYPE_FLOAT_VEC4:
+		if (isArrayOfVectors) {
+			for (size_t i = 0; i < arrayLength; i++) {
+				ReadFloatVectorArray(array, i, numElements, *values);
+			}
+			break;
+		}
+		[[fallthrough]];
 	case Shader::DATATYPE_FLOAT_MAT2:
 	case Shader::DATATYPE_FLOAT_MAT3:
 	case Shader::DATATYPE_FLOAT_MAT4:
@@ -721,7 +738,7 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 			}
 			break;
 		}
-		// Intentional fallthrough.
+		[[fallthrough]];
 	case Shader::DATATYPE_FLOAT:
 		for (size_t i = 0; i < arrayLength; i++) {
 			VMValue element = (*array->Values)[i];
@@ -737,6 +754,19 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 			((float*)(*values))[i] = AS_DECIMAL(result);
 		}
 		break;
+	case Shader::DATATYPE_INT_VEC2:
+	case Shader::DATATYPE_INT_VEC3:
+	case Shader::DATATYPE_INT_VEC4:
+	case Shader::DATATYPE_BOOL_VEC2:
+	case Shader::DATATYPE_BOOL_VEC3:
+	case Shader::DATATYPE_BOOL_VEC4:
+		if (isArrayOfVectors) {
+			for (size_t i = 0; i < arrayLength; i++) {
+				ReadIntVectorArray(array, i, numElements, *values);
+			}
+			break;
+		}
+		[[fallthrough]];
 	case Shader::DATATYPE_INT:
 		for (size_t i = 0; i < arrayLength; i++) {
 			VMValue element = (*array->Values)[i];
@@ -750,23 +780,6 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 			}
 
 			((int*)(*values))[i] = AS_INTEGER(result);
-		}
-		break;
-	case Shader::DATATYPE_FLOAT_VEC2:
-	case Shader::DATATYPE_FLOAT_VEC3:
-	case Shader::DATATYPE_FLOAT_VEC4:
-		for (size_t i = 0; i < arrayLength; i++) {
-			ReadFloatVectorArray(array, i, numElements, *values);
-		}
-		break;
-	case Shader::DATATYPE_INT_VEC2:
-	case Shader::DATATYPE_INT_VEC3:
-	case Shader::DATATYPE_INT_VEC4:
-	case Shader::DATATYPE_BOOL_VEC2:
-	case Shader::DATATYPE_BOOL_VEC3:
-	case Shader::DATATYPE_BOOL_VEC4:
-		for (size_t i = 0; i < arrayLength; i++) {
-			ReadIntVectorArray(array, i, numElements, *values);
 		}
 		break;
 	default:
