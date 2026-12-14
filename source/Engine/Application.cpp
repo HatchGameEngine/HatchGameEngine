@@ -2190,7 +2190,7 @@ void Application::MainLoop() {
 
 	Application::RunFrame(adjustedUpdateFrames);
 
-	if (!Graphics::VsyncEnabled && UseFixedTimestep) {
+	if (UseFixedTimestep) {
 		Application::DelayFrame();
 	}
 
