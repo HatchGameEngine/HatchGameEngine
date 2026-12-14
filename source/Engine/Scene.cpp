@@ -3186,8 +3186,8 @@ void Scene::SetTileGraphics(ISprite* sprite, int animation, int frame, int tileI
 	Scene::SetTileGraphics(sprite->SpritesheetFilenames[animFrame->SheetNumber].c_str(), tileID, animFrame->X, animFrame->Y, animFrame->Width, animFrame->Height);
 }
 void Scene::SetTileGraphics(const char* sheetFilename, int tileID, int srcX, int srcY, int width, int height) {
-	int cols = width / Scene::TileWidth;
-	int rows = height / Scene::TileHeight;
+	int cols = (width + Scene::TileWidth - 1) / Scene::TileWidth;
+	int rows = (height + Scene::TileHeight - 1) / Scene::TileHeight;
 	for (int y = 0; y < rows; y++) {
 		for (int x = 0; x < cols; x++) {
 			int id = tileID + (y * cols) + x;
