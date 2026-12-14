@@ -28,7 +28,7 @@ int hatch_getPaletteLine(int paletteID) {
     if (paletteID == PALETTE_INDEX_TABLE_ID) {
         int screenLine = int(gl_FragCoord.y);
 
-        vec2 coords = vec2(mod(floor(gl_FragCoord.y), 64.0) / 64.0, float(screenLine / 64) / 64.0);
+        vec2 coords = vec2((mod(floor(gl_FragCoord.y), 64.0) + 0.5) / 64.0, (float(screenLine / 64) + 0.5) / 64.0);
 
         return int(texture2D(u_paletteIndexTexture, coords).r * 255.0);
     }
@@ -41,7 +41,7 @@ vec4 hatch_getColorFromPalette(int paletteIndex, sampler2D paletteTexture, int p
         return vec4(0.0, 0.0, 0.0, 0.0);
     }
 
-    vec2 coords = vec2(float(paletteIndex) / 255.0, float(paletteLine) / 255.0);
+    vec2 coords = vec2((float(paletteIndex) + 0.5) / 256.0, (float(paletteLine) + 0.5) / 256.0);
 
     return texture2D(paletteTexture, coords);
 }
