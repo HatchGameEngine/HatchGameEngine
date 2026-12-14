@@ -43,7 +43,6 @@ unsigned GL_ScreenTextureWidth = 0;
 unsigned GL_ScreenTextureHeight = 0;
 
 Texture* GL_ScreenTexture = nullptr;
-Uint32* GL_ReadPixelsResult = nullptr;
 
 GLenum GL_StencilOpFail = GL_KEEP;
 GLenum GL_StencilOpPass = GL_KEEP;
@@ -681,11 +680,7 @@ void GL_Predraw(Texture* texture, int paletteID = 0, bool useVertexColors = fals
 	}
 
 	if (shader->LocScreenTextureSize != -1) {
-		int screenWidth, screenHeight;
-
-		Graphics::GetScreenSize(screenWidth, screenHeight);
-
-		glUniform2f(shader->LocScreenTextureSize, screenWidth, screenHeight);
+		glUniform2f(shader->LocScreenTextureSize, GL_ScreenTextureWidth, GL_ScreenTextureHeight);
 	}
 }
 void GL_SetSpriteData(Texture* texture, float sx, float sy, float sw, float sh) {
@@ -1727,11 +1722,6 @@ void GLRenderer::Dispose() {
 
 	GL_ScreenTexture = nullptr;
 
-	if (GL_ReadPixelsResult) {
-		Memory::Free(GL_ReadPixelsResult);
-		GL_ReadPixelsResult = nullptr;
-	}
-
 	delete ShaderShape;
 #ifdef GL_HAVE_YUV
 	delete ShaderYUV;
@@ -2398,58 +2388,26 @@ void GLRenderer::ReadFramebuffer(void* pixels, int x, int y, int width, int heig
 	Memory::Free(row);
 }
 void GL_PrepareScreenTexture() {
-	int maxWidth, maxHeight;
-	Graphics::GetScreenSize(maxWidth, maxHeight);
+	int width, height;
+	Graphics::GetScreenSize(width, height);
+	width *= RetinaScale;
+	height *= RetinaScale;
 
-	bool allocTexture = false;
-
-	if (GL_ScreenTexture == nullptr) {
-		allocTexture = true;
-
-		GL_ScreenTextureWidth = maxWidth;
-		GL_ScreenTextureHeight = maxHeight;
-	}
-	else if ((unsigned)maxWidth > GL_ScreenTextureWidth || (unsigned)maxHeight > GL_ScreenTextureHeight) {
+	if (GL_ScreenTexture == nullptr || (unsigned)width > GL_ScreenTextureWidth || (unsigned)height > GL_ScreenTextureHeight) {
 		if (GL_ScreenTexture != nullptr) {
 			GLRenderer::DisposeTexture(GL_ScreenTexture);
 		}
 
-		allocTexture = true;
-
-		GL_ScreenTextureWidth = maxWidth;
-		GL_ScreenTextureHeight = maxHeight;
+		GL_ScreenTextureWidth = std::max(GL_ScreenTextureWidth, (unsigned)width);
+		GL_ScreenTextureHeight = std::max(GL_ScreenTextureHeight, (unsigned)height);
+		GL_ScreenTexture = Graphics::CreateTexture(TextureFormat_RGBA8888, TextureAccess_STATIC, GL_ScreenTextureWidth, GL_ScreenTextureHeight);
 	}
 
-	if (allocTexture) {
-		size_t size = GL_ScreenTextureWidth * GL_ScreenTextureHeight;
+	GL_TextureData* textureData = (GL_TextureData*)GL_ScreenTexture->DriverData;
+	glBindTexture(GL_TEXTURE_2D, textureData->TextureID);
 
-		if (GL_ReadPixelsResult) {
-			GL_ReadPixelsResult = (Uint32*)Memory::Realloc(
-				GL_ReadPixelsResult, size * sizeof(Uint32));
-		}
-		else {
-			GL_ReadPixelsResult = (Uint32*)Memory::Calloc(size, sizeof(Uint32));
-		}
-	}
-
-	GLRenderer::ReadFramebuffer(GL_ReadPixelsResult, 0, 0, maxWidth, maxHeight);
-
-	if (allocTexture) {
-		GL_ScreenTexture = Graphics::CreateTexture(TextureFormat_RGBA8888,
-			TextureAccess_STREAMING,
-			GL_ScreenTextureWidth,
-			GL_ScreenTextureHeight);
-	}
-
-	Uint32* pixels = (Uint32*)GL_ScreenTexture->Pixels;
-	for (size_t i = 0; i < GL_ScreenTextureHeight; i++) {
-		memcpy(&pixels[GL_ScreenTextureWidth * i],
-			&GL_ReadPixelsResult[maxWidth * i],
-			maxWidth * sizeof(Uint32));
-	}
-
-	Graphics::UpdateTexture(
-		GL_ScreenTexture, nullptr, pixels, GL_ScreenTextureWidth * sizeof(Uint32));
+	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+	CHECK_GL();
 }
 void GLRenderer::UpdateWindowSize(int width, int height) {
 	GLRenderer::UpdateViewport();
