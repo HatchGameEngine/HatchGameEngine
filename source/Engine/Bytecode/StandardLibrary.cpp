@@ -18239,7 +18239,8 @@ VMValue Stream_WriteString(int argCount, VMValue* args, Uint32 threadID) {
 // #region String
 /***
  * String.Format
- * \desc Formats a <b>format string</b> according to the given <b>format specifiers</b>. A format specifier is a string of the form <code>%[flags][width][.precision][conversion specifier]</code> where a <b>conversion specifier</b> must be one of the following:<br/>\
+ * \desc Formats a format string according to the given format specifiers.<br/>\
+A <b>format specifier</b> is a string of the form: <code>%[flags][width][.precision][conversion specifier]</code> where a <b>conversion specifier</b> must be one of the following:<br/>\
 <ul><li>`d`: Integers</li>\
 <li>`f` or `%F`: Decimals</li>\
 <li>`s`: Strings</li>\
@@ -18247,32 +18248,32 @@ VMValue Stream_WriteString(int argCount, VMValue* args, Uint32 threadID) {
 <li>`x` or `%X`: Hexadecimal integers</li>\
 <li>`b` or `%b`: Binary integers</li>\
 <li>`o`: Octal integers</li>\
-<li>`%`: A literal percent sign character</li>\
+<li>A percent sign (`%`): A literal percent sign character</li>\
 </ul>\
 <b>Flags</b> are optional, and must be one of the following:<br/>\
 <ul><li>`0`: Pads the value with leading zeroes. See the <b>width sub-specifier</b>.</li>\
-<li>`-`: Left-justifies the result. See the <b>width sub-specifier</b>.</li>\
-<li>`#`: Prefixes something to the value depending on the <b>conversion specifier</b>:\
+<li>A minus sign (`-`): Left-justifies the result. See the <b>width sub-specifier</b>.</li>\
+<li>A number sign (`#`): Prefixes something to the value depending on the <b>conversion specifier</b>:\
 <ul><li>`x` or `X`: Prefixes the value with `0x` or `0X` respectively.</li>\
 <li>`b` or `B`: Prefixes the value with `0b` or `0B` respectively.</li>\
-<li>`f`: Prefixes the value with a `.` character.</li>\
+<li>`f`: Prefixes the value with a full stop (`.`) character.</li>\
 <li>`o`: Prefixes the value with a `0` character.</li>\
 </ul>\
 </li>\
-<li>`+`: Prefixes positive numbers with a plus sign.</li>\
+<li>A plus sign (`+`): Prefixes positive numbers with a plus sign.</li>\
 <li>A space character: If no sign character (`-` or `+`) was written, a space character is written instead.</li>\
 </ul>\
 A <b>width sub-specifier</b> is used in conjunction with the flags:<br/>\
 <ul><li>A number: The amount of padding to add.</li>\
-<li>`*`: This functions the same as the above, but the width is given in the next argument as an Integer value.</li>\
+<li>An asterisk (`*`): This functions the same as the above, but the width is given in the next argument as an integer value.</li>\
 </ul>\
 <b>Precision specifiers</b> are also supported:<br/>\
-<ul><li>`.` followed by a number:<ul><li>For Integer values, this pads the value with leading zeroes.</li>\
-<li>For Decimal values, this specifies the number of digits to be printed after the decimal point (which is 6 by default).</li>\
+<ul><li>A full stop (`.`) followed by a number:<ul><li>For integer values, this pads the value with leading zeroes.</li>\
+<li>For decimal values, this specifies the amount of digits to be printed after the decimal point. By default, the amount is 6.</li>\
 <li>For String values, this is the maximum amount of characters to be printed.</li>\
 </ul>\
 </li>\
-<li>`.` followed by a `*`: This functions the same as the above, but the precision is given in the next argument as an Integer value.</li>\
+<li>A full stop (`.`) followed by an asterisk (`*`): This functions the same as the above, but the precision is given in the next argument as an integer value.</li>\
 </ul>
  * \param string (string): The format string.
  * \paramOpt values (value): Variable arguments.
