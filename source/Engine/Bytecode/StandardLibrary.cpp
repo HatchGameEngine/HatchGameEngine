@@ -880,8 +880,29 @@ VMValue Animator_Copy(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Animator.CopyFrom
  * \desc Copies the state of one animator into another.
- * \param animator (Animator or integer): The animator to change.
- * \param source (Animator or integer): The animator to copy from.
+ * \param animator (Animator): The animator to change.
+ * \param source (Animator): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (integer): The animator to change.
+ * \param source (integer): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (Animator): The animator to change.
+ * \param source (integer): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (integer): The animator to change.
+ * \param source (Animator): The animator to copy from.
  * \ns Animator
  */
 VMValue Animator_CopyFrom(int argCount, VMValue* args, Uint32 threadID) {
