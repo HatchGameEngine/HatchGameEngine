@@ -414,6 +414,7 @@ void GL_SetShapeShader(Uint32 features) {
 		GL_SetShader(GLRenderer::ShaderShape->Get(features));
 	}
 }
+static bool GL_InvertDestBlend = false;
 void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors = false) {
 	Uint32 features = 0;
 
@@ -486,13 +487,25 @@ void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors 
 		features |= SHADER_FEATURE_VERTEXCOLORS;
 	}
 
+	bool invertDest = CurrentFilter == Filter_INVERT && (Graphics::TintMode == TintMode_DST_NORMAL || Graphics::TintMode == TintMode_DST_BLEND);
+	if (invertDest) {
+		glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE);
+		GL_InvertDestBlend = true;
+	}
+	else if (GL_InvertDestBlend) {
+		Graphics::SetBlendMode(Graphics::BlendMode);
+		GL_InvertDestBlend = false;
+	}
+
 	if (CurrentFilter != Filter_NONE) {
 		switch (CurrentFilter) {
 		case Filter_BLACK_AND_WHITE:
 			features |= SHADER_FEATURE_FILTER_BW;
 			break;
 		case Filter_INVERT:
-			features |= SHADER_FEATURE_FILTER_INVERT;
+			if (!invertDest) {
+				features |= SHADER_FEATURE_FILTER_INVERT;
+			}
 			break;
 		}
 	}
