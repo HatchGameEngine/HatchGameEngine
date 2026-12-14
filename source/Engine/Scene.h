@@ -101,6 +101,7 @@ public:
 	static bool NeedEntitySort;
 	static int TileAnimationEnabled;
 	static bool RefreshTileAnimations;
+	static bool RefreshTileSprites;
 	static View Views[MAX_SCENE_VIEWS];
 	static int ViewCurrent;
 	static int ViewsActive;
