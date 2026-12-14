@@ -858,8 +858,15 @@ VMValue Animator_Remove(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Animator.Copy
  * \desc Creates an animator object with the same state as another animator.
- * \param animator (Animator or integer): The animator to copy.
- * \return Animator Returns a new animator object, or <code>null</code> if the animator is not valid.
+ * \param animator (Animator): The animator to copy.
+ * \return Animator Returns a new animator object, or `null` if the animator is not valid.
+ * \ns Animator
+ */
+ /***
+ * Animator.Copy
+ * \desc Creates an animator object with the same state as another animator.
+ * \param animator (integer): The animator to copy.
+ * \return Animator Returns a new animator object, or `null` if the animator is not valid.
  * \ns Animator
  */
 VMValue Animator_Copy(int argCount, VMValue* args, Uint32 threadID) {
