@@ -43,6 +43,8 @@ unsigned GL_ScreenTextureWidth = 0;
 unsigned GL_ScreenTextureHeight = 0;
 
 Texture* GL_ScreenTexture = nullptr;
+bool GL_ScreenTextureDirty = true;
+bool GL_MatchDraw = false;
 
 GLenum GL_StencilOpFail = GL_KEEP;
 GLenum GL_StencilOpPass = GL_KEEP;
@@ -143,7 +145,7 @@ int GL_CurrentTextureUnit = 0;
 bool GL_TextureBatchingEnabled = false;
 GL_TextureBatchState GL_CurrentTextureBatch;
 
-void GL_PrepareScreenTexture();
+void GL_PrepareScreenTexture(bool onlyIfDirty);
 void GL_MakeYUVShader();
 
 #ifdef HAVE_GL_PERFSTATS
@@ -514,9 +516,29 @@ void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors 
 		features |= SHADER_FEATURE_DOT_PATTERN_Y;
 	}
 
+	GL_MatchDraw = false;
+	if (!GL_UserShaderActive()) {
+		if (Graphics::BlendMode == BlendMode_MATCH_EQUAL) {
+			features |= SHADER_FEATURE_MATCH_EQUAL;
+			GL_MatchDraw = true;
+		}
+		else if (Graphics::BlendMode == BlendMode_MATCH_NOT_EQUAL) {
+			features |= SHADER_FEATURE_MATCH_NOT_EQUAL;
+			GL_MatchDraw = true;
+		}
+	}
+	if (!GL_MatchDraw) {
+		GL_ScreenTextureDirty = true;
+	}
+
 	GL_SetShapeShader(features);
 
 	GLShader* shader = GLRenderer::CurrentShader;
+
+	if (shader->LocCompareColor != -1) {
+		Uint32 compare = Graphics::CompareColor;
+		glUniform3f(shader->LocCompareColor, ((compare >> 16) & 0xFF) / 255.f, ((compare >> 8) & 0xFF) / 255.f, (compare & 0xFF) / 255.f);
+	}
 
 	if (Graphics::UsePalettes) {
 		GL_PreparePaletteShader(shader, texture, paletteID);
@@ -676,7 +698,7 @@ void GL_Predraw(Texture* texture, int paletteID = 0, bool useVertexColors = fals
 	if (shader->LocScreenTexture != -1) {
 		GLRenderer::SetTextureUnit(shader->GetTextureUnit(shader->LocScreenTexture));
 
-		GL_PrepareScreenTexture();
+		GL_PrepareScreenTexture(GL_MatchDraw);
 
 		GL_LastTexture = nullptr;
 
@@ -1176,6 +1198,8 @@ void GL_SetState(GL_State& state,
 	Matrix4x4* viewMat,
 	Matrix4x4* modelMat,
 	GL_State* lastState = NULL) {
+	GL_ScreenTextureDirty = true;
+
 	bool changeShader = false;
 	if (GLRenderer::CurrentShader != state.Shader) {
 		GL_SetShader(state.Shader);
@@ -2347,6 +2371,8 @@ void GLRenderer::DisposeTexture(Texture* texture) {
 
 // Viewport and view-related functions
 bool GLRenderer::SetRenderTarget(Texture* texture) {
+	GL_ScreenTextureDirty = true;
+
 	if (texture == NULL) {
 		glBindFramebuffer(GL_FRAMEBUFFER, DefaultFramebuffer);
 
@@ -2391,7 +2417,7 @@ void GLRenderer::ReadFramebuffer(void* pixels, int x, int y, int width, int heig
 
 	Memory::Free(row);
 }
-void GL_PrepareScreenTexture() {
+void GL_PrepareScreenTexture(bool onlyIfDirty) {
 	int width, height;
 	Graphics::GetScreenSize(width, height);
 	width *= RetinaScale;
@@ -2405,13 +2431,20 @@ void GL_PrepareScreenTexture() {
 		GL_ScreenTextureWidth = std::max(GL_ScreenTextureWidth, (unsigned)width);
 		GL_ScreenTextureHeight = std::max(GL_ScreenTextureHeight, (unsigned)height);
 		GL_ScreenTexture = Graphics::CreateTexture(TextureFormat_RGBA8888, TextureAccess_STATIC, GL_ScreenTextureWidth, GL_ScreenTextureHeight);
+		GL_ScreenTextureDirty = true;
 	}
 
 	GL_TextureData* textureData = (GL_TextureData*)GL_ScreenTexture->DriverData;
 	glBindTexture(GL_TEXTURE_2D, textureData->TextureID);
 
+	if (onlyIfDirty && !GL_ScreenTextureDirty) {
+		return;
+	}
+
 	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
 	CHECK_GL();
+
+	GL_ScreenTextureDirty = false;
 }
 void GLRenderer::UpdateWindowSize(int width, int height) {
 	GLRenderer::UpdateViewport();
@@ -2616,6 +2649,8 @@ void GLRenderer::UpdatePaletteIndexTable(Texture* texture) {
 
 // These guys
 void GLRenderer::Clear() {
+	GL_ScreenTextureDirty = true;
+
 	GLenum bits = GL_COLOR_BUFFER_BIT;
 
 	if (Graphics::StencilEnabled) {

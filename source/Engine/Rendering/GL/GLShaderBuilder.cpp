@@ -42,6 +42,9 @@ void GLShaderBuilder::AddUniformsToShaderText() {
 		AddUniform("u_tintColor", Shader::DATATYPE_FLOAT_VEC4);
 		AddUniform("u_tintMode", Shader::DATATYPE_INT);
 	}
+	if (Uniforms.u_compareColor) {
+		AddUniform("u_compareColor", Shader::DATATYPE_FLOAT_VEC3);
+	}
 	if (Uniforms.u_materialColors) {
 		AddUniform("u_diffuseColor", Shader::DATATYPE_FLOAT_VEC4);
 		AddUniform("u_specularColor", Shader::DATATYPE_FLOAT_VEC4);
@@ -154,6 +157,17 @@ void GLShaderBuilder::BuildFragmentShaderMainFunc() {
 		AddText("if (mod(floor(pixelY / " UNIFORM_DOTPATTERNY "), 2.0) * " UNIFORM_DOTPATTERNY " != 0) {\n");
 			AddText("discard;\n");
 		AddText("}\n");
+	}
+
+	if (Options.MatchMode) {
+		AddText("ivec3 matchDest = ivec3(hatch_sampleScreenTexture().rgb * 255.0 + 0.5) / 4;\n");
+		AddText("ivec3 matchCompare = ivec3(u_compareColor * 255.0 + 0.5) / 4;\n");
+		if (Options.MatchMode == BlendMode_MATCH_EQUAL) {
+			AddText("if (matchDest != matchCompare) discard;\n");
+		}
+		else {
+			AddText("if (matchDest == matchCompare) discard;\n");
+		}
 	}
 
 	// Sample screen texture if enabled

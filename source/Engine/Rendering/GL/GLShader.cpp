@@ -488,6 +488,7 @@ void GLShader::AttachAndLink() {
 	LocNumTexturePaletteIndices = AddBuiltinUniform(UNIFORM_NUMPALETTECOLORS);
 	LocScreenTexture = AddBuiltinUniform(UNIFORM_SCREENTEXTURE);
 	LocScreenTextureSize = AddBuiltinUniform("u_screenTextureSize");
+	LocCompareColor = AddBuiltinUniform("u_compareColor");
 
 	LocFogColor = AddBuiltinUniform("u_fogColor");
 	LocFogLinearStart = AddBuiltinUniform("u_fogLinearStart");

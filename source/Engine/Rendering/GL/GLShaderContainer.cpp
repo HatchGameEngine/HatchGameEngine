@@ -19,7 +19,9 @@ std::unordered_map<Uint32, std::string> FeatureNames = {{SHADER_FEATURE_BLENDING
 	{SHADER_FEATURE_TINT_DEST, "tint_dest"},
 	{SHADER_FEATURE_TINT_BLEND, "tint_blend"},
 	{SHADER_FEATURE_DOT_PATTERN_X, "dot_pattern_x"},
-	{SHADER_FEATURE_DOT_PATTERN_Y, "dot_pattern_y"}};
+	{SHADER_FEATURE_DOT_PATTERN_Y, "dot_pattern_y"},
+	{SHADER_FEATURE_MATCH_EQUAL, "match_equal"},
+	{SHADER_FEATURE_MATCH_NOT_EQUAL, "match_not_equal"}};
 
 void GLShaderContainer::Init() {
 	Translation[0] = 0;
@@ -37,6 +39,11 @@ void GLShaderContainer::Precompile() {
 			continue;
 		}
 		if ((flags & SHADER_FEATURE_FOG_FLAGS) == SHADER_FEATURE_FOG_FLAGS) {
+			continue;
+		}
+
+		// The match blend modes are rare enough to compile when they're first drawn with
+		if (flags & SHADER_FEATURE_MATCH_FLAGS) {
 			continue;
 		}
 
@@ -137,6 +144,18 @@ GLShader* GLShaderContainer::Generate(Uint32 features) {
 	}
 	if (features & SHADER_FEATURE_DOT_PATTERN_Y) {
 		options.DotPatternY = true;
+	}
+
+	if (features & SHADER_FEATURE_MATCH_EQUAL) {
+		options.MatchMode = BlendMode_MATCH_EQUAL;
+	}
+	else if (features & SHADER_FEATURE_MATCH_NOT_EQUAL) {
+		options.MatchMode = BlendMode_MATCH_NOT_EQUAL;
+	}
+
+	if (options.MatchMode) {
+		fsUni.u_compareColor = true;
+		fsUni.u_screenTexture = true;
 	}
 
 	GLShaderBuilder vs = GLShaderBuilder::Vertex(vsIn, vsOut, vsUni, options);
