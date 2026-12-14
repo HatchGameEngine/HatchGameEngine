@@ -3715,7 +3715,6 @@ void GLRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 		}
 		Matrix4x4::Multiply(&projMat, &identity, &projMat);
 	}
-	Matrix4x4::Multiply(&projMat, &identity, &projMat);
 
 	// should transpose this
 	Matrix4x4::Transpose(&viewMat);
