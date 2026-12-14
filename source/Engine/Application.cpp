@@ -2657,6 +2657,40 @@ void Application::LoadGameInfo() {
 	}
 }
 
+static XMLNode* ReadSceneConfig(ModInfo* mod) {
+	const char* filenames[] = {"Game/SceneConfig.xml", "SceneConfig.xml"};
+	for (size_t i = 0; i < std::size(filenames); i++) {
+		Uint8* data = nullptr;
+		size_t size = 0;
+#ifdef ENABLE_MODS
+		bool found = false;
+		if (mod) {
+			found = ModLoader::LoadModFile(mod, filenames[i], &data, &size);
+		}
+		else {
+			VirtualFileSystem* vfs = ResourceManager::GetVFS();
+			found = vfs && vfs->LoadFile(filenames[i], &data, &size);
+		}
+#else
+		bool found = ResourceManager::LoadResource(filenames[i], &data, &size);
+#endif
+		if (!found) {
+			continue;
+		}
+
+		XMLNode* xml = nullptr;
+		MemoryStream* stream = MemoryStream::New(data, size);
+		if (stream) {
+			xml = XMLParser::ParseFromStream(stream);
+			stream->Close();
+		}
+		Memory::Free(data);
+		return xml;
+	}
+
+	return nullptr;
+}
+
 void Application::LoadSceneInfo(int activeCategory, int currentSceneNum, bool keepScene) {
 	XMLNode* sceneConfig = nullptr;
 	int startSceneNum = currentSceneNum;
@@ -2665,16 +2699,29 @@ void Application::LoadSceneInfo(int activeCategory, int currentSceneNum, bool ke
 	Scene::CurrentSceneInList = 0;
 
 	// Open and read SceneConfig
-	if (ResourceManager::ResourceExists("Game/SceneConfig.xml")) {
-		sceneConfig = XMLParser::ParseFromResource("Game/SceneConfig.xml");
-	}
-	else if (ResourceManager::ResourceExists("SceneConfig.xml")) {
-		sceneConfig = XMLParser::ParseFromResource("SceneConfig.xml");
-	}
+	sceneConfig = ReadSceneConfig(nullptr);
 
 	// Parse Scene List
 	if (sceneConfig) {
-		if (SceneInfo::Load(sceneConfig->children[0])) {
+		SceneInfo::Load(sceneConfig->children[0]);
+
+#ifdef ENABLE_MODS
+		for (int m = (int)ModLoader::Mods.size() - 1; m >= 0; m--) {
+			if (!ModLoader::Mods[m].Active) {
+				continue;
+			}
+
+			XMLNode* modConfig = ReadSceneConfig(&ModLoader::Mods[m]);
+			if (modConfig) {
+				if (modConfig->children.size() > 0) {
+					SceneInfo::LoadMod(modConfig->children[0], ModLoader::Mods[m].Name.c_str());
+				}
+				XMLParser::Free(modConfig);
+			}
+		}
+#endif
+
+		if (SceneInfo::Categories.size() > 0) {
 			// Read category and starting scene number to be used by the SceneConfig
 			if (Application::GameConfig) {
 				XMLNode* node = Application::GameConfig->children[0];

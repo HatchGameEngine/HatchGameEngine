@@ -1,4 +1,5 @@
 #include <Engine/Scene/SceneInfo.h>
+#include <Engine/Diagnostics/Log.h>
 #include <Engine/Utilities/StringUtils.h>
 
 vector<SceneListCategory> SceneInfo::Categories;
@@ -261,6 +262,9 @@ void SceneInfo::FillAttributesHashMap(XMLAttributes* attr, HashMap<char*>* map) 
 		if (!map->Exists(key)) {
 			map->Put(key, value);
 		}
+		else {
+			Memory::Free(value);
+		}
 	}
 }
 
@@ -401,3 +405,208 @@ bool SceneInfo::Load(XMLNode* node) {
 
 	return Categories.size() > 0;
 }
+
+#ifdef ENABLE_MODS
+int SceneInfo::MoveCategory(int categoryID, int index) {
+	SceneListCategory category = std::move(Categories[categoryID]);
+	Categories.erase(Categories.begin() + categoryID);
+	if (index > categoryID) {
+		index--;
+	}
+	Categories.insert(Categories.begin() + index, std::move(category));
+	return index;
+}
+
+int SceneInfo::MoveEntry(int categoryID, int entryID, int index) {
+	vector<SceneListEntry>& entries = Categories[categoryID].Entries;
+	SceneListEntry entry = entries[entryID];
+	entries.erase(entries.begin() + entryID);
+	if (index > entryID) {
+		index--;
+	}
+	entries.insert(entries.begin() + index, entry);
+	return index;
+}
+
+/* Applies a mod's SceneConfig over the scene list loaded so far. Its categories are matched to the list's by name:
+- mode="replace", the default for a category that's already in the list; swaps out its scenes and properties
+- mode="edit" or "append" keeps the category and changes its scenes, and adds any properties it doesn't have yet
+- mode="delete" deletes the category
+A category that isn't in the list yet goes after the category above it in the mod's file, or at the end if there isn't one.
+before="Name" or after="Name" puts a category, new or not, next to that one instead.
+
+In an edited category, scenes are matched to the category's by name, the same way:
+- a scene that's already in the category replaces it, where it is
+- mode="delete" deletes the scene
+- a new scene goes after the scene above it in the mod's file, or at the end if there isn't one
+- before="Name" or after="Name" puts a scene, new or not, next to that one instead
+
+<sceneConfig replace="true"> clears the whole list first, for mods that replace all of the game's scenes. */
+void SceneInfo::LoadMod(XMLNode* node, const char* modName) {
+	if (node->attributes.Exists("replace") && XMLParser::MatchToken(node->attributes.Get("replace"), "true")) {
+		SceneInfo::Dispose();
+	}
+
+	std::string previousName = "";
+	for (size_t i = 0; i < node->children.size(); i++) {
+		XMLNode* listElement = node->children[i];
+
+		if (XMLParser::MatchToken(listElement->name, "scene")) {
+			int globalID = GetCategoryID(SCENEINFO_GLOBAL_CATEGORY_NAME);
+			if (globalID == -1) {
+				globalID = InitGlobalCategory();
+			}
+
+			SceneListEntry entry = ParseEntry(listElement, Categories[globalID].Entries.size());
+			Categories[globalID].Entries.push_back(entry);
+			NumTotalScenes++;
+			continue;
+		}
+
+		if (!XMLParser::MatchToken(listElement->name, "category")) {
+			continue;
+		}
+
+		if (!listElement->attributes.Exists("name")) {
+			Log::Print(Log::LOG_WARN, "Skipping a category without a name in mod \"%s\"'s scene list.", modName);
+			continue;
+		}
+
+		std::string categoryName = XMLParser::TokenToStdString(listElement->attributes.Get("name"));
+		std::string mode = "";
+		if (listElement->attributes.Exists("mode")) {
+			mode = XMLParser::TokenToStdString(listElement->attributes.Get("mode"));
+		}
+
+		int categoryID = GetCategoryID(categoryName.c_str());
+		bool editing = false;
+
+		if (mode == "delete") {
+			if (categoryID != -1) {
+				NumTotalScenes -= (int)Categories[categoryID].Entries.size();
+				Categories[categoryID].Dispose();
+				Categories.erase(Categories.begin() + categoryID);
+			}
+			continue;
+		}
+
+		if (categoryID == -1) {
+			NewCategory(categoryName);
+			categoryID = (int)Categories.size() - 1;
+
+			int previousID = -1;
+			if (previousName != "") {
+				previousID = GetCategoryID(previousName.c_str());
+			}
+			if (previousID != -1) {
+				categoryID = MoveCategory(categoryID, previousID + 1);
+			}
+		}
+		else if (mode == "edit" || mode == "append") {
+			editing = true;
+		}
+		else {
+			if (mode != "" && mode != "replace") {
+				Log::Print(Log::LOG_WARN, "Unknown mode \"%s\" for category \"%s\" in mod \"%s\"'s scene list; replacing it.", mode.c_str(), categoryName.c_str(), modName);
+			}
+
+			NumTotalScenes -= (int)Categories[categoryID].Entries.size();
+			Categories[categoryID].Dispose();
+			Categories[categoryID].Name = StringUtils::Create(categoryName);
+			Categories[categoryID].Properties = new HashMap<char*>(NULL, 8);
+			Categories[categoryID].Properties->Put("name", Categories[categoryID].Name);
+		}
+
+		bool hasBefore = listElement->attributes.Exists("before");
+		bool hasAfter = listElement->attributes.Exists("after");
+		if (hasBefore || hasAfter) {
+			std::string targetName = XMLParser::TokenToStdString(listElement->attributes.Get(hasBefore ? "before" : "after"));
+			int targetID = GetCategoryID(targetName.c_str());
+			if (targetID == -1) {
+				Log::Print(Log::LOG_WARN, "Category \"%s\" in mod \"%s\"'s scene list is placed next to \"%s\", which doesn't exist.", categoryName.c_str(), modName, targetName.c_str());
+			}
+			else if (targetID != categoryID) {
+				categoryID = MoveCategory(categoryID, hasBefore ? targetID : targetID + 1);
+			}
+		}
+
+		SceneListCategory* category = &Categories[categoryID];
+		FillAttributesHashMap(&listElement->attributes, category->Properties);
+
+		std::string previousScene = "";
+		for (size_t s = 0; s < listElement->children.size(); s++) {
+			XMLNode* sceneNode = listElement->children[s];
+			if (!XMLParser::MatchToken(sceneNode->name, "scene") && !XMLParser::MatchToken(sceneNode->name, "stage")) {
+				continue;
+			}
+
+			if (!editing) {
+				SceneListEntry entry = ParseEntry(sceneNode, category->Entries.size());
+				category->Entries.push_back(entry);
+				NumTotalScenes++;
+				continue;
+			}
+
+			if (!sceneNode->attributes.Exists("name")) {
+				Log::Print(Log::LOG_WARN, "Skipping a scene without a name in category \"%s\" of mod \"%s\"'s scene list.", categoryName.c_str(), modName);
+				continue;
+			}
+
+			std::string sceneName = XMLParser::TokenToStdString(sceneNode->attributes.Get("name"));
+			std::string sceneMode = "";
+			if (sceneNode->attributes.Exists("mode")) {
+				sceneMode = XMLParser::TokenToStdString(sceneNode->attributes.Get("mode"));
+			}
+
+			int entryID = GetEntryID(categoryID, sceneName.c_str());
+
+			if (sceneMode == "delete") {
+				if (entryID != -1) {
+					category->Entries[entryID].Dispose();
+					category->Entries.erase(category->Entries.begin() + entryID);
+					NumTotalScenes--;
+				}
+				continue;
+			}
+
+			if (entryID != -1) {
+				SceneListEntry entry = ParseEntry(sceneNode, entryID);
+				category->Entries[entryID].Dispose();
+				category->Entries[entryID] = entry;
+			}
+			else {
+				entryID = (int)category->Entries.size();
+
+				int previousID = -1;
+				if (previousScene != "") {
+					previousID = GetEntryID(categoryID, previousScene.c_str());
+				}
+				if (previousID != -1) {
+					entryID = previousID + 1;
+				}
+
+				SceneListEntry entry = ParseEntry(sceneNode, entryID);
+				category->Entries.insert(category->Entries.begin() + entryID, entry);
+				NumTotalScenes++;
+			}
+
+			bool sceneHasBefore = sceneNode->attributes.Exists("before");
+			bool sceneHasAfter = sceneNode->attributes.Exists("after");
+			if (sceneHasBefore || sceneHasAfter) {
+				std::string targetName = XMLParser::TokenToStdString(sceneNode->attributes.Get(sceneHasBefore ? "before" : "after"));
+				int targetID = GetEntryID(categoryID, targetName.c_str());
+				if (targetID == -1) {
+					Log::Print(Log::LOG_WARN, "Scene \"%s\" in category \"%s\" of mod \"%s\"'s scene list is placed next to \"%s\", which isn't in it.", sceneName.c_str(), categoryName.c_str(), modName, targetName.c_str());
+				}
+				else if (targetID != entryID) {
+					MoveEntry(categoryID, entryID, sceneHasBefore ? targetID : targetID + 1);
+				}
+			}
+
+			previousScene = sceneName;
+		}
+
+		previousName = categoryName;
+	}
+}
+#endif
