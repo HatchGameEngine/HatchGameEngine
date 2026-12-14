@@ -160,14 +160,8 @@ void GLShaderBuilder::BuildFragmentShaderMainFunc() {
 	}
 
 	if (Options.MatchMode) {
-		AddText("ivec3 matchDest = ivec3(hatch_sampleScreenTexture().rgb * 255.0 + 0.5) / 4;\n");
-		AddText("ivec3 matchCompare = ivec3(u_compareColor * 255.0 + 0.5) / 4;\n");
-		if (Options.MatchMode == BlendMode_MATCH_EQUAL) {
-			AddText("if (matchDest != matchCompare) discard;\n");
-		}
-		else {
-			AddText("if (matchDest == matchCompare) discard;\n");
-		}
+		AddText("bool matchColor = all(lessThan(abs(hatch_sampleScreenTexture().rgb - u_compareColor) * 255.0, vec3(3.5)));\n");
+		if (Options.MatchMode == BlendMode_MATCH_EQUAL) AddText("if (!matchColor) discard;\n"); else AddText("if (matchColor) discard;\n");
 	}
 
 	// Sample screen texture if enabled
