@@ -9,6 +9,7 @@
 #include <Engine/Error.h>
 #include <Engine/Rendering/3D.h>
 #include <Engine/Rendering/ModelRenderer.h>
+#include <Engine/Rendering/PolygonRenderer.h>
 #include <Engine/Rendering/Scene3D.h>
 #include <Engine/Rendering/Texture.h>
 #include <Engine/Rendering/VertexBuffer.h>
@@ -964,7 +965,17 @@ void GL_UpdateVertexBuffer(Scene3D* scene,
 		float rgba[4] = {1.0, 1.0, 1.0, opacity / 255.0f};
 
 		if ((faceDrawMode & DrawMode_SMOOTH_LIGHTING) == 0) {
-			ColorUtils::SeparateRGB(vertex->Color, rgba);
+			Uint32 color = vertex->Color;
+			if (faceDrawMode & DrawMode_FLAT_LIGHTING) {
+				int averageNormalY = 0;
+				for (Uint32 v = 0; v < vertexCount; v++) {
+					averageNormalY += vertex[v].Normal.Y;
+				}
+				averageNormalY /= (int)vertexCount;
+
+				color = PolygonRenderer::CalcLightingColor(scene, color, averageNormalY >> 8);
+			}
+			ColorUtils::SeparateRGB(color, rgba);
 		}
 
 		if (useBatching) {
@@ -1008,7 +1019,7 @@ void GL_UpdateVertexBuffer(Scene3D* scene,
 			entry->TextureV = FP16_FROM(vertex->UV.Y);
 
 			if (faceDrawMode & DrawMode_SMOOTH_LIGHTING) {
-				ColorUtils::SeparateRGB(vertex->Color, rgba);
+				ColorUtils::SeparateRGB(PolygonRenderer::CalcLightingColor(scene, vertex->Color, vertex->Normal.Y >> 8), rgba);
 			}
 
 			entry->ColorR = rgba[0];
