@@ -5,6 +5,7 @@
 #include <Engine/Bytecode/Compiler.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
+#include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
 #include <Engine/Bytecode/TypeImpl/StreamImpl.h>
@@ -555,6 +556,10 @@ inline MediaBag* GetVideo(VMValue* args, int index, Uint32 threadID) {
 	return Scene::MediaList[where]->AsMedia;
 }
 inline Animator* GetAnimator(VMValue* args, int index, Uint32 threadID) {
+	if (IS_ANIMATOR(args[index])) {
+		return AS_ANIMATOR(args[index])->AnimatorPtr;
+	}
+
 	int where = GetInteger(args, index, threadID);
 	if (where < 0 || where >= (int)Scene::AnimatorList.size()) {
 		if (THROW_ERROR("Animator index \"%d\" outside bounds of list.", where) ==
@@ -789,7 +794,7 @@ bool GetAnimatorSpace(vector<Animator*>* list, size_t* index, bool* foundEmpty) 
 }
 /***
  * Animator.Create
- * \desc Creates a new animator.
+ * \desc Creates a new animator in the scene's animator list.
  * \paramOpt sprite (integer): The index of the sprite.
  * \paramOpt animationID (integer): Which animation to use.
  * \paramOpt frameID (integer): Which frame to use.
@@ -800,11 +805,15 @@ bool GetAnimatorSpace(vector<Animator*>* list, size_t* index, bool* foundEmpty) 
 VMValue Animator_Create(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_AT_LEAST_ARGCOUNT(0);
 
+	int spriteIndex = argCount >= 1 ? GET_ARG(0, GetInteger) : -1;
+	int animationID = argCount >= 2 ? GET_ARG(1, GetInteger) : 0;
+	int frameID = argCount >= 3 ? GET_ARG(2, GetInteger) : 0;
+
 	Animator* animator = new Animator();
-	animator->Sprite = argCount >= 1 ? GET_ARG(0, GetInteger) : -1;
-	animator->CurrentAnimation = argCount >= 2 ? GET_ARG(1, GetInteger) : -1;
-	animator->CurrentFrame = argCount >= 3 ? GET_ARG(2, GetInteger) : -1;
 	animator->UnloadPolicy = argCount >= 4 ? GET_ARG(3, GetInteger) : SCOPE_SCENE;
+	if (spriteIndex >= 0) {
+		AnimatorImpl::ApplyAnimation(animator, spriteIndex, animationID, frameID, true);
+	}
 
 	size_t index = 0;
 	bool emptySlot = false;
@@ -823,12 +832,15 @@ VMValue Animator_Create(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Animator.Remove
- * \desc Removes an animator.
+ * \desc Removes an animator. This is not needed for Animator objects.
  * \param animator (integer): The index of the animator.
  * \ns Animator
  */
 VMValue Animator_Remove(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
+	if (IS_ANIMATOR(args[0])) {
+		return NULL_VAL;
+	}
 	int animator = GET_ARG(0, GetInteger);
 	if (animator < 0 || animator >= (int)Scene::AnimatorList.size()) {
 		return NULL_VAL;
@@ -838,6 +850,68 @@ VMValue Animator_Remove(int argCount, VMValue* args, Uint32 threadID) {
 	}
 	delete Scene::AnimatorList[animator];
 	Scene::AnimatorList[animator] = NULL;
+	return NULL_VAL;
+}
+/***
+ * Animator.Copy
+ * \desc Creates an animator object with the same state as another animator.
+ * \param animator (Animator): The animator to copy.
+ * \return Animator Returns a new animator object, or `null` if the animator is not valid.
+ * \ns Animator
+ */
+ /***
+ * Animator.Copy
+ * \desc Creates an animator object with the same state as another animator.
+ * \param animator (integer): The animator to copy.
+ * \return Animator Returns a new animator object, or `null` if the animator is not valid.
+ * \ns Animator
+ */
+VMValue Animator_Copy(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return NULL_VAL;
+	}
+	return OBJECT_VAL(AnimatorImpl::New(new Animator(*animator)));
+}
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (Animator): The animator to change.
+ * \param source (Animator): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (integer): The animator to change.
+ * \param source (integer): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (Animator): The animator to change.
+ * \param source (integer): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (integer): The animator to change.
+ * \param source (Animator): The animator to copy from.
+ * \ns Animator
+ */
+VMValue Animator_CopyFrom(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	Animator* source = GET_ARG(1, GetAnimator);
+	if (!animator || !source || animator == source) {
+		return NULL_VAL;
+	}
+	Uint32 unloadPolicy = animator->UnloadPolicy;
+	*animator = *source;
+	animator->UnloadPolicy = unloadPolicy;
 	return NULL_VAL;
 }
 /***
@@ -862,50 +936,7 @@ VMValue Animator_SetAnimation(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	if (spriteIndex < 0 || spriteIndex >= (int)Scene::SpriteList.size() || !Scene::SpriteList[spriteIndex]) {
-		if (animator) {
-			animator->Frames.clear();
-			animator->Sprite = -1;
-			animator->CurrentAnimation = -1;
-			animator->CurrentFrame = -1;
-		}
-		return NULL_VAL;
-	}
-
-	ISprite* sprite = Scene::SpriteList[spriteIndex]->AsSprite;
-	if (!sprite || animationID < 0 || animationID >= (int)sprite->Animations.size()) {
-		animator->CurrentAnimation = -1;
-		return NULL_VAL;
-	}
-
-	if (frameID < 0 || frameID >= (int)sprite->Animations[animationID].Frames.size()) {
-		animator->CurrentFrame = -1;
-		return NULL_VAL;
-	}
-
-	Animation anim = sprite->Animations[animationID];
-	vector<AnimFrame> frames = anim.Frames;
-
-	if (animator->CurrentAnimation == animationID && !forceApply) {
-		return NULL_VAL;
-	}
-
-	animator->Frames = frames;
-	animator->AnimationTimer = 0;
-	animator->Sprite = spriteIndex;
-	animator->CurrentFrame = frameID;
-	animator->FrameCount = anim.FrameCount;
-	animator->Duration = animator->Frames[frameID].Duration;
-	animator->AnimationSpeed = anim.AnimationSpeed;
-	animator->RotationStyle = anim.Flags;
-	animator->LoopIndex = anim.FrameToLoop;
-	animator->PrevAnimation = animator->CurrentAnimation;
-	animator->CurrentAnimation = animationID;
-
-	if (animator->RotationStyle == ROTSTYLE_STATICFRAMES) {
-		animator->FrameCount >>= 1;
-	}
-
+	AnimatorImpl::ApplyAnimation(animator, spriteIndex, animationID, frameID, forceApply);
 	return NULL_VAL;
 }
 /***
@@ -20765,9 +20796,11 @@ void StandardLibrary::Link() {
     * \class Animator
     * \desc A sprite animation player.
     */
-	INIT_CLASS(Animator);
+	GET_CLASS(Animator);
 	DEF_NATIVE(Animator, Create);
 	DEF_NATIVE(Animator, Remove);
+	DEF_NATIVE(Animator, Copy);
+	DEF_NATIVE(Animator, CopyFrom);
 	DEF_NATIVE(Animator, SetAnimation);
 	DEF_NATIVE(Animator, Animate);
 	DEF_NATIVE(Animator, GetSprite);

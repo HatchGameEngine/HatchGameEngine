@@ -1,5 +1,6 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
+#include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
 #include <Engine/Bytecode/TypeImpl/ArrayImpl.h>
 #include <Engine/Bytecode/TypeImpl/EntityImpl.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
@@ -14,6 +15,7 @@
 #include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 
 void TypeImpl::Init() {
+	AnimatorImpl::Init();
 	ArrayImpl::Init();
 	EntityImpl::Init();
 	FontImpl::Init();
