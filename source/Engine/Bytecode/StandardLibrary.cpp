@@ -5220,6 +5220,17 @@ VMValue Draw_SetTextureBlend(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
+ * Draw.SetLineWidth
+ * \desc Sets the width of lines drawn by the hardware renderers, in pixels of what's being drawn to. The software renderer always draws them one pixel wide.
+ * \param width (decimal): The line width.
+ * \ns Draw
+ */
+VMValue Draw_SetLineWidth(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	Graphics::SetLineWidth(GET_ARG(0, GetDecimal));
+	return NULL_VAL;
+}
+/***
  * Draw.SetBlendMode
  * \desc Sets the blend mode used for drawing.
  * \param blendMode (<ref BlendMode_*>): The desired blend mode.
@@ -21533,6 +21544,7 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	DEF_NATIVE(Draw, TextArray);
 	DEF_NATIVE(Draw, SetBlendColor);
 	DEF_NATIVE(Draw, SetTextureBlend);
+	DEF_NATIVE(Draw, SetLineWidth);
 	DEF_NATIVE(Draw, SetBlendMode);
 	DEF_NATIVE(Draw, SetBlendFactor);
 	DEF_NATIVE(Draw, SetBlendFactorExtended);
