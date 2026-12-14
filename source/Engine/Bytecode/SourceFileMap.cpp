@@ -611,10 +611,7 @@ bool SourceFileMap::CheckForModUpdate(ModInfo* mod, HashMap<vector<Uint32>*>* mo
 				if (SourceFileMap::CompileScript(scriptFilename, sources[i], filenameHashes[i], modClassMap, memStream)) {
 					std::string outFile = ScriptManager::GetBytecodeFilenameForHash(filenameHashes[i]);
 					std::string outPath = resourcesPath + "/" + outFile;
-					if (File::WriteAllBytes(outPath.c_str(), (const char*)memStream->pointer_start, memStream->Position())) {
-						ModLoader::AddFile(mod, outFile.c_str(), outPath);
-					}
-					else {
+					if (!File::WriteAllBytes(outPath.c_str(), (const char*)memStream->pointer_start, memStream->Position())) {
 						Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outPath.c_str());
 					}
 
@@ -633,11 +630,13 @@ bool SourceFileMap::CheckForModUpdate(ModInfo* mod, HashMap<vector<Uint32>*>* mo
 		if (stream) {
 			SourceFileMap::WriteClassMap(stream, modClassMap);
 			stream->Close();
-
-			ModLoader::AddFile(mod, MOD_OBJECTS_HCM_NAME, hcmPath);
 		}
 		else {
 			Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", hcmPath.c_str());
+		}
+
+		if (std::find(mod->Mounts.begin(), mod->Mounts.end(), MODLOADER_MOUNT_PREFIX + mod->FolderName) == mod->Mounts.end()) {
+			ModLoader::MountMods();
 		}
 	}
 

@@ -2668,8 +2668,7 @@ static XMLNode* ReadSceneConfig(ModInfo* mod) {
 			found = ModLoader::LoadModFile(mod, filenames[i], &data, &size);
 		}
 		else {
-			VirtualFileSystem* vfs = ResourceManager::GetVFS();
-			found = vfs && vfs->LoadFile(filenames[i], &data, &size);
+			found = ModLoader::LoadGameFile(filenames[i], &data, &size);
 		}
 #else
 		bool found = ResourceManager::LoadResource(filenames[i], &data, &size);

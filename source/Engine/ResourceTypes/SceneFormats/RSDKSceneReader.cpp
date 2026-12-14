@@ -159,10 +159,15 @@ static char* ReadNameList(ModInfo* mod, const char* filename) {
 #endif
 	}
 	else {
-		VirtualFileSystem* vfs = ResourceManager::GetVFS();
-		if (!vfs || !vfs->LoadFile(filename, &data, &size)) {
+#ifdef ENABLE_MODS
+		if (!ModLoader::LoadGameFile(filename, &data, &size)) {
 			return NULL;
 		}
+#else
+		if (!ResourceManager::LoadResource(filename, &data, &size)) {
+			return NULL;
+		}
+#endif
 	}
 
 	if (size == 0) {

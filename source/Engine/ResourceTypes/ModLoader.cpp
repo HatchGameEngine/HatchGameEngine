@@ -2,16 +2,14 @@
 #include <Engine/ResourceTypes/ModLoader.h>
 
 #include <Engine/Diagnostics/Log.h>
-#include <Engine/Diagnostics/Memory.h>
 #include <Engine/Filesystem/Directory.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/Filesystem/Path.h>
-#include <Engine/Filesystem/VFS/HatchVFS.h>
+#include <Engine/Filesystem/VFS/VirtualFileSystem.h>
 #include <Engine/IO/Stream.h>
+#include <Engine/ResourceTypes/ResourceManager.h>
 #include <Engine/TextFormats/INI/INI.h>
 #include <Engine/Utilities/StringUtils.h>
-
-#include <cctype>
 
 std::vector<ModInfo> ModLoader::Mods;
 std::string ModLoader::ModsPath = MODLOADER_DIR_NAME;
@@ -33,18 +31,10 @@ static std::string GetModINIString(INI* ini, const char* key, const char* defaul
 	const char* value = ini->GetProperty(nullptr, key);
 	return value ? value : defaultValue;
 }
-static std::string GetLowercasePath(const char* filename) {
-	std::string pathLower = filename;
-	for (size_t c = 0; c < pathLower.size(); c++) {
-		pathLower[c] = (char)tolower((unsigned char)pathLower[c]);
-	}
-	return pathLower;
-}
-
 void ModLoader::Init() {
 	std::string resolved = "";
 	if (Path::FromURL(PATHLOCATION_GAME_URL MODLOADER_DIR_NAME, resolved)) {
-		ModsPath = resolved;
+		ModsPath = Path::Normalize(resolved);
 	}
 	else {
 		ModsPath = MODLOADER_DIR_NAME;
@@ -60,9 +50,19 @@ void ModLoader::Init() {
 	if (Mods.size() > 0) {
 		Log::Print(Log::LOG_INFO, "[MOD] %d of %d mod(s) active.", activeCount, (int)Mods.size());
 	}
+	VirtualFileSystem* vfs = ResourceManager::GetVFS();
 	for (size_t i = 0; i < Mods.size(); i++) {
 		if (Mods[i].Active) {
-			Log::Print(Log::LOG_INFO, "[MOD] #%d: %s (%s) v%s by %s, %d file(s), %d data pack(s)", (int)i + 1, Mods[i].Name.c_str(), Mods[i].FolderName.c_str(), Mods[i].Version.c_str(), Mods[i].Author.c_str(), (int)Mods[i].FileMap.size(), (int)Mods[i].Packs.size());
+			// The mod's folder is its first mount if it has one, and the rest are its packs
+			int fileCount = 0;
+			int packCount = (int)Mods[i].Mounts.size();
+			VFSProvider* folder = vfs ? vfs->Get((MODLOADER_MOUNT_PREFIX + Mods[i].FolderName).c_str()) : nullptr;
+			if (folder) {
+				fileCount = (int)folder->EnumerateFiles(nullptr, VFSEnumerationOptions()).Entries.size();
+				packCount--;
+			}
+
+			Log::Print(Log::LOG_INFO, "[MOD] #%d: %s (%s) v%s by %s, %d file(s), %d data pack(s)", (int)i + 1, Mods[i].Name.c_str(), Mods[i].FolderName.c_str(), Mods[i].Version.c_str(), Mods[i].Author.c_str(), fileCount, packCount);
 		}
 	}
 }
@@ -135,6 +135,7 @@ void ModLoader::LoadMods(bool newOnly) {
 		}
 	}
 
+	MountMods();
 	LoadModSettings();
 }
 
@@ -145,7 +146,6 @@ bool ModLoader::LoadMod(ModInfo* info, std::string modsPath, std::string folder,
 
 	Log::Print(Log::LOG_VERBOSE, "[MOD] Trying to load mod %s...", folder.c_str());
 
-	info->FileMap.clear();
 	info->Name = "";
 	info->Description = "";
 	info->Author = "";
@@ -179,53 +179,12 @@ bool ModLoader::LoadMod(ModInfo* info, std::string modsPath, std::string folder,
 
 	modIni->Dispose();
 
-	if (!active) {
-		return true;
-	}
-
-	ScanModFolder(info);
-
 	return true;
 }
 
-bool ModLoader::ScanModFolder(ModInfo* info) {
-	if (!info) {
-		return false;
-	}
-
-	info->FileMap.clear();
-
-	std::string dataPath = info->Path + "/" + MODLOADER_RESOURCES_DIR_NAME;
-	if (Directory::Exists(dataPath.c_str())) {
-		std::vector<std::filesystem::path> fileList;
-		Directory::GetFiles(&fileList, dataPath.c_str(), "*", true);
-
-		for (size_t i = 0; i < fileList.size(); i++) {
-			std::string fullPath = Path::ToString(fileList[i]);
-			std::string folderPath = GetLowercasePath(fullPath.substr(dataPath.length() + 1).c_str());
-
-			info->FileMap.insert(std::pair<std::string, std::string>(folderPath, fullPath));
-		}
-	}
-
-	OpenPacks(info);
-
-	return true;
-}
-
-// Picks up files added to or removed from the active mods since they were scanned
-void ModLoader::RescanMods() {
-	for (size_t i = 0; i < Mods.size(); i++) {
-		if (Mods[i].Active) {
-			ScanModFolder(&Mods[i]);
-		}
-	}
-}
-
-void ModLoader::OpenPacks(ModInfo* info) {
-	ClosePacks(info);
-
-	if (!Directory::Exists(info->Path.c_str())) {
+void ModLoader::MountMod(ModInfo* info) {
+	VirtualFileSystem* vfs = ResourceManager::GetVFS();
+	if (!vfs || !Directory::Exists(info->Path.c_str())) {
 		return;
 	}
 
@@ -233,37 +192,59 @@ void ModLoader::OpenPacks(ModInfo* info) {
 	Directory::GetFiles(&packList, info->Path.c_str(), MODLOADER_PACK_PATTERN, false);
 	Directory::SortEntries(&packList);
 
+	std::vector<VFSMountStatus> packStatus(packList.size());
+	for (int i = (int)packList.size() - 1; i >= 0; i--) {
+		std::string packPath = Path::ToString(packList[i]);
+		std::string name = MODLOADER_MOUNT_PREFIX + info->FolderName + ":" + StringUtils::GetFilename(packPath.c_str());
+		packStatus[i] = vfs->Mount(name.c_str(), packPath.c_str(), nullptr, VFSType::HATCH, VFS_READABLE);
+		if (packStatus[i] == VFSMountStatus::MOUNTED) {
+			info->Mounts.insert(info->Mounts.begin(), name);
+		}
+	}
+
 	for (size_t i = 0; i < packList.size(); i++) {
 		std::string packPath = Path::ToString(packList[i]);
-
-		Stream* stream = File::Open(packPath.c_str(), File::READ_ACCESS);
-		if (!stream) {
+		if (packStatus[i] == VFSMountStatus::MOUNTED) {
+			Log::Print(Log::LOG_VERBOSE, "[MOD] Opened data pack %s", StringUtils::GetFilename(packPath.c_str()));
+		}
+		else if (packStatus[i] == VFSMountStatus::NOT_FOUND) {
 			Log::Print(Log::LOG_ERROR, "[MOD] Couldn't open \"%s\"!", packPath.c_str());
-			continue;
 		}
-
-		// The pack needs to keep the stream once it opens
-		HatchVFS* pack = new HatchVFS(VFS_READABLE);
-		if (!pack->Open(stream) || !pack->IsOpen()) {
+		else {
 			Log::Print(Log::LOG_ERROR, "[MOD] \"%s\" isn't a valid data pack!", packPath.c_str());
-			delete pack;
-			stream->Close();
-			continue;
 		}
+	}
 
-		Log::Print(Log::LOG_VERBOSE, "[MOD] Opened data pack %s", StringUtils::GetFilename(packPath.c_str()));
-		info->Packs.push_back(pack);
+	std::string dataPath = info->Path + "/" + MODLOADER_RESOURCES_DIR_NAME;
+	if (Directory::Exists(dataPath.c_str())) {
+		std::string name = MODLOADER_MOUNT_PREFIX + info->FolderName;
+		if (vfs->Mount(name.c_str(), dataPath.c_str(), nullptr, VFSType::FILESYSTEM, VFS_READABLE) == VFSMountStatus::MOUNTED) {
+			info->Mounts.insert(info->Mounts.begin(), name);
+		}
 	}
 }
+void ModLoader::MountMods() {
+	UnmountMods();
 
-void ModLoader::ClosePacks(ModInfo* info) {
-	for (size_t i = 0; i < info->Packs.size(); i++) {
-		delete info->Packs[i];
+	for (int m = (int)Mods.size() - 1; m >= 0; m--) {
+		if (Mods[m].Active) {
+			MountMod(&Mods[m]);
+		}
 	}
-	info->Packs.clear();
 }
-
-
+void ModLoader::UnmountMods() {
+	for (size_t m = 0; m < Mods.size(); m++) {
+		for (size_t i = 0; i < Mods[m].Mounts.size(); i++) {
+			if (!ResourceManager::Unmount(Mods[m].Mounts[i].c_str())) {
+				Log::Print(Log::LOG_WARN, "[MOD] Couldn't unmount \"%s\"!", Mods[m].Mounts[i].c_str());
+			}
+		}
+		Mods[m].Mounts.clear();
+	}
+}
+void ModLoader::RescanMods() {
+	MountMods();
+}
 void ModLoader::LoadModSettings() {
 	CustomUserFileDir = "";
 
@@ -305,107 +286,54 @@ void ModLoader::SaveMods() {
 }
 
 void ModLoader::UnloadMods() {
-	for (size_t m = 0; m < Mods.size(); m++) {
-		ClosePacks(&Mods[m]);
-	}
+	UnmountMods();
 	Mods.clear();
 	CustomUserFileDir = "";
 }
 
-static bool FindInMod(ModInfo* mod, const char* filename, std::string& pathLower, std::string& outPath, VFSProvider*& outPack) {
-	std::map<std::string, std::string>::const_iterator iter = mod->FileMap.find(pathLower);
-	if (iter != mod->FileMap.cend()) {
-		outPath = iter->second;
-		outPack = nullptr;
-		return true;
-	}
-
-	for (size_t p = 0; p < mod->Packs.size(); p++) {
-		if (mod->Packs[p]->HasFile(filename)) {
-			outPack = mod->Packs[p];
-			return true;
-		}
-	}
-
-	return false;
-}
-static bool ReadModFile(const char* filename, std::string& path, VFSProvider* pack, Uint8** out, size_t* size) {
-	if (pack) {
-		return pack->ReadFile(filename, out, size);
-	}
-
-	Stream* stream = File::Open(path.c_str(), File::READ_ACCESS);
-	if (!stream) {
-		Log::Print(Log::LOG_ERROR, "[MOD] File not found: %s", path.c_str());
-		return false;
-	}
-
-	size_t length = stream->Length();
-	Uint8* memory = (Uint8*)Memory::Malloc(length);
-	if (!memory) {
-		stream->Close();
-		return false;
-	}
-
-	stream->ReadBytes(memory, length);
-	stream->Close();
-
-	*out = memory;
-	*size = length;
-
-	return true;
-}
-bool ModLoader::FileExists(const char* filename) {
-	if (!filename || Mods.empty()) {
-		return false;
-	}
-
-	std::string pathLower = GetLowercasePath(filename);
-	std::string path;
-	VFSProvider* pack = nullptr;
-	for (size_t m = 0; m < Mods.size(); m++) {
-		if (Mods[m].Active && FindInMod(&Mods[m], filename, pathLower, path, pack)) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-bool ModLoader::LoadFile(const char* filename, Uint8** out, size_t* size) {
-	if (!filename || Mods.empty()) {
-		return false;
-	}
-
-	std::string pathLower = GetLowercasePath(filename);
-	std::string path;
-	VFSProvider* pack = nullptr;
-	for (size_t m = 0; m < Mods.size(); m++) {
-		if (Mods[m].Active && FindInMod(&Mods[m], filename, pathLower, path, pack)) {
-			return ReadModFile(filename, path, pack, out, size);
-		}
-	}
-
-	return false;
-}
-
+// Loads a file from one mod's mounts
 bool ModLoader::LoadModFile(ModInfo* mod, const char* filename, Uint8** out, size_t* size) {
-	if (!mod || !filename) {
+	VirtualFileSystem* vfs = ResourceManager::GetVFS();
+	if (!vfs || !mod || !filename) {
 		return false;
 	}
 
-	std::string pathLower = GetLowercasePath(filename);
-	std::string path;
-	VFSProvider* pack = nullptr;
-	if (FindInMod(mod, filename, pathLower, path, pack)) {
-		return ReadModFile(filename, path, pack, out, size);
+	for (size_t i = 0; i < mod->Mounts.size(); i++) {
+		VFSProvider* provider = vfs->Get(mod->Mounts[i].c_str());
+		if (provider && provider->ReadFile(filename, out, size)) {
+			return true;
+		}
 	}
 
 	return false;
 }
 
-void ModLoader::AddFile(ModInfo* mod, const char* filename, std::string path) {
-	mod->FileMap[GetLowercasePath(filename)] = path;
+// Loads a file from the main game's own resources when we need to skip the mods' mounts
+bool ModLoader::LoadGameFile(const char* filename, Uint8** out, size_t* size) {
+	VirtualFileSystem* vfs = ResourceManager::GetVFS();
+	if (!vfs || !filename) {
+		return false;
+	}
+
+	for (int i = 0; i < vfs->NumMounted(); i++) {
+		VFSProvider* provider = vfs->Get((size_t)i);
+
+		bool isModMount = false;
+		for (size_t m = 0; m < Mods.size() && !isModMount; m++) {
+			for (size_t n = 0; n < Mods[m].Mounts.size(); n++) {
+				if (vfs->Get(Mods[m].Mounts[n].c_str()) == provider) {
+					isModMount = true;
+					break;
+				}
+			}
+		}
+
+		if (!isModMount && provider->ReadFile(filename, out, size)) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 int ModLoader::GetModCount(bool active) {
