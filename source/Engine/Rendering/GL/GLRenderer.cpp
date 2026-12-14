@@ -677,6 +677,10 @@ void GL_Predraw(Texture* texture, int paletteID = 0, bool useVertexColors = fals
 		GLRenderer::SetTextureUnit(shader->GetTextureUnit(shader->LocScreenTexture));
 
 		GL_PrepareScreenTexture();
+
+		GL_LastTexture = nullptr;
+
+		GLRenderer::SetTextureUnit(shader->GetTextureUnit(shader->LocTexture));
 	}
 
 	if (shader->LocScreenTextureSize != -1) {
