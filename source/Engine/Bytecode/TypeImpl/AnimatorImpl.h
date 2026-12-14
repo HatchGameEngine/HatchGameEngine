@@ -7,7 +7,7 @@
 
 #define CLASS_ANIMATOR "Animator"
 
-#define IS_ANIMATOR(value) (IS_OBJECT(value) && OBJECT_TYPE(value) == OBJ_NATIVE_INSTANCE && AS_OBJECT(value)->Class == AnimatorImpl::Class)
+#define IS_ANIMATOR(value) IsNativeInstance(value, CLASS_ANIMATOR)
 #define AS_ANIMATOR(value) ((ObjAnimator*)AS_OBJECT(value))
 
 class AnimatorImpl {
