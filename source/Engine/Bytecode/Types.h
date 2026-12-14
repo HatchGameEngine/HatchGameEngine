@@ -10,6 +10,8 @@
 
 #include <Engine/ResourceTypes/Font.h>
 
+struct Animator;
+
 #define FRAMES_MAX 64
 #define STACK_SIZE_MAX (FRAMES_MAX * 256)
 #define THREAD_NAME_MAX 64
@@ -460,6 +462,10 @@ struct ObjFont {
 struct ObjTexture {
 	UNION_INSTANCEABLE;
 	bool IsViewTexture;
+};
+struct ObjAnimator {
+	UNION_INSTANCEABLE;
+	Animator* AnimatorPtr;
 };
 
 #undef UNION_INSTANCEABLE
