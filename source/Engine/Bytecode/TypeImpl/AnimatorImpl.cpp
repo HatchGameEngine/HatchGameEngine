@@ -143,8 +143,8 @@ VMValue AnimatorImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadI
 
 	ObjAnimator* objAnimator = AS_ANIMATOR(args[0]);
 	int spriteIndex = argCount >= 2 ? GET_ARG(1, GetInteger) : -1;
-	int animationID = argCount >= 3 ? GET_ARG(2, GetInteger) : -1;
-	int frameID = argCount >= 4 ? GET_ARG(3, GetInteger) : -1;
+	int animationID = argCount >= 3 ? GET_ARG(2, GetInteger) : 0;
+	int frameID = argCount >= 4 ? GET_ARG(3, GetInteger) : 0;
 
 	if (spriteIndex >= 0) {
 		ApplyAnimation(objAnimator->AnimatorPtr, spriteIndex, animationID, frameID, true);
