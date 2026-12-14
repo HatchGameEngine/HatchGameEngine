@@ -96,7 +96,7 @@ void AnimatorImpl::Init() {
 	Hash_LoopIndex = Murmur::EncryptString("LoopIndex");
 	/***
     * \field RotationStyle
-    * \type integer
+    * \type <ref ROTSTYLE_*>
     * \ns Animator
     * \desc The rotation style of the animator's current animation.
     */
