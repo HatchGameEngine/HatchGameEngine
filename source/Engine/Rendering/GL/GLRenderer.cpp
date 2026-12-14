@@ -732,6 +732,8 @@ void GL_DrawTextureBuffered(GLuint buffer, int offset, int flip) {
 	glDrawArrays(GL_TRIANGLE_STRIP, flip << 2, 4);
 	CHECK_GL();
 }
+#define GL_SPRITE_UV_INSET 0.25f
+
 void GL_DrawTexture(Texture* texture,
 	float sx,
 	float sy,
@@ -741,7 +743,8 @@ void GL_DrawTexture(Texture* texture,
 	float y,
 	float w,
 	float h,
-	int paletteID = 0) {
+	int paletteID = 0,
+	float inset = 0.0f) {
 	GL_Predraw(texture, paletteID);
 
 	GL_Vec2 v[4];
@@ -756,10 +759,14 @@ void GL_DrawTexture(Texture* texture,
 
 	GL_Vec2 v2[4];
 	if (sx >= 0.0) {
-		v2[0] = GL_Vec2{(sx) / texture->Width, (sy) / texture->Height};
-		v2[1] = GL_Vec2{(sx + sw) / texture->Width, (sy) / texture->Height};
-		v2[2] = GL_Vec2{(sx) / texture->Width, (sy + sh) / texture->Height};
-		v2[3] = GL_Vec2{(sx + sw) / texture->Width, (sy + sh) / texture->Height};
+		float u0 = (sx + inset) / texture->Width;
+		float v0 = (sy + inset) / texture->Height;
+		float u1 = (sx + sw - inset) / texture->Width;
+		float v1 = (sy + sh - inset) / texture->Height;
+		v2[0] = GL_Vec2{u0, v0};
+		v2[1] = GL_Vec2{u1, v0};
+		v2[2] = GL_Vec2{u0, v1};
+		v2[3] = GL_Vec2{u1, v1};
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 		glVertexAttribPointer(
 			GLRenderer::CurrentShader->LocTexCoord, 2, GL_FLOAT, GL_FALSE, 0, v2);
@@ -3350,16 +3357,7 @@ void GLRenderer::DrawSpritePart(ISprite* sprite,
 	Graphics::Rotate(0.0f, 0.0f, rotation);
 	Graphics::Scale(scaleW, scaleH, 0.0f);
 
-	GLRenderer::DrawTexture(sprite->Spritesheets[animframe.SheetNumber],
-		animframe.X + sx,
-		animframe.Y + sy,
-		sw,
-		sh,
-		fX * (sx + animframe.OffsetX),
-		fY * (sy + animframe.OffsetY),
-		fX * sw,
-		fY * sh,
-		paletteID);
+	GL_DrawTexture(sprite->Spritesheets[animframe.SheetNumber], animframe.X + sx, animframe.Y + sy, sw, sh, fX * (sx + animframe.OffsetX) * RetinaScale, fY * (sy + animframe.OffsetY) * RetinaScale, fX * sw * RetinaScale, fY * sh * RetinaScale, paletteID, GL_SPRITE_UV_INSET);
 
 	Graphics::Restore();
 }
@@ -3419,10 +3417,10 @@ void GL_BatchTexture(Texture* texture,
 		batch->PaletteID = paletteID;
 	}
 
-	float ffU0 = sx / (float)texture->Width;
-	float ffV0 = sy / (float)texture->Height;
-	float ffU1 = (sx + sw) / (float)texture->Width;
-	float ffV1 = (sy + sh) / (float)texture->Height;
+	float ffU0 = (sx + GL_SPRITE_UV_INSET) / (float)texture->Width;
+	float ffV0 = (sy + GL_SPRITE_UV_INSET) / (float)texture->Height;
+	float ffU1 = (sx + sw - GL_SPRITE_UV_INSET) / (float)texture->Width;
+	float ffV1 = (sy + sh - GL_SPRITE_UV_INSET) / (float)texture->Height;
 
 	batch->Data.push_back(GL_AnimFrameVert{x, y, ffU0, ffV0});
 	batch->Data.push_back(GL_AnimFrameVert{x + w, y, ffU1, ffV0});
@@ -3976,10 +3974,10 @@ void GLRenderer::MakeFrameBufferID(ISprite* sprite) {
 				float texWidth = sprite->Spritesheets[frame->SheetNumber]->Width;
 				float texHeight = sprite->Spritesheets[frame->SheetNumber]->Height;
 
-				ffU0 = frame->X / texWidth;
-				ffV0 = frame->Y / texHeight;
-				ffU1 = (frame->X + frame->Width) / texWidth;
-				ffV1 = (frame->Y + frame->Height) / texHeight;
+				ffU0 = (frame->X + GL_SPRITE_UV_INSET) / texWidth;
+				ffV0 = (frame->Y + GL_SPRITE_UV_INSET) / texHeight;
+				ffU1 = (frame->X + frame->Width - GL_SPRITE_UV_INSET) / texWidth;
+				ffV1 = (frame->Y + frame->Height - GL_SPRITE_UV_INSET) / texHeight;
 			}
 
 			float _fX, _fY, ffX0, ffY0, ffX1, ffY1;
