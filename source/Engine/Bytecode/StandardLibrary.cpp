@@ -17534,6 +17534,7 @@ VMValue Sprite_GetTextArray(int argCount, VMValue* args, Uint32 threadID) {
  * \param animation (integer): The animation index.
  * \param text (array): The array containing frame indexes.
  * \param startIndex (integer): Where to start checking the width.
+ * \param length (integer): The end index to stop checking at (or 0 to check to the end of the array).
  * \param spacing (integer): The spacing (in pixels) between frames.
  * \ns Sprite
  */
@@ -18365,7 +18366,20 @@ VMValue String_CodepointAt(int argCount, VMValue* args, Uint32 threadID) {
 	char* string = GET_ARG(0, GetString);
 	int n = GET_ARG(1, GetInteger);
 
-	return INTEGER_VAL(StringUtils::DecodeUTF8Char(string, n));
+	if (!string || n < 0) {
+		return INTEGER_VAL(0);
+	}
+
+	int numBytes = 1;
+	const char* chr = string;
+	for (int i = 0; i < n && *chr; i++) {
+		StringUtils::DecodeUTF8Char(chr, numBytes);
+		while (numBytes-- && *chr) {
+			chr++;
+		}
+	}
+
+	return INTEGER_VAL(StringUtils::DecodeUTF8Char(chr, numBytes));
 }
 /***
  * String.Length
