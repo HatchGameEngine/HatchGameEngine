@@ -68,7 +68,9 @@ VFSMountStatus VirtualFileSystem::Mount(const char* name,
 		switch (type) {
 		case VFSType::HATCH: {
 			HatchVFS* hatchVfs = new HatchVFS(flags);
-			hatchVfs->Open(stream);
+			if (!hatchVfs->Open(stream)) {
+				stream->Close();
+			}
 			vfs = hatchVfs;
 			break;
 		}
@@ -80,6 +82,7 @@ VFSMountStatus VirtualFileSystem::Mount(const char* name,
 	}
 
 	if (vfs == nullptr || !vfs->IsOpen()) {
+		delete vfs;
 		return VFSMountStatus::COULD_NOT_MOUNT;
 	}
 
