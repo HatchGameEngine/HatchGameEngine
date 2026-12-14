@@ -199,7 +199,9 @@ bool ResourceManager::Init(const char* dataFilePath, bool useResourcesFolder) {
 		Log::Print(Log::LOG_WARN, "Resources directory is empty.", RESOURCES_DIR_PATH);
 	}
 
+#ifdef ENABLE_MODS
 	ModLoader::Init();
+#endif
 
 	return true;
 }
@@ -259,9 +261,11 @@ void ResourceManager::SetMainResourceWritable(bool writable) {
 }
 
 bool ResourceManager::LoadResource(const char* filename, Uint8** out, size_t* size) {
+#ifdef ENABLE_MODS
 	if (ModLoader::FileExists(filename)) {
 		return ModLoader::LoadFile(filename, out, size);
 	}
+#endif
 
 	if (vfs) {
 		return vfs->LoadFile(filename, out, size);
@@ -269,9 +273,11 @@ bool ResourceManager::LoadResource(const char* filename, Uint8** out, size_t* si
 	return false;
 }
 bool ResourceManager::ResourceExists(const char* filename) {
+#ifdef ENABLE_MODS
 	if (ModLoader::FileExists(filename)) {
 		return true;
 	}
+#endif
 
 	if (vfs) {
 		return vfs->FileExists(filename);
@@ -279,7 +285,9 @@ bool ResourceManager::ResourceExists(const char* filename) {
 	return false;
 }
 void ResourceManager::Dispose() {
+#ifdef ENABLE_MODS
 	ModLoader::Dispose();
+#endif
 
 	delete vfs;
 	vfs = nullptr;

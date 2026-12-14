@@ -150,9 +150,13 @@ static char* ReadNameList(ModInfo* mod, const char* filename) {
 	Uint8* data = NULL;
 	size_t size = 0;
 	if (mod) {
+#ifdef ENABLE_MODS
 		if (!ModLoader::LoadModFile(mod, filename, &data, &size)) {
 			return NULL;
 		}
+#else
+		return NULL;
+#endif
 	}
 	else {
 		VirtualFileSystem* vfs = ResourceManager::GetVFS();
@@ -231,6 +235,7 @@ void RSDKSceneReader::LoadObjectList() {
 		AddObjectNames(ObjectNames);
 	}
 
+#ifdef ENABLE_MODS
 	for (size_t m = 0; m < ModLoader::Mods.size(); m++) {
 		if (!ModLoader::Mods[m].Active) {
 			continue;
@@ -244,6 +249,7 @@ void RSDKSceneReader::LoadObjectList() {
 			}
 		}
 	}
+#endif
 
 	HACK_PlayerNameHash = ObjectHashes->HashFunction("Player", 6);
 }
@@ -256,6 +262,7 @@ void RSDKSceneReader::LoadPropertyList() {
 		AddPropertyNames(PropertyNames);
 	}
 
+#ifdef ENABLE_MODS
 	for (size_t m = 0; m < ModLoader::Mods.size(); m++) {
 		if (!ModLoader::Mods[m].Active) {
 			continue;
@@ -269,6 +276,7 @@ void RSDKSceneReader::LoadPropertyList() {
 			}
 		}
 	}
+#endif
 
 	FilterHash = PropertyHashes->HashFunction("filter", 6);
 }

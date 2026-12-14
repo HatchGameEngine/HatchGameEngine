@@ -115,7 +115,9 @@ private:
 	static void DevMenu_SettingsMenu();
 	static void DevMenu_VideoMenu();
 	static void DevMenu_AudioMenu();
+#ifdef ENABLE_MODS
 	static void DevMenu_ModsMenu();
+#endif
 
 public:
 	static vector<std::string> CmdLineArgs;

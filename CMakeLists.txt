@@ -66,6 +66,7 @@ if(NOT NINTENDO_SWITCH)
 endif()
 
 option(PORTABLE_MODE "Portable mode" OFF)
+option(ENABLE_MODS "Enable the mod loader" ON)
 option(ALLOW_COMMAND_LINE_RESOURCE_LOAD "Allow loading resource files from command line" ON)
 
 option(USE_OPEN_ASSET_IMPORT_LIBRARY "Use Open Asset Import Library" ON)
@@ -119,6 +120,10 @@ endif()
 
 if(PORTABLE_MODE)
   target_compile_definitions(${PROJECT_NAME} PRIVATE -DPORTABLE_MODE)
+endif()
+
+if(ENABLE_MODS)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE -DENABLE_MODS)
 endif()
 
 if(ALLOW_COMMAND_LINE_RESOURCE_LOAD)

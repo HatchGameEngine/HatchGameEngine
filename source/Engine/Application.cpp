@@ -1670,8 +1670,10 @@ void Application::PollEvents() {
 						Scene::CurrentScene,
 						MAX_RESOURCE_PATH_LENGTH);
 
+#ifdef ENABLE_MODS
 					// Rescan the mods so files added while the game is running are found
 					ModLoader::RescanMods();
+#endif
 
 					Application::StopAudioAndRumble();
 
@@ -1817,6 +1819,7 @@ void Application::RunFrame(int runFrames) {
 	Application::PollEvents();
 	Metrics.Event.End();
 
+#ifdef ENABLE_MODS
 	if (DevMenu.ModsChanged && !Application::DevMenuActivated) {
 		DevMenu.ModsChanged = false;
 
@@ -1829,6 +1832,7 @@ void Application::RunFrame(int runFrames) {
 		Application::StartGame(StartingScene);
 		Application::UpdateWindowTitle();
 	}
+#endif
 
 	// BUG: Having Stepper on prevents the first
 	//   frame of a new scene from Updating, but still rendering.
@@ -3198,10 +3202,18 @@ static const char* DevMenuOptionTooltips[] = {"Resume the game.", "Restart the c
 // Without DEVELOPER_MODE, the dev menu becomes the game menu with limited options
 #ifdef DEVELOPER_MODE
 #define DEVMENU_TITLE "Hatch Engine Developer Menu"
+#ifdef ENABLE_MODS
 static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_RESTART, DEVMENU_SCENESELECT, DEVMENU_SETTINGS, DEVMENU_MODS, DEVMENU_EXIT};
 #else
+static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_RESTART, DEVMENU_SCENESELECT, DEVMENU_SETTINGS, DEVMENU_EXIT};
+#endif
+#else
 #define DEVMENU_TITLE "Hatch Engine Game Menu"
+#ifdef ENABLE_MODS
 static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_SETTINGS, DEVMENU_MODS, DEVMENU_EXIT};
+#else
+static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_SETTINGS, DEVMENU_EXIT};
+#endif
 #endif
 
 void Application::DevMenu_DrawMainMenu() {
@@ -3326,6 +3338,7 @@ void Application::DevMenu_MainMenu() {
 		case DEVMENU_SETTINGS:
 			DevMenu.State = Application::DevMenu_SettingsMenu;
 			break;
+#ifdef ENABLE_MODS
 		case DEVMENU_MODS:
 			// Detect mods added since the list was last loaded
 			ModLoader::LoadMods(true);
@@ -3333,6 +3346,7 @@ void Application::DevMenu_MainMenu() {
 			DevMenu.SubScrollPos = 0;
 			DevMenu.ReorderingMod = false;
 			break;
+#endif
 		case DEVMENU_EXIT:
 			Running = false;
 			break;
@@ -3887,6 +3901,7 @@ void Application::DevMenu_AudioMenu() {
 	}
 }
 
+#ifdef ENABLE_MODS
 void Application::DevMenu_ModsMenu() {
 	DevMenu_DrawMainMenu();
 
@@ -3972,3 +3987,4 @@ void Application::DevMenu_ModsMenu() {
 		DevMenu.Timer = 1 * FrameTimeDesired;
 	}
 }
+#endif

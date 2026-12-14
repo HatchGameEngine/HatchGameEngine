@@ -3,6 +3,9 @@
 
 #include <Engine/Includes/Standard.h>
 
+struct ModInfo;
+
+#ifdef ENABLE_MODS
 #define MODLOADER_DIR_NAME "mods"
 #define MODLOADER_CONFIG_NAME "modconfig.ini"
 #define MODLOADER_INFO_NAME "mod.ini"
@@ -48,5 +51,6 @@ public:
 	static int GetModCount(bool active);
 	static void Dispose();
 };
+#endif
 
 #endif /* ENGINE_RESOURCETYPES_MODLOADER_H */

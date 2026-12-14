@@ -174,10 +174,13 @@ void SourceFileMap::ClearClassMap(HashMap<vector<Uint32>*>* classMap) {
 	classMap->Clear();
 }
 bool SourceFileMap::CheckForUpdate() {
+#ifdef ENABLE_MODS
 	SourceFileMap::RemoveModScripts();
+#endif
 
 	bool anyChanges = SourceFileMap::CheckForBaseUpdate();
 
+#ifdef ENABLE_MODS
 	// Mods with a higher priority are added last, so their methods are the ones used
 	bool anyModChanges = false;
 	for (int m = (int)ModLoader::Mods.size() - 1; m >= 0; m--) {
@@ -201,6 +204,9 @@ bool SourceFileMap::CheckForUpdate() {
 	}
 
 	return anyChanges || anyModChanges;
+#else
+	return anyChanges;
+#endif
 }
 bool SourceFileMap::CheckForBaseUpdate() {
 	SourceFileMap::Load();
@@ -465,6 +471,7 @@ void SourceFileMap::AddToList(HashMap<vector<Uint32>*>* classMap, Compiler* comp
 	}
 }
 
+#ifdef ENABLE_MODS
 int SourceFileMap::GetModBytecodeVersion(ModInfo* mod, Uint32 filenameHash) {
 	std::string filename = ScriptManager::GetBytecodeFilenameForHash(filenameHash);
 
@@ -687,6 +694,7 @@ void SourceFileMap::RemoveModScripts() {
 bool SourceFileMap::IsModFilename(Uint32 filenameHash) {
 	return std::count(SourceFileMap::ModFilenameHashes.begin(), SourceFileMap::ModFilenameHashes.end(), filenameHash) != 0;
 }
+#endif
 
 void SourceFileMap::Dispose() {
 	if (SourceFileMap::Checksums) {

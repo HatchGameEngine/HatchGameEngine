@@ -27,12 +27,14 @@ private:
 	static void HandleCompileError(const char* error);
 	static void Load();
 	static bool CheckForBaseUpdate();
+#ifdef ENABLE_MODS
 	static int GetModBytecodeVersion(ModInfo* mod, Uint32 filenameHash);
 	static void LoadModClassMap(ModInfo* mod, HashMap<vector<Uint32>*>* modClassMap);
 	static bool CheckForModUpdate(ModInfo* mod, HashMap<vector<Uint32>*>* modClassMap);
 	static void AddModScripts(HashMap<vector<Uint32>*>* modClassMap);
 	static void RemoveModScripts();
 	static bool IsModFilename(Uint32 filenameHash);
+#endif
 
 public:
 	static bool Initialized;

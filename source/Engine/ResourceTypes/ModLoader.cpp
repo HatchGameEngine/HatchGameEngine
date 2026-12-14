@@ -1,3 +1,4 @@
+#ifdef ENABLE_MODS
 #include <Engine/ResourceTypes/ModLoader.h>
 
 #include <Engine/Diagnostics/Log.h>
@@ -420,3 +421,4 @@ int ModLoader::GetModCount(bool active) {
 void ModLoader::Dispose() {
 	UnloadMods();
 }
+#endif
