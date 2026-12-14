@@ -261,24 +261,12 @@ void ResourceManager::SetMainResourceWritable(bool writable) {
 }
 
 bool ResourceManager::LoadResource(const char* filename, Uint8** out, size_t* size) {
-#ifdef ENABLE_MODS
-	if (ModLoader::FileExists(filename)) {
-		return ModLoader::LoadFile(filename, out, size);
-	}
-#endif
-
 	if (vfs) {
 		return vfs->LoadFile(filename, out, size);
 	}
 	return false;
 }
 bool ResourceManager::ResourceExists(const char* filename) {
-#ifdef ENABLE_MODS
-	if (ModLoader::FileExists(filename)) {
-		return true;
-	}
-#endif
-
 	if (vfs) {
 		return vfs->FileExists(filename);
 	}
