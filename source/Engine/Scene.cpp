@@ -41,6 +41,7 @@ bool Scene::Initializing = false;
 bool Scene::NeedEntitySort = false;
 int Scene::TileAnimationEnabled = 1;
 bool Scene::RefreshTileAnimations = false;
+bool Scene::RefreshTileSprites = false;
 
 // Layering variables
 vector<SceneLayer*> Scene::Layers;
@@ -944,6 +945,16 @@ void Scene::FixedUpdate() {
 	}
 }
 void Scene::RunTileAnimations() {
+	if (Scene::RefreshTileSprites) {
+		for (Tileset& tileset : Scene::Tilesets) {
+			if (tileset.Sprite) {
+				tileset.Sprite->RefreshGraphicsID();
+			}
+		}
+
+		Scene::RefreshTileSprites = false;
+	}
+
 	if ((Scene::TileAnimationEnabled == 1 && !Scene::Paused) ||
 		Scene::TileAnimationEnabled == 2) {
 		for (Tileset& tileset : Scene::Tilesets) {
@@ -3165,6 +3176,57 @@ void Scene::ClearTileCollisions(TileConfig* cfg, size_t numTiles) {
 		memset(tile->CollisionLeft, 16, 16);
 		memset(tile->CollisionRight, 16, 16);
 	}
+}
+void Scene::SetTileGraphics(ISprite* sprite, int animation, int frame, int tileID) {
+	AnimFrame* animFrame = &sprite->Animations[animation].Frames[frame];
+	if (animFrame->SheetNumber < 0 || (size_t)animFrame->SheetNumber >= sprite->SpritesheetFilenames.size()) {
+		return;
+	}
+
+	Scene::SetTileGraphics(sprite->SpritesheetFilenames[animFrame->SheetNumber].c_str(), tileID, animFrame->X, animFrame->Y, animFrame->Width, animFrame->Height);
+}
+void Scene::SetTileGraphics(const char* sheetFilename, int tileID, int srcX, int srcY, int width, int height) {
+	int cols = width / Scene::TileWidth;
+	int rows = height / Scene::TileHeight;
+	for (int y = 0; y < rows; y++) {
+		for (int x = 0; x < cols; x++) {
+			int id = tileID + (y * cols) + x;
+			if (id < 0 || (size_t)id >= Scene::TileSpriteInfos.size()) {
+				continue;
+			}
+
+			Tileset* tileset = Scene::GetTileset(id);
+			if (!tileset || !tileset->Sprite) {
+				continue;
+			}
+
+			ISprite* tileSprite = tileset->Sprite;
+			char nameBuf[16];
+			snprintf(nameBuf, sizeof(nameBuf), "%d", id);
+			int animID = tileSprite->FindAnimation(nameBuf);
+			if (animID == -1) {
+				tileSprite->AddAnimation(nameBuf, 1, 0);
+				animID = (int)tileSprite->Animations.size() - 1;
+			}
+
+			int sheetID = (int)tileSprite->FindOrAddSpriteSheet(sheetFilename);
+			tileSprite->RemoveFrames(animID);
+			tileSprite->AddFrame(animID, 0, srcX + (x * Scene::TileWidth), srcY + (y * Scene::TileHeight), Scene::TileWidth, Scene::TileHeight, -Scene::TileWidth / 2, -Scene::TileHeight / 2, 0, sheetID);
+			tileset->AnimatorMap.erase(id);
+
+			TileSpriteInfo* info = &Scene::TileSpriteInfos[id];
+			if (!info->IsAnimated) {
+				info->IsAnimated = true;
+				Scene::RefreshTileAnimations = true;
+			}
+
+			info->Sprite = tileSprite;
+			info->AnimationIndex = animID;
+			info->FrameIndex = 0;
+		}
+	}
+
+	Scene::RefreshTileSprites = true;
 }
 bool Scene::AddTileset(char* path) {
 	ISprite* tileSprite = new ISprite();

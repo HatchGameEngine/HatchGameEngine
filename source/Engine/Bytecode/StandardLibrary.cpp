@@ -13024,6 +13024,55 @@ VMValue Scene_AddTileset(int argCount, VMValue* args, Uint32 threadID) {
 	return INTEGER_VAL(Scene::AddTileset(tileset));
 }
 /***
+ * Scene.SetTileGraphics
+ * \desc Replaces the graphics of the tiles starting at <param tileID> with a sprite frame, one tile-sized piece per tile.
+ * \param sprite (integer): The sprite index.
+ * \param animation (integer): The animation index.
+ * \param frame (integer): The frame index.
+ * \param tileID (integer): The first tile ID to replace.
+ * \ns Scene
+ */
+/***
+ * Scene.SetTileGraphics
+ * \desc Replaces the graphics of the tiles starting at <param tileID> with an area of an image, one tile-sized piece per tile.
+ * \param image (integer): The image index.
+ * \param tileID (integer): The first tile ID to replace.
+ * \param x (integer): The X position of the area in the image.
+ * \param y (integer): The Y position of the area in the image.
+ * \param width (integer): The width of the area.
+ * \param height (integer): The height of the area.
+ * \ns Scene
+ */
+VMValue Scene_SetTileGraphics(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(4);
+	if (argCount >= 6) {
+		Image* image = GET_ARG(0, GetImage);
+		int tileID = GET_ARG(1, GetInteger);
+		int x = GET_ARG(2, GetInteger);
+		int y = GET_ARG(3, GetInteger);
+		int width = GET_ARG(4, GetInteger);
+		int height = GET_ARG(5, GetInteger);
+		if (!image || !image->Filename) {
+			return NULL_VAL;
+		}
+		Scene::SetTileGraphics(image->Filename, tileID, x, y, width, height);
+		return NULL_VAL;
+	}
+
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	int tileID = GET_ARG(3, GetInteger);
+	if (!sprite) {
+		return NULL_VAL;
+	}
+	if (animation < 0 || (size_t)animation >= sprite->Animations.size() || frame < 0 || (size_t)frame >= sprite->Animations[animation].Frames.size()) {
+		return NULL_VAL;
+	}
+	Scene::SetTileGraphics(sprite, animation, frame, tileID);
+	return NULL_VAL;
+}
+/***
  * Scene.Restart
  * \desc Restarts the active scene.
  * \ns Scene
@@ -22537,6 +22586,7 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, LoadTileCollisions);
 	DEF_NATIVE(Scene, AreTileCollisionsLoaded);
 	DEF_NATIVE(Scene, AddTileset);
+	DEF_NATIVE(Scene, SetTileGraphics);
 	DEF_NATIVE(Scene, Restart);
 	DEF_NATIVE(Scene, PropertyExists);
 	DEF_NATIVE(Scene, GetProperty);
