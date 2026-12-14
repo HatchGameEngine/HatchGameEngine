@@ -809,8 +809,8 @@ VMValue Animator_Create(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_AT_LEAST_ARGCOUNT(0);
 
 	int spriteIndex = argCount >= 1 ? GET_ARG(0, GetInteger) : -1;
-	int animationID = argCount >= 2 ? GET_ARG(1, GetInteger) : -1;
-	int frameID = argCount >= 3 ? GET_ARG(2, GetInteger) : -1;
+	int animationID = argCount >= 2 ? GET_ARG(1, GetInteger) : 0;
+	int frameID = argCount >= 3 ? GET_ARG(2, GetInteger) : 0;
 
 	Animator* animator = new Animator();
 	animator->UnloadPolicy = argCount >= 4 ? GET_ARG(3, GetInteger) : SCOPE_SCENE;
