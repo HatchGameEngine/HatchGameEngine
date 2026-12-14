@@ -4542,7 +4542,7 @@ VMValue Draw_Tile(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.Texture
  * \desc Draws a texture.
- * \param texture (integer): Texture index.
+ * \param texture (Texture): Texture to draw.
  * \param x (number): X position of where to draw the texture.
  * \param y (number): Y position of where to draw the texture.
  * \ns Draw
@@ -4578,7 +4578,7 @@ VMValue Draw_Texture(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.TextureSized
  * \desc Draws a texture, but sized.
- * \param texture (integer): Texture index.
+ * \param texture (Texture): Texture to draw.
  * \param x (number): X position of where to draw the texture.
  * \param y (number): Y position of where to draw the texture.
  * \param width (number): Width to draw the texture.
@@ -4610,7 +4610,7 @@ VMValue Draw_TextureSized(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.TexturePart
  * \desc Draws part of a texture.
- * \param texture (integer): Texture index.
+ * \param texture (Texture): Texture to draw.
  * \param partX (integer): X coordinate of part of texture to draw.
  * \param partY (integer): Y coordinate of part of texture to draw.
  * \param partW (integer): Width of part of texture to draw.
@@ -6121,7 +6121,7 @@ VMValue Draw_Translate(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.SetTextureTarget
  * \desc Sets the current render target.
- * \param texture (integer): The texture target.
+ * \param texture (Texture): The texture target.
  * \ns Draw
  */
 VMValue Draw_SetTextureTarget(int argCount, VMValue* args, Uint32 threadID) {
@@ -6238,7 +6238,7 @@ VMValue Draw_GetCurrentDrawGroup(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.CopyScreen
  * \desc Copies the contents of the screen into a texture. This also uploads the texture to the GPU.
- * \param texture (integer): Texture index.
+ * \param texture (Texture): Texture to copy to.
  * \ns Draw
  */
 VMValue Draw_CopyScreen(int argCount, VMValue* args, Uint32 threadID) {
