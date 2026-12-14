@@ -1591,7 +1591,11 @@ Uint8 Compiler::GetArgumentList() {
 ExprContext Compiler::GetThis(ExprContext context) {
 	InstanceToken = parser.Previous;
 	VariableLocal = Locals[0];
-	return NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	ExprContext result = NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	if (context == EXPRCONTEXT_NEW_OPERATOR && result == EXPRCONTEXT_VALUE) {
+		return context;
+	}
+	return result;
 }
 ExprContext Compiler::GetSuper(ExprContext context) {
 	InstanceToken = parser.Previous;
@@ -1660,6 +1664,9 @@ bool negateConstant = false;
 ExprContext Compiler::GetGrouping(ExprContext context) {
 	ExprContext result = GetExpression();
 	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after expression.");
+	if (context == EXPRCONTEXT_NEW_OPERATOR && result == EXPRCONTEXT_VALUE) {
+		return context;
+	}
 	return result;
 }
 ExprContext Compiler::GetLiteral(ExprContext context) {
@@ -1972,10 +1979,11 @@ ExprContext Compiler::GetUnary(ExprContext context) {
 ExprContext Compiler::GetNew(ExprContext context) {
 	CHECK_RVALUE();
 
+	bool lastShouldEmitValue = ShouldEmitValue;
 	ShouldEmitValue = true;
-	ParsePrecedence(PREC_ASSIGNMENT, EXPRCONTEXT_NEW_OPERATOR);
+	ParsePrecedence(PREC_CALL, EXPRCONTEXT_NEW_OPERATOR);
 	ResetVariableLocal();
-	ShouldEmitValue = false;
+	ShouldEmitValue = lastShouldEmitValue;
 
 	uint8_t argCount = 0;
 	if (MatchToken(TOKEN_LEFT_PAREN)) {
@@ -3559,7 +3567,7 @@ void Compiler::MakeRules() {
 	Rules[TOKEN_LOGICAL_OR] = ParseRule{NULL, &Compiler::GetLogicalOR, PREC_OR};
 	Rules[TOKEN_LOGICAL_NOT] = ParseRule{&Compiler::GetUnary, NULL, PREC_UNARY};
 	Rules[TOKEN_TYPEOF] = ParseRule{&Compiler::GetUnary, NULL, PREC_UNARY};
-	Rules[TOKEN_NEW] = ParseRule{&Compiler::GetNew, NULL, PREC_CALL};
+	Rules[TOKEN_NEW] = ParseRule{&Compiler::GetNew, NULL, PREC_UNARY};
 	Rules[TOKEN_NOT_EQUALS] = ParseRule{NULL, &Compiler::GetBinary, PREC_EQUALITY};
 	Rules[TOKEN_EQUALS] = ParseRule{NULL, &Compiler::GetBinary, PREC_EQUALITY};
 	Rules[TOKEN_HAS] = ParseRule{NULL, &Compiler::GetHas, PREC_EQUALITY};
