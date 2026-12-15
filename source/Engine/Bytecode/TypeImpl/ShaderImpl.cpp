@@ -31,7 +31,6 @@ void ShaderImpl::Init() {
 	ScriptManager::DefineNative(Class, "CanCompile", VM_CanCompile);
 	ScriptManager::DefineNative(Class, "IsValid", VM_IsValid);
 	ScriptManager::DefineNative(Class, "AddStage", VM_AddStage);
-	ScriptManager::DefineNative(Class, "AddStageFromString", VM_AddStageFromString);
 	ScriptManager::DefineNative(Class, "AssignTextureUnit", VM_AssignTextureUnit);
 	ScriptManager::DefineNative(Class, "GetTextureUnit", VM_GetTextureUnit);
 	ScriptManager::DefineNative(Class, "Compile", VM_Compile);
@@ -230,48 +229,6 @@ VMValue ShaderImpl::VM_AddStage(int argCount, VMValue* args, Uint32 threadID) {
 	if (closeStream) {
 		stream->Close();
 	}
-
-	return INTEGER_VAL(success);
-}
-/***
- * \method AddStageFromString
- * \desc Adds a stage to the shader program, from a String containing the shader code.<br/>\
-This should not be called multiple times for the same stage.
- * \param stage (<ref SHADERSTAGE_*>): The shader stage.
- * \param shader (string): A String that contains shader code.
- * \ns Shader
- */
-VMValue ShaderImpl::VM_AddStageFromString(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 3);
-
-	ObjShader* objShader = GET_ARG(0, GetShader);
-	if (objShader == nullptr) {
-		return NULL_VAL;
-	}
-
-	Shader* shader = (Shader*)objShader->ShaderPtr;
-	int stage = GET_ARG(1, GetInteger);
-	char* shaderCode = GET_ARG(2, GetString);
-
-	CHECK_EXISTS(shader);
-
-	TextStream* stream = TextStream::New(shaderCode);
-
-	bool success = false;
-
-	try {
-		shader->AddStage(stage, stream);
-
-		success = true;
-	} catch (const std::runtime_error& error) {
-		std::string errorMessage = "Error adding shader stage: ";
-
-		errorMessage += std::string(error.what());
-
-		ScriptManager::Threads[threadID].ShowErrorLocation(errorMessage.c_str());
-	}
-
-	stream->Close();
 
 	return INTEGER_VAL(success);
 }
@@ -638,6 +595,7 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 	size_t numElements = 1;
 
 	bool isArrayOfMatrices = false;
+	bool isArrayOfVectors = false;
 
 	char errorString[128];
 
@@ -662,19 +620,25 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 	else {
 		numElements = Shader::GetDataTypeElementCount(dataType);
 
-		if (numElements > 1 && (arrayLength % numElements) != 0) {
-			snprintf(errorString,
-				sizeof errorString,
-				"Expected array length to be a multiple of %zu, but it had %zu elements instead!",
-				numElements,
-				arrayLength);
+		isArrayOfVectors = numElements > 1 && arrayLength > 0 && IS_ARRAY((*array->Values)[0]);
 
-			throw ScriptException(std::string(errorString));
+		if (numElements > 1 && !isArrayOfVectors) {
+			if ((arrayLength % numElements) != 0) {
+				snprintf(errorString,
+					sizeof errorString,
+					"Expected array length to be a multiple of %zu, but it had %zu elements instead!",
+					numElements,
+					arrayLength);
+
+				throw ScriptException(std::string(errorString));
+			}
+
+			count = arrayLength / numElements;
 		}
 	}
 
 	// Allocate the memory
-	size_t totalDataSize = arrayLength * numElements;
+	size_t totalDataSize = count * numElements;
 
 	switch (dataType) {
 	case Shader::DATATYPE_FLOAT:
@@ -704,6 +668,16 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 
 	// Read the values
 	switch (dataType) {
+	case Shader::DATATYPE_FLOAT_VEC2:
+	case Shader::DATATYPE_FLOAT_VEC3:
+	case Shader::DATATYPE_FLOAT_VEC4:
+		if (isArrayOfVectors) {
+			for (size_t i = 0; i < arrayLength; i++) {
+				ReadFloatVectorArray(array, i, numElements, *values);
+			}
+			break;
+		}
+		[[fallthrough]];
 	case Shader::DATATYPE_FLOAT_MAT2:
 	case Shader::DATATYPE_FLOAT_MAT3:
 	case Shader::DATATYPE_FLOAT_MAT4:
@@ -721,7 +695,7 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 			}
 			break;
 		}
-		// Intentional fallthrough.
+		[[fallthrough]];
 	case Shader::DATATYPE_FLOAT:
 		for (size_t i = 0; i < arrayLength; i++) {
 			VMValue element = (*array->Values)[i];
@@ -737,6 +711,19 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 			((float*)(*values))[i] = AS_DECIMAL(result);
 		}
 		break;
+	case Shader::DATATYPE_INT_VEC2:
+	case Shader::DATATYPE_INT_VEC3:
+	case Shader::DATATYPE_INT_VEC4:
+	case Shader::DATATYPE_BOOL_VEC2:
+	case Shader::DATATYPE_BOOL_VEC3:
+	case Shader::DATATYPE_BOOL_VEC4:
+		if (isArrayOfVectors) {
+			for (size_t i = 0; i < arrayLength; i++) {
+				ReadIntVectorArray(array, i, numElements, *values);
+			}
+			break;
+		}
+		[[fallthrough]];
 	case Shader::DATATYPE_INT:
 		for (size_t i = 0; i < arrayLength; i++) {
 			VMValue element = (*array->Values)[i];
@@ -750,23 +737,6 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 			}
 
 			((int*)(*values))[i] = AS_INTEGER(result);
-		}
-		break;
-	case Shader::DATATYPE_FLOAT_VEC2:
-	case Shader::DATATYPE_FLOAT_VEC3:
-	case Shader::DATATYPE_FLOAT_VEC4:
-		for (size_t i = 0; i < arrayLength; i++) {
-			ReadFloatVectorArray(array, i, numElements, *values);
-		}
-		break;
-	case Shader::DATATYPE_INT_VEC2:
-	case Shader::DATATYPE_INT_VEC3:
-	case Shader::DATATYPE_INT_VEC4:
-	case Shader::DATATYPE_BOOL_VEC2:
-	case Shader::DATATYPE_BOOL_VEC3:
-	case Shader::DATATYPE_BOOL_VEC4:
-		for (size_t i = 0; i < arrayLength; i++) {
-			ReadIntVectorArray(array, i, numElements, *values);
 		}
 		break;
 	default:
@@ -819,7 +789,7 @@ bool IsArrayOfMatrices(ObjArray* array, size_t arrayLength, size_t expectedCount
 	return true;
 }
 void ReadFloatVectorArray(ObjArray* array, size_t arrIndex, size_t numElements, void* values) {
-	char errorString[128];
+	char errorString[256];
 
 	VMValue element = (*array->Values)[arrIndex];
 	if (!IS_ARRAY(element)) {
@@ -868,7 +838,7 @@ void ReadFloatVectorArray(ObjArray* array, size_t arrIndex, size_t numElements, 
 	}
 }
 void ReadIntVectorArray(ObjArray* array, size_t arrIndex, size_t numElements, void* values) {
-	char errorString[128];
+	char errorString[256];
 
 	VMValue element = (*array->Values)[arrIndex];
 	if (!IS_ARRAY(element)) {
@@ -930,10 +900,10 @@ void ThrowElementTypeMismatchError(size_t element, const char* expected, const c
 }
 /***
  * \method SetTexture
- * \desc Assigns an Image to a specific texture unit linked to an uniform variable.<br/>\
+ * \desc Assigns a Drawable to a specific texture unit linked to an uniform variable.<br/>\
 The texture unit must have been defined using <ref Shader.AssignTextureUnit> for this function to succeed.
  * \param uniform (string): The name of the uniform.
- * \param image (integer): The image index to bind to the uniform.
+ * \param drawable (Drawable): The Drawable to bind to the uniform.
  * \ns Shader
  */
 VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, Uint32 threadID) {
@@ -951,9 +921,9 @@ VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, Uint32 threadID) 
 	}
 
 	if (!IS_NULL(args[2])) {
-		Image* image = GET_ARG(2, GetImage);
-		if (image != nullptr) {
-			texture = image->TexturePtr;
+		Texture* drawable = GET_ARG(2, GetDrawable);
+		if (drawable != nullptr) {
+			texture = drawable;
 		}
 	}
 

@@ -1592,7 +1592,11 @@ Uint8 Compiler::GetArgumentList() {
 ExprContext Compiler::GetThis(ExprContext context) {
 	InstanceToken = parser.Previous;
 	VariableLocal = Locals[0];
-	return NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	ExprContext result = NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	if (context == EXPRCONTEXT_NEW_OPERATOR && result == EXPRCONTEXT_VALUE) {
+		return context;
+	}
+	return result;
 }
 ExprContext Compiler::GetSuper(ExprContext context) {
 	InstanceToken = parser.Previous;
@@ -1661,6 +1665,9 @@ bool negateConstant = false;
 ExprContext Compiler::GetGrouping(ExprContext context) {
 	ExprContext result = GetExpression();
 	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after expression.");
+	if (context == EXPRCONTEXT_NEW_OPERATOR && result == EXPRCONTEXT_VALUE) {
+		return context;
+	}
 	return result;
 }
 ExprContext Compiler::GetLiteral(ExprContext context) {
@@ -1973,10 +1980,11 @@ ExprContext Compiler::GetUnary(ExprContext context) {
 ExprContext Compiler::GetNew(ExprContext context) {
 	CHECK_RVALUE();
 
+	bool lastShouldEmitValue = ShouldEmitValue;
 	ShouldEmitValue = true;
-	ParsePrecedence(PREC_ASSIGNMENT, EXPRCONTEXT_NEW_OPERATOR);
+	ParsePrecedence(PREC_CALL, EXPRCONTEXT_NEW_OPERATOR);
 	ResetVariableLocal();
-	ShouldEmitValue = false;
+	ShouldEmitValue = lastShouldEmitValue;
 
 	uint8_t argCount = 0;
 	if (MatchToken(TOKEN_LEFT_PAREN)) {
@@ -2428,8 +2436,8 @@ void Compiler::GetSwitchStatement() {
 
 		EmitCopy(1);
 
-		for (Uint32 i = 0; i < case_info.CodeLength; i++) {
-			chunk->Write(case_info.CodeBlock[i], case_info.LineBlock[i]);
+		for (Uint32 j = 0; j < case_info.CodeLength; j++) {
+			chunk->Write(case_info.CodeBlock[j], case_info.LineBlock[j]);
 		}
 
 		EmitByte(OP_EQUAL);
@@ -2514,8 +2522,6 @@ void Compiler::GetCaseStatement() {
 
 	int code_block_start = CodePointer();
 	int code_block_length = code_block_start;
-	Uint8* code_block_copy = NULL;
-	int* line_block_copy = NULL;
 
 	GetExpression();
 
@@ -3685,7 +3691,7 @@ void Compiler::MakeRules() {
 	Rules[TOKEN_LOGICAL_OR] = ParseRule{NULL, &Compiler::GetLogicalOR, PREC_OR};
 	Rules[TOKEN_LOGICAL_NOT] = ParseRule{&Compiler::GetUnary, NULL, PREC_UNARY};
 	Rules[TOKEN_TYPEOF] = ParseRule{&Compiler::GetUnary, NULL, PREC_UNARY};
-	Rules[TOKEN_NEW] = ParseRule{&Compiler::GetNew, NULL, PREC_CALL};
+	Rules[TOKEN_NEW] = ParseRule{&Compiler::GetNew, NULL, PREC_UNARY};
 	Rules[TOKEN_NOT_EQUALS] = ParseRule{NULL, &Compiler::GetBinary, PREC_EQUALITY};
 	Rules[TOKEN_EQUALS] = ParseRule{NULL, &Compiler::GetBinary, PREC_EQUALITY};
 	Rules[TOKEN_HAS] = ParseRule{NULL, &Compiler::GetHas, PREC_EQUALITY};
@@ -3791,7 +3797,7 @@ Uint8* Compiler::GetLastOpcodePtr(Chunk* chunk, int n) {
 	}
 
 	int opcodeCount = 0;
-	for (int offset = 0; offset < chunk->Count;) {
+	for (size_t offset = 0; offset < chunk->Count;) {
 		offset += Bytecode::GetTotalOpcodeSize(chunk->Code + offset);
 		opcodeCount++;
 	}
@@ -4051,7 +4057,6 @@ int Compiler::CheckPrefixOptimize(int preCount, int preConstant, ParseFn fn) {
 		if (unOp == OP_TYPEOF) {
 			return preConstant;
 		}
-		Uint8 op = CurrentChunk()->Code[preCount];
 		VMValue constant;
 		if (preCount + Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + preCount) !=
 				CodePointer() - 1 ||
@@ -4151,12 +4156,10 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 		// but this is a very solid start that already can shrink a good amount
 
 		int off1 = preCount;
-		Uint8 op1 = CurrentChunk()->Code[off1];
 		int off2 = Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + off1) + off1;
 		if (off2 >= CodePointer()) {
 			return preConstant;
 		}
-		Uint8 op2 = CurrentChunk()->Code[off2];
 		int offB = Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + off2) + off2;
 		if (offB != CodePointer() - 1) { // CHANGE TO >= ONCE CASCADING IS ADDED
 			return preConstant;
@@ -4689,7 +4692,7 @@ bool Compiler::Compile(const char* filename, const char* source, Stream* output)
 	for (size_t c = 0; c < Compiler::Functions.size(); c++) {
 		Chunk* chunk = &Compiler::Functions[c]->Chunk;
 		chunk->OpcodeCount = 0;
-		for (int offset = 0; offset < chunk->Count;) {
+		for (size_t offset = 0; offset < chunk->Count;) {
 			offset += Bytecode::GetTotalOpcodeSize(chunk->Code + offset);
 			chunk->OpcodeCount++;
 		}
@@ -4781,7 +4784,7 @@ void Compiler::Finish() {
 	if (AllLocals.size()) {
 		chunk->Locals = new vector<ChunkLocal>;
 
-		for (int i = 0; i < AllLocals.size(); i++) {
+		for (size_t i = 0; i < AllLocals.size(); i++) {
 			Local srcLocal = AllLocals[i];
 			if (srcLocal.Index < 0) {
 				continue;
@@ -4789,7 +4792,7 @@ void Compiler::Finish() {
 
 			Token nameToken = srcLocal.Name;
 			Uint32 position = 0;
-			if (i >= Function->Arity + 1) {
+			if ((int)i >= Function->Arity + 1) {
 				position = (Uint32)((nameToken.Pos & 0xFFFF) << 16 | (nameToken.Line & 0xFFFF));
 			}
 

@@ -37,6 +37,7 @@ CPPFILES := \
 	source/Engine/Bytecode/ScriptManager.cpp \
 	source/Engine/Bytecode/SourceFileMap.cpp \
 	source/Engine/Bytecode/StandardLibrary.cpp \
+	source/Engine/Bytecode/TypeImpl/AnimatorImpl.cpp \
 	source/Engine/Bytecode/TypeImpl/ArrayImpl.cpp \
 	source/Engine/Bytecode/TypeImpl/EntityImpl.cpp \
 	source/Engine/Bytecode/TypeImpl/FontImpl.cpp \
@@ -351,6 +352,7 @@ PRVHFILES := \
 	source/Engine/Bytecode/TypeImpl/StringImpl.h \
 	source/Engine/Bytecode/TypeImpl/ShaderImpl.h \
 	source/Engine/Bytecode/TypeImpl/MaterialImpl.h \
+	source/Engine/Bytecode/TypeImpl/AnimatorImpl.h \
 	source/Engine/Bytecode/TypeImpl/InstanceImpl.h \
 	source/Engine/Bytecode/TypeImpl/TextureImpl.h \
 	source/Engine/Bytecode/TypeImpl/FontImpl.h \

@@ -7,7 +7,16 @@
 
 std::unordered_map<std::string, const char*> shaderIncludes;
 
+#define CONSTANTS_INCLUDE_NAME "CONSTANTS"
+
 void GLShader::InitIncludes() {
+	shaderIncludes[CONSTANTS_INCLUDE_NAME] = R"(
+#define TintMode_SRC_NORMAL 0
+#define TintMode_DST_NORMAL 1
+#define TintMode_SRC_BLEND 2
+#define TintMode_DST_BLEND 3
+)";
+
 	shaderIncludes["TEXTURE_SAMPLING_FUNCTIONS"] = R"(
 #define PALETTE_INDEX_TABLE_ID -1
 
@@ -207,7 +216,9 @@ GL_ProcessedShader GLShader::ProcessFragmentShaderText(char* text) {
 
 			size_t length = ptr - start;
 			std::string found = std::string(start, length);
-			output.Defines.push_back(found);
+			if (found != CONSTANTS_INCLUDE_NAME) {
+				output.Defines.push_back(found);
+			}
 		}
 
 		while (*ptr != '\0' && *ptr != '\n') {
@@ -237,8 +248,13 @@ std::vector<char*> GLShader::GetShaderSources(GL_ProcessedShader processed) {
 	shaderSources.push_back(StringUtils::Create(precisionString));
 #endif
 
+	char* includeText = GLShader::FindInclude(CONSTANTS_INCLUDE_NAME);
+	if (includeText != nullptr) {
+		shaderSources.push_back(includeText);
+	}
+
 	for (size_t i = 0; i < processed.Defines.size(); i++) {
-		char* includeText = GLShader::FindInclude(processed.Defines[i]);
+		includeText = GLShader::FindInclude(processed.Defines[i]);
 		if (includeText != nullptr) {
 			shaderSources.push_back(includeText);
 		}
@@ -347,7 +363,7 @@ void GLShader::Compile() {
 		glDeleteProgram(ProgramID);
 		ProgramID = 0;
 
-		throw;
+		throw error;
 	}
 
 	Compiled = true;
@@ -369,7 +385,7 @@ GLShader::GLShader(std::string vertexShaderSource, std::string fragmentShaderSou
 		AddVertexShader(streamVS);
 	} catch (const std::runtime_error& error) {
 		Delete();
-		throw;
+		throw error;
 	}
 	streamVS->Close();
 
@@ -378,7 +394,7 @@ GLShader::GLShader(std::string vertexShaderSource, std::string fragmentShaderSou
 		AddFragmentShader(streamFS);
 	} catch (const std::runtime_error& error) {
 		Delete();
-		throw;
+		throw error;
 	}
 	streamFS->Close();
 
@@ -391,7 +407,7 @@ GLShader::GLShader(std::string vertexShaderSource, std::string fragmentShaderSou
 		Compile();
 	} catch (const std::runtime_error& error) {
 		Delete();
-		throw;
+		throw error;
 	}
 }
 GLShader::GLShader(Stream* streamVS, Stream* streamFS) {
@@ -401,14 +417,14 @@ GLShader::GLShader(Stream* streamVS, Stream* streamFS) {
 		AddVertexShader(streamVS);
 	} catch (const std::runtime_error& error) {
 		Delete();
-		throw;
+		throw error;
 	}
 
 	try {
 		AddFragmentShader(streamFS);
 	} catch (const std::runtime_error& error) {
 		Delete();
-		throw;
+		throw error;
 	}
 
 #if GL_USING_ATTRIB_LOCATIONS
@@ -420,7 +436,7 @@ GLShader::GLShader(Stream* streamVS, Stream* streamFS) {
 		Compile();
 	} catch (const std::runtime_error& error) {
 		Delete();
-		throw;
+		throw error;
 	}
 }
 void GLShader::AttachAndLink() {
@@ -454,6 +470,7 @@ void GLShader::AttachAndLink() {
 
 	LocColor = AddBuiltinUniform("u_color");
 	LocTintColor = AddBuiltinUniform("u_tintColor");
+	LocTintMode = AddBuiltinUniform("u_tintMode");
 	LocDiffuseColor = AddBuiltinUniform("u_diffuseColor");
 	LocSpecularColor = AddBuiltinUniform("u_specularColor");
 	LocAmbientColor = AddBuiltinUniform("u_ambientColor");
