@@ -101,6 +101,7 @@ public:
 	static bool NeedEntitySort;
 	static int TileAnimationEnabled;
 	static bool RefreshTileAnimations;
+	static bool RefreshTileSprites;
 	static View Views[MAX_SCENE_VIEWS];
 	static int ViewCurrent;
 	static int ViewsActive;
@@ -201,6 +202,8 @@ public:
 	static DrawGroupList* GetDrawGroup(int index);
 	static DrawGroupList* GetDrawGroupNoCheck(int index);
 	static bool AddTileset(char* path);
+	static void SetTileGraphics(ISprite* sprite, int animation, int frame, int tileID);
+	static void SetTileGraphics(const char* sheetFilename, int tileID, int srcX, int srcY, int width, int height);
 	static void LoadTileCollisions(const char* filename, size_t tilesetID);
 	static void UnloadTileCollisions();
 	static bool GetResourceListSpace(vector<ResourceType*>* list,
