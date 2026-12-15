@@ -28,6 +28,7 @@ public:
 	Frustum ViewFrustum[NUM_FRUSTUM_PLANES];
 
 	static int FaceSortFunction(const void* a, const void* b);
+	static Uint32 CalcLightingColor(Scene3D* scene, Uint32 color, int normalY);
 	void BuildFrustumPlanes(float nearClippingPlane, float farClippingPlane);
 	bool SetBuffers();
 	void

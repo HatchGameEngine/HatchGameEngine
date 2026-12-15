@@ -1177,7 +1177,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 				}
 
 				for (Entity* ent : *drawGroupList->Entities) {
-					if (ent->Active) {
+					if (ent->Active && ent->Activity != ACTIVE_NEVER) {
 						ent->RenderEarly();
 					}
 				}
@@ -1220,7 +1220,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 		drawGroupList = PriorityLists[l];
 		if (drawGroupList) {
 			for (Entity* ent : *drawGroupList->Entities) {
-				if (!ent->Active) {
+				if (!ent->Active || ent->Activity == ACTIVE_NEVER) {
 					continue;
 				}
 
@@ -1441,7 +1441,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 				}
 
 				for (Entity* ent : *drawGroupList->Entities) {
-					if (ent->Active) {
+					if (ent->Active && ent->Activity != ACTIVE_NEVER) {
 						ent->RenderLate();
 					}
 				}

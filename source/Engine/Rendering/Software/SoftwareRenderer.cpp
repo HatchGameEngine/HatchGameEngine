@@ -859,75 +859,6 @@ void SoftwareRenderer::PixelDotPatternXY(Uint32* src,
 	}
 }
 
-// TODO: Material support
-static int CalcVertexColor(Scene3D* scene, VertexAttribute* vertex, int normalY) {
-	int col_r = GET_R(vertex->Color);
-	int col_g = GET_G(vertex->Color);
-	int col_b = GET_B(vertex->Color);
-	int specularR = 0, specularG = 0, specularB = 0;
-
-	Uint32 lightingAmbientR = (Uint32)(scene->Lighting.Ambient.R * 0x100);
-	Uint32 lightingAmbientG = (Uint32)(scene->Lighting.Ambient.G * 0x100);
-	Uint32 lightingAmbientB = (Uint32)(scene->Lighting.Ambient.B * 0x100);
-
-	Uint32 lightingDiffuseR = Math::CeilPOT((int)(scene->Lighting.Diffuse.R * 0x100));
-	Uint32 lightingDiffuseG = Math::CeilPOT((int)(scene->Lighting.Diffuse.G * 0x100));
-	Uint32 lightingDiffuseB = Math::CeilPOT((int)(scene->Lighting.Diffuse.B * 0x100));
-
-	Uint32 lightingSpecularR = Math::CeilPOT((int)(scene->Lighting.Specular.R * 0x100));
-	Uint32 lightingSpecularG = Math::CeilPOT((int)(scene->Lighting.Specular.G * 0x100));
-	Uint32 lightingSpecularB = Math::CeilPOT((int)(scene->Lighting.Specular.B * 0x100));
-
-#define SHIFT_COL(color) \
-	{ \
-		int v = 0; \
-		while (color) { \
-			color >>= 1; \
-			v++; \
-		} \
-		color = --v; \
-	}
-
-	SHIFT_COL(lightingDiffuseR);
-	SHIFT_COL(lightingDiffuseG);
-	SHIFT_COL(lightingDiffuseB);
-
-	SHIFT_COL(lightingSpecularR);
-	SHIFT_COL(lightingSpecularG);
-	SHIFT_COL(lightingSpecularB);
-
-#undef SHIFT_COL
-
-	int ambientNormalY = normalY >> 10;
-	int reweightedNormal = (normalY >> 2) * (abs(normalY) >> 2);
-
-	// r
-	col_r = (col_r * (ambientNormalY + lightingAmbientR)) >> lightingDiffuseR;
-	specularR = reweightedNormal >> 6 >> lightingSpecularR;
-	CLAMP_VAL(specularR, 0x00, 0xFF);
-	specularR += col_r;
-	CLAMP_VAL(specularR, 0x00, 0xFF);
-	col_r = specularR;
-
-	// g
-	col_g = (col_g * (ambientNormalY + lightingAmbientG)) >> lightingDiffuseG;
-	specularG = reweightedNormal >> 6 >> lightingSpecularG;
-	CLAMP_VAL(specularG, 0x00, 0xFF);
-	specularG += col_g;
-	CLAMP_VAL(specularG, 0x00, 0xFF);
-	col_g = specularG;
-
-	// b
-	col_b = (col_b * (ambientNormalY + lightingAmbientB)) >> lightingDiffuseB;
-	specularB = reweightedNormal >> 6 >> lightingSpecularB;
-	CLAMP_VAL(specularB, 0x00, 0xFF);
-	specularB += col_b;
-	CLAMP_VAL(specularB, 0x00, 0xFF);
-	col_b = specularB;
-
-	return ColorUtils::ToRGB(col_r, col_g, col_b);
-}
-
 // Drawing 3D
 void SoftwareRenderer::BindVertexBuffer(Uint32 vertexBufferIndex) {}
 void SoftwareRenderer::UnbindVertexBuffer() {}
@@ -1034,7 +965,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 		Vector3 polygonVertex[MAX_POLYGON_VERTICES];
 		Vector2 polygonUV[MAX_POLYGON_VERTICES];
 		Uint32 polygonVertexIndex = 0;
-		Uint32 numOutside = 0;
+		Uint32 outsideAll = 0xF;
 
 		faceInfoPtr = &vertexBuffer->FaceInfoBuffer[f];
 
@@ -1158,7 +1089,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 			}
 			averageNormalY /= vertexCount;
 
-			SetColor(CalcVertexColor(scene, vertex, averageNormalY >> 8));
+			SetColor(PolygonRenderer::CalcLightingColor(scene, vertex->Color, averageNormalY >> 8));
 			SET_BLENDFLAG_AND_OPACITY(faceInfoPtr);
 			CurrentBlendState = blendState;
 			CurrentBlendState.Mode = Graphics::TextureBlend ? faceInfoPtr->Blend.Mode : BlendMode_NORMAL;
@@ -1236,13 +1167,11 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-#define POINT_IS_OUTSIDE(i) \
-	(polygonVertex[i].X < 0 || polygonVertex[i].Y < 0 || polygonVertex[i].X > widthSubpx || \
-		polygonVertex[i].Y > heightSubpx)
+#define POINT_OUTSIDE_SIDES(i) \
+	((polygonVertex[i].X < 0) | ((polygonVertex[i].Y < 0) << 1) | ((polygonVertex[i].X > widthSubpx) << 2) | \
+		((polygonVertex[i].Y > heightSubpx) << 3))
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 				polygonUV[polygonVertexIndex].X = vertex->UV.X;
@@ -1251,7 +1180,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
@@ -1309,7 +1238,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 			}
 			averageNormalY /= vertexCount;
 
-			int color = CalcVertexColor(scene, vertex, averageNormalY >> 8);
+			int color = PolygonRenderer::CalcLightingColor(scene, vertex->Color, averageNormalY >> 8);
 			SET_BLENDFLAG_AND_OPACITY(faceInfoPtr);
 
 			while (vertexCountPerFace--) {
@@ -1331,9 +1260,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 				polygonUV[polygonVertexIndex].X = vertex->UV.X;
@@ -1342,7 +1269,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
@@ -1413,9 +1340,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 
@@ -1423,16 +1348,16 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				polygonUV[polygonVertexIndex].Y = vertex->UV.Y;
 
 				polygonVertColor[polygonVertexIndex] =
-					CalcVertexColor(scene, vertex, vertex->Normal.Y >> 8);
+					PolygonRenderer::CalcLightingColor(scene, vertex->Color, vertex->Normal.Y >> 8);
 				polygonVertexIndex++;
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
-#undef POINT_IS_OUTSIDE
+#undef POINT_OUTSIDE_SIDES
 
 			texturePtr = nullptr;
 			if (faceInfoPtr->DrawMode & DrawMode_TEXTURED) {

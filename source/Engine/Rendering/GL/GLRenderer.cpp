@@ -9,6 +9,7 @@
 #include <Engine/Error.h>
 #include <Engine/Rendering/3D.h>
 #include <Engine/Rendering/ModelRenderer.h>
+#include <Engine/Rendering/PolygonRenderer.h>
 #include <Engine/Rendering/Scene3D.h>
 #include <Engine/Rendering/Texture.h>
 #include <Engine/Rendering/VertexBuffer.h>
@@ -414,6 +415,7 @@ void GL_SetShapeShader(Uint32 features) {
 		GL_SetShader(GLRenderer::ShaderShape->Get(features));
 	}
 }
+static bool GL_InvertDestBlend = false;
 void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors = false) {
 	Uint32 features = 0;
 
@@ -486,13 +488,25 @@ void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors 
 		features |= SHADER_FEATURE_VERTEXCOLORS;
 	}
 
+	bool invertDest = CurrentFilter == Filter_INVERT && (Graphics::TintMode == TintMode_DST_NORMAL || Graphics::TintMode == TintMode_DST_BLEND);
+	if (invertDest) {
+		glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE);
+		GL_InvertDestBlend = true;
+	}
+	else if (GL_InvertDestBlend) {
+		Graphics::SetBlendMode(Graphics::BlendMode);
+		GL_InvertDestBlend = false;
+	}
+
 	if (CurrentFilter != Filter_NONE) {
 		switch (CurrentFilter) {
 		case Filter_BLACK_AND_WHITE:
 			features |= SHADER_FEATURE_FILTER_BW;
 			break;
 		case Filter_INVERT:
-			features |= SHADER_FEATURE_FILTER_INVERT;
+			if (!invertDest) {
+				features |= SHADER_FEATURE_FILTER_INVERT;
+			}
 			break;
 		}
 	}
@@ -739,6 +753,8 @@ void GL_DrawTextureBuffered(GLuint buffer, int offset, int flip) {
 	glDrawArrays(GL_TRIANGLE_STRIP, flip << 2, 4);
 	CHECK_GL();
 }
+#define GL_SPRITE_UV_INSET 0.25f
+
 void GL_DrawTexture(Texture* texture,
 	float sx,
 	float sy,
@@ -748,7 +764,8 @@ void GL_DrawTexture(Texture* texture,
 	float y,
 	float w,
 	float h,
-	int paletteID = 0) {
+	int paletteID = 0,
+	float inset = 0.0f) {
 	GL_Predraw(texture, paletteID);
 
 	GL_Vec2 v[4];
@@ -763,10 +780,14 @@ void GL_DrawTexture(Texture* texture,
 
 	GL_Vec2 v2[4];
 	if (sx >= 0.0) {
-		v2[0] = GL_Vec2{(sx) / texture->Width, (sy) / texture->Height};
-		v2[1] = GL_Vec2{(sx + sw) / texture->Width, (sy) / texture->Height};
-		v2[2] = GL_Vec2{(sx) / texture->Width, (sy + sh) / texture->Height};
-		v2[3] = GL_Vec2{(sx + sw) / texture->Width, (sy + sh) / texture->Height};
+		float u0 = (sx + inset) / texture->Width;
+		float v0 = (sy + inset) / texture->Height;
+		float u1 = (sx + sw - inset) / texture->Width;
+		float v1 = (sy + sh - inset) / texture->Height;
+		v2[0] = GL_Vec2{u0, v0};
+		v2[1] = GL_Vec2{u1, v0};
+		v2[2] = GL_Vec2{u0, v1};
+		v2[3] = GL_Vec2{u1, v1};
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 		glVertexAttribPointer(
 			GLRenderer::CurrentShader->LocTexCoord, 2, GL_FLOAT, GL_FALSE, 0, v2);
@@ -985,7 +1006,17 @@ void GL_UpdateVertexBuffer(Scene3D* scene,
 		float rgba[4] = {1.0, 1.0, 1.0, opacity / 255.0f};
 
 		if ((faceDrawMode & DrawMode_SMOOTH_LIGHTING) == 0) {
-			ColorUtils::SeparateRGB(vertex->Color, rgba);
+			Uint32 color = vertex->Color;
+			if (faceDrawMode & DrawMode_FLAT_LIGHTING) {
+				int averageNormalY = 0;
+				for (Uint32 v = 0; v < vertexCount; v++) {
+					averageNormalY += vertex[v].Normal.Y;
+				}
+				averageNormalY /= (int)vertexCount;
+
+				color = PolygonRenderer::CalcLightingColor(scene, color, averageNormalY >> 8);
+			}
+			ColorUtils::SeparateRGB(color, rgba);
 		}
 
 		if (useBatching) {
@@ -1029,7 +1060,7 @@ void GL_UpdateVertexBuffer(Scene3D* scene,
 			entry->TextureV = FP16_FROM(vertex->UV.Y);
 
 			if (faceDrawMode & DrawMode_SMOOTH_LIGHTING) {
-				ColorUtils::SeparateRGB(vertex->Color, rgba);
+				ColorUtils::SeparateRGB(PolygonRenderer::CalcLightingColor(scene, vertex->Color, vertex->Normal.Y >> 8), rgba);
 			}
 
 			entry->ColorR = rgba[0];
@@ -1218,7 +1249,8 @@ void GL_SetState(GL_State& state,
 	GL_BindTexture(state.TexturePtr, GL_REPEAT);
 
 	if (state.UsePalette) {
-		GL_PreparePaletteShader(GLRenderer::CurrentShader, state.TexturePtr, 0);
+		GL_CheckPaletteUpdate();
+		GL_PreparePaletteShader(GLRenderer::CurrentShader, state.TexturePtr, Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0);
 	}
 
 	if (shader->LocColor != -1 && changeShader) {
@@ -3322,16 +3354,7 @@ void GLRenderer::DrawSpritePart(ISprite* sprite,
 	Graphics::Rotate(0.0f, 0.0f, rotation);
 	Graphics::Scale(scaleW, scaleH, 0.0f);
 
-	GLRenderer::DrawTexture(sprite->Spritesheets[animframe.SheetNumber],
-		animframe.X + sx,
-		animframe.Y + sy,
-		sw,
-		sh,
-		fX * (sx + animframe.OffsetX),
-		fY * (sy + animframe.OffsetY),
-		fX * sw,
-		fY * sh,
-		paletteID);
+	GL_DrawTexture(sprite->Spritesheets[animframe.SheetNumber], animframe.X + sx, animframe.Y + sy, sw, sh, fX * (sx + animframe.OffsetX) * RetinaScale, fY * (sy + animframe.OffsetY) * RetinaScale, fX * sw * RetinaScale, fY * sh * RetinaScale, paletteID, GL_SPRITE_UV_INSET);
 
 	Graphics::Restore();
 }
@@ -3391,10 +3414,10 @@ void GL_BatchTexture(Texture* texture,
 		batch->PaletteID = paletteID;
 	}
 
-	float ffU0 = sx / (float)texture->Width;
-	float ffV0 = sy / (float)texture->Height;
-	float ffU1 = (sx + sw) / (float)texture->Width;
-	float ffV1 = (sy + sh) / (float)texture->Height;
+	float ffU0 = (sx + GL_SPRITE_UV_INSET) / (float)texture->Width;
+	float ffV0 = (sy + GL_SPRITE_UV_INSET) / (float)texture->Height;
+	float ffU1 = (sx + sw - GL_SPRITE_UV_INSET) / (float)texture->Width;
+	float ffV1 = (sy + sh - GL_SPRITE_UV_INSET) / (float)texture->Height;
 
 	batch->Data.push_back(GL_AnimFrameVert{x, y, ffU0, ffV0});
 	batch->Data.push_back(GL_AnimFrameVert{x + w, y, ffU1, ffV0});
@@ -3626,7 +3649,7 @@ void GLRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	VertexBuffer* vertexBuffer = scene->Buffer;
 	GL_VertexBuffer* driverData = (GL_VertexBuffer*)vertexBuffer->DriverData;
 
-	bool useBatching = true;
+	bool useBatching = ((scene->DrawMode | drawMode) & DrawMode_PrimitiveMask) != DrawMode_LINES;
 	bool remakeVtxIdxBuf = false;
 	bool driverDataChanged = driverData->Changed;
 	if (driverDataChanged) {
@@ -3663,11 +3686,32 @@ void GLRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	Matrix4x4::Identity(&identity);
 	modelMat = identity;
 
-	Matrix4x4::Translate(&identity, &identity, cx, cy, 0.0f);
-	if (currentView->UseDrawTarget) {
-		Matrix4x4::Scale(&identity, &identity, 1.0f, -1.0f, 1.0f);
+	if ((scene->DrawMode | drawMode) & DrawMode_ORTHOGRAPHIC) {
+		Matrix4x4::Transpose(&projMat);
+		projMat.Values[3] = projMat.Values[7] = projMat.Values[11] = 0.0f;
+		projMat.Values[15] = 1.0f;
+
+		Matrix4x4 flip;
+		Matrix4x4::IdentityScale(&flip, 1.0f, -1.0f, -1.0f);
+		Matrix4x4::Multiply(&projMat, &projMat, &flip);
+
+		float flipY = currentView->UseDrawTarget ? 1.0f : -1.0f;
+		Matrix4x4 ortho;
+		Matrix4x4::Identity(&ortho);
+		ortho.Values[0] = 2.0f / currentView->Width;
+		ortho.Values[5] = flipY * 2.0f / currentView->Height;
+		ortho.Values[10] = 1.0f / scene->FarClippingPlane;
+		ortho.Values[12] = -currentView->X * 2.0f / currentView->Width;
+		ortho.Values[13] = -flipY * currentView->Y * 2.0f / currentView->Height;
+		Matrix4x4::Multiply(&projMat, &ortho, &projMat);
 	}
-	Matrix4x4::Multiply(&projMat, &identity, &projMat);
+	else {
+		Matrix4x4::Translate(&identity, &identity, cx, cy, 0.0f);
+		if (currentView->UseDrawTarget) {
+			Matrix4x4::Scale(&identity, &identity, 1.0f, -1.0f, 1.0f);
+		}
+		Matrix4x4::Multiply(&projMat, &identity, &projMat);
+	}
 
 	// should transpose this
 	Matrix4x4::Transpose(&viewMat);
@@ -3948,10 +3992,10 @@ void GLRenderer::MakeFrameBufferID(ISprite* sprite) {
 				float texWidth = sprite->Spritesheets[frame->SheetNumber]->Width;
 				float texHeight = sprite->Spritesheets[frame->SheetNumber]->Height;
 
-				ffU0 = frame->X / texWidth;
-				ffV0 = frame->Y / texHeight;
-				ffU1 = (frame->X + frame->Width) / texWidth;
-				ffV1 = (frame->Y + frame->Height) / texHeight;
+				ffU0 = (frame->X + GL_SPRITE_UV_INSET) / texWidth;
+				ffV0 = (frame->Y + GL_SPRITE_UV_INSET) / texHeight;
+				ffU1 = (frame->X + frame->Width - GL_SPRITE_UV_INSET) / texWidth;
+				ffV1 = (frame->Y + frame->Height - GL_SPRITE_UV_INSET) / texHeight;
 			}
 
 			float _fX, _fY, ffX0, ffY0, ffX1, ffY1;

@@ -1,14 +1,58 @@
 #include <Engine/Graphics.h>
 #include <Engine/Math/Clipper.h>
+#include <Engine/Math/Math.h>
 #include <Engine/Rendering/Material.h>
 #include <Engine/Rendering/ModelRenderer.h>
 #include <Engine/Rendering/PolygonRenderer.h>
 #include <Engine/Rendering/Texture.h>
+#include <Engine/Utilities/ColorUtils.h>
 
 int PolygonRenderer::FaceSortFunction(const void* a, const void* b) {
 	const FaceInfo* faceA = (const FaceInfo*)a;
 	const FaceInfo* faceB = (const FaceInfo*)b;
 	return faceB->Depth - faceA->Depth;
+}
+
+// Lights a color the way RSDK's shaded 3D draw types do. normalY is the vertex normal's Y shifted down by 8.
+// The diffuse and specular lighting are powers of two, used as shifts.
+// TODO: Material support
+Uint32 PolygonRenderer::CalcLightingColor(Scene3D* scene, Uint32 color, int normalY) {
+	Uint8 rgb[3];
+	ColorUtils::SeparateRGB(color, rgb);
+
+	int ambient[3] = {(int)(scene->Lighting.Ambient.R * 0x100), (int)(scene->Lighting.Ambient.G * 0x100), (int)(scene->Lighting.Ambient.B * 0x100)};
+	int diffuse[3] = {Math::CeilPOT((int)(scene->Lighting.Diffuse.R * 0x100)), Math::CeilPOT((int)(scene->Lighting.Diffuse.G * 0x100)), Math::CeilPOT((int)(scene->Lighting.Diffuse.B * 0x100))};
+	int specular[3] = {Math::CeilPOT((int)(scene->Lighting.Specular.R * 0x100)), Math::CeilPOT((int)(scene->Lighting.Specular.G * 0x100)), Math::CeilPOT((int)(scene->Lighting.Specular.B * 0x100))};
+
+	int ambientNormalY = normalY >> 10;
+	int reweightedNormal = (normalY >> 2) * (abs(normalY) >> 2);
+
+	int lit[3];
+	for (int i = 0; i < 3; i++) {
+		// Turn the powers of two into shifts
+		int diffuseShift = -1;
+		while (diffuse[i]) {
+			diffuse[i] >>= 1;
+			diffuseShift++;
+		}
+		int specularShift = -1;
+		while (specular[i]) {
+			specular[i] >>= 1;
+			specularShift++;
+		}
+
+		int col = (rgb[i] * (ambientNormalY + ambient[i])) >> diffuseShift;
+		int spec = reweightedNormal >> 6 >> specularShift;
+		if (spec < 0x00) {
+			spec = 0x00;
+		}
+		else if (spec > 0xFF) {
+			spec = 0xFF;
+		}
+		lit[i] = spec + col;
+	}
+
+	return ColorUtils::ToRGB(lit[0], lit[1], lit[2]);
 }
 
 void PolygonRenderer::BuildFrustumPlanes(float nearClippingPlane, float farClippingPlane) {
