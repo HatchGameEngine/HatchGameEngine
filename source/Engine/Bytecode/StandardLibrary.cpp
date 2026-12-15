@@ -15373,7 +15373,7 @@ VMValue Scene_SetLayerCustomRenderFunction(int argCount, VMValue* args, Uint32 t
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
-	if (args[0].Type == VAL_NULL) {
+	if (args[1].Type == VAL_NULL) {
 		Scene::Layers[index]->UsingCustomRenderFunction = false;
 	}
 	else {
