@@ -5908,7 +5908,7 @@ VMValue Draw_CircleStroke(int argCount, VMValue* args, Uint32 threadID) {
 	Graphics::StrokeCircle(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
 		GET_ARG(2, GetDecimal),
-		GET_ARG_OPT(3, GetDecimal, 1.0));
+		GET_ARG_OPT(3, GetDecimal, 0.0));
 	return NULL_VAL;
 }
 /***
