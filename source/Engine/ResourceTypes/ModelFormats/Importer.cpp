@@ -3,6 +3,7 @@
 #include <Engine/Math/Matrix4x4.h>
 #include <Engine/Rendering/3D.h>
 #include <Engine/ResourceTypes/ModelFormats/Importer.h>
+#include <Engine/Utilities/ColorUtils.h>
 #include <Engine/Utilities/StringUtils.h>
 
 vector<int> ModelImporter::MeshIDs;
@@ -156,7 +157,7 @@ Mesh* ModelImporter::LoadMesh(IModel* imodel, struct aiMesh* amesh) {
 			int g = (int)(amesh->mColors[0][v].g * 0xFF);
 			int b = (int)(amesh->mColors[0][v].b * 0xFF);
 			int a = (int)(amesh->mColors[0][v].a * 0xFF);
-			*color = a << 24 | r << 16 | g << 8 | b;
+			*color = ColorUtils::ToRGB(r, g, b, a);
 			color++;
 		}
 	}
