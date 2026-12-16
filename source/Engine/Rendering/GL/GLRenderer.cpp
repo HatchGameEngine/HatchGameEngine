@@ -35,6 +35,9 @@ GLuint GLRenderer::BufferCircleFill;
 GLuint GLRenderer::BufferCircleStroke;
 GLuint GLRenderer::BufferSquareFill;
 
+GL_Vec2 GL_CircleUnit[361];
+GL_Vec2 GL_ThickCircleVertices[361 * 2];
+
 Texture* GL_LastTexture = nullptr;
 
 GL_TextureData* GL_PaletteTexture = nullptr;
@@ -241,6 +244,7 @@ void GL_MakeShapeBuffers() {
 	for (int i = 0; i < 361; i++) {
 		verticesCircleStroke[i] =
 			GL_Vec3{(float)cos(i * M_PI / 180.0f), (float)sin(i * M_PI / 180.0f), 0.0f};
+		GL_CircleUnit[i] = GL_Vec2{verticesCircleStroke[i].x, verticesCircleStroke[i].y};
 	}
 	glGenBuffers(1, &GLRenderer::BufferCircleStroke);
 	glBindBuffer(GL_ARRAY_BUFFER, GLRenderer::BufferCircleStroke);
@@ -2856,6 +2860,28 @@ void GLRenderer::StrokeLine(float x1, float y1, float x2, float y2) {
 #endif
 }
 void GLRenderer::StrokeCircle(float x, float y, float rad, float thickness) {
+	if (thickness > 1.0f) {
+		float outer = rad + thickness * 0.5f;
+		float inner = outer - thickness;
+		if (inner <= 0.0f) {
+			GLRenderer::FillCircle(x, y, rad);
+			return;
+		}
+
+		for (int i = 0; i < 361; i++) {
+			GL_ThickCircleVertices[i * 2] = GL_Vec2{x + GL_CircleUnit[i].x * outer, y + GL_CircleUnit[i].y * outer};
+			GL_ThickCircleVertices[i * 2 + 1] = GL_Vec2{x + GL_CircleUnit[i].x * inner, y + GL_CircleUnit[i].y * inner};
+		}
+
+		GL_Predraw(NULL);
+
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		glVertexAttribPointer(CurrentShader->LocPosition, 2, GL_FLOAT, GL_FALSE, 0, GL_ThickCircleVertices);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 361 * 2);
+		CHECK_GL();
+		return;
+	}
+
 #ifdef GL_SUPPORTS_SMOOTHING
 	if (Graphics::SmoothStroke) {
 		glEnable(GL_LINE_SMOOTH);
