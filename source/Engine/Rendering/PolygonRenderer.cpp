@@ -67,6 +67,16 @@ void PolygonRenderer::BuildFrustumPlanes(float nearClippingPlane, float farClipp
 	NumFrustumPlanes = 2;
 }
 
+// Orthographic scenes are drawn straight from world space, so they skip the scene's projection
+Matrix4x4* PolygonRenderer::GetProjectionMatrix(Scene3D* scene) {
+	static Matrix4x4 identity = [] { Matrix4x4 mat; Matrix4x4::Identity(&mat); return mat; }();
+
+	if (scene->DrawMode & DrawMode_ORTHOGRAPHIC) {
+		return &identity;
+	}
+
+	return &scene->ProjectionMatrix;
+}
 bool PolygonRenderer::SetBuffers() {
 	VertexBuf = nullptr;
 	ScenePtr = nullptr;
@@ -92,7 +102,7 @@ bool PolygonRenderer::SetBuffers() {
 		VertexBuf = scene->Buffer;
 		ScenePtr = scene;
 		ViewMatrix = &scene->ViewMatrix;
-		ProjectionMatrix = &scene->ProjectionMatrix;
+		ProjectionMatrix = GetProjectionMatrix(scene);
 	}
 
 	return true;
@@ -426,7 +436,7 @@ void PolygonRenderer::DrawModel(IModel* model, Uint16 animation, Uint32 frame) {
 	}
 	rend.CurrentColor = CurrentColor;
 	rend.DoProjection = DoProjection;
-	rend.ClipFaces = DoProjection;
+	rend.ClipFaces = DoProjection && DoClipping;
 	rend.SetMatrices(ModelMatrix, ViewMatrix, ProjectionMatrix, NormalMatrix);
 	rend.DrawModel(model, animation, frame);
 }
@@ -456,7 +466,7 @@ void PolygonRenderer::DrawModelSkinned(IModel* model, Uint16 armature) {
 	}
 	rend.CurrentColor = CurrentColor;
 	rend.DoProjection = DoProjection;
-	rend.ClipFaces = DoProjection;
+	rend.ClipFaces = DoProjection && DoClipping;
 	rend.ArmaturePtr = model->Armatures[armature];
 	rend.SetMatrices(ModelMatrix, ViewMatrix, ProjectionMatrix, NormalMatrix);
 	rend.DrawModel(model, 0, 0);
