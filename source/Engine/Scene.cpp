@@ -152,7 +152,7 @@ Entity* Scene::CollisionEntity = NULL;
 CollisionSensor Scene::Sensors[6];
 float Scene::CollisionMinimumDistance = 14.0f;
 int Scene::LowCollisionTolerance = 8;
-int Scene::HighCollisionTolerance = 14;
+int Scene::HighCollisionTolerance = 15;
 int Scene::FloorAngleTolerance = 0x20;
 int Scene::WallAngleTolerance = 0x20;
 int Scene::RoofAngleTolerance = 0x20;
@@ -4626,7 +4626,15 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 		side = collisionSideH;
 	}
 
-	if (setValues && side != C_NONE) {
+	if (!setValues) {
+		if (side == C_TOP || side == C_BOTTOM) {
+			otherEntity->Y = collideY;
+		}
+		else if (side == C_LEFT || side == C_RIGHT) {
+			otherEntity->X = collideX;
+		}
+	}
+	else if (side != C_NONE) {
 		if (side == C_TOP || side == C_BOTTOM) {
 			otherEntity->Y = collideY;
 
@@ -5039,7 +5047,10 @@ void Scene::ProcessEntityMovement(Entity* entity, CollisionBox* outerBox, Collis
 				CollisionTolerance = HighCollisionTolerance;
 			}
 
-			UseCollisionOffset = entity->OnGround && entity->Angle == groundAngle && CollisionOuter.Bottom >= 14;
+			UseCollisionOffset = CollisionOuter.Bottom >= 14;
+			if (!UseCollisionOffset) {
+				CollisionTolerance = HighCollisionTolerance;
+			}
 
 			if (entity->OnGround) {
 				ProcessPathGrip();
@@ -5200,15 +5211,9 @@ void Scene::ProcessPathGrip() {
 			Sensors[3].Y += yVel;
 			if (CollisionEntity->GroundSpeed > 0.0f) {
 				CheckHorizontalCollision(&Sensors[3], true);
-				if (Sensors[3].Collided) {
-					Sensors[2].X = Sensors[3].X - 2.0f;
-				}
 			}
 			else if (CollisionEntity->GroundSpeed < 0.0f) {
 				CheckHorizontalCollision(&Sensors[3], false);
-				if (Sensors[3].Collided) {
-					Sensors[0].X = Sensors[3].X + 2.0f;
-				}
 			}
 
 			if (Sensors[3].Collided) {
@@ -5288,15 +5293,9 @@ void Scene::ProcessPathGrip() {
 			Sensors[3].Y += yVel;
 			if (CollisionEntity->GroundSpeed > 0.0f) {
 				CheckHorizontalCollision(&Sensors[3], false);
-				if (Sensors[3].Collided) {
-					Sensors[2].X = Sensors[3].X + 2.0f;
-				}
 			}
 			else if (CollisionEntity->GroundSpeed < 0.0f) {
 				CheckHorizontalCollision(&Sensors[3], true);
-				if (Sensors[3].Collided) {
-					Sensors[0].X = Sensors[3].X - 2.0f;
-				}
 			}
 
 			if (Sensors[3].Collided) {
@@ -5460,8 +5459,8 @@ void Scene::ProcessAirCollision(bool isUp) {
 		Sensors[1].Y = CollisionEntity->Y + offset;
 	}
 
-	Sensors[2].X = CollisionEntity->X + CollisionInner.Left;
-	Sensors[3].X = CollisionEntity->X + CollisionInner.Right;
+	Sensors[2].X = CollisionEntity->X + CollisionOuter.Left + 1.0f;
+	Sensors[3].X = CollisionEntity->X + CollisionOuter.Right - 2.0f;
 	Sensors[4].X = Sensors[2].X;
 	Sensors[5].X = Sensors[3].X;
 
@@ -5516,6 +5515,14 @@ void Scene::ProcessAirCollision(bool isUp) {
 			if (Sensors[0].Collided) {
 				movingRight = 2;
 			}
+			else if (CollisionEntity->SpeedX < 2.0f && offset != 0.0f) {
+				Sensors[0].Y -= offset * 2.0f;
+				CheckHorizontalCollision(&Sensors[0], true);
+				if (Sensors[0].Collided) {
+					movingRight = 2;
+				}
+				Sensors[0].Y += offset * 2.0f;
+			}
 		}
 		if (movingLeft == 1) {
 			Sensors[1].X += velX;
@@ -5524,6 +5531,14 @@ void Scene::ProcessAirCollision(bool isUp) {
 
 			if (Sensors[1].Collided) {
 				movingLeft = 2;
+			}
+			else if (CollisionEntity->SpeedX > -2.0f && offset != 0.0f) {
+				Sensors[1].Y -= offset * 2.0f;
+				CheckHorizontalCollision(&Sensors[1], false);
+				if (Sensors[1].Collided) {
+					movingLeft = 2;
+				}
+				Sensors[1].Y += offset * 2.0f;
 			}
 		}
 
@@ -5957,7 +5972,7 @@ void Scene::CheckVerticalCollision(CollisionSensor* sensor, bool isFloor) {
 
 		int cy = isFloor ? ((colY & -TileHeight) - TileHeight) : ((colY & -TileHeight) + TileHeight);
 		int step = isFloor ? TileHeight : -TileHeight;
-		for (int i = 0; i < 2; ++i, cy += step) {
+		for (int i = 0; i < 3; ++i, cy += step) {
 			if (cy < 0 || cy >= TileHeight * layer->Height) {
 				continue;
 			}
@@ -5976,12 +5991,13 @@ void Scene::CheckVerticalCollision(CollisionSensor* sensor, bool isFloor) {
 				continue;
 			}
 
-			int worldY = cy + mask - layer->OffsetY;
-			float distance = sensor->Y - worldY;
-			bool isPast = isFloor ? (distance >= 0.0f) : (distance <= 0.0f);
-			if (!isPast || abs(distance) > CollisionMinimumDistance) {
-				break;
+			int ty = cy + mask;
+			bool isPast = isFloor ? (colY >= ty) : (colY < ty);
+			if (!isPast || abs(colY - ty) > CollisionMinimumDistance) {
+				continue;
 			}
+
+			int worldY = ty - layer->OffsetY;
 
 			if (!found || (isFloor ? worldY < collidePos : worldY > collidePos)) {
 				found = true;
