@@ -21799,7 +21799,7 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	DEF_ENUM(DrawMode_FOG);
 	/***
     * \enum DrawMode_ORTHOGRAPHIC
-    * \desc (software-renderer only) Uses orthographic perspective projection.
+    * \desc Uses orthographic perspective projection.
     */
 	DEF_ENUM(DrawMode_ORTHOGRAPHIC);
 	/***

@@ -896,7 +896,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	int cy = (int)std::floor(currentView->Y);
 
 	bool doDepthTest = drawMode & DrawMode_DEPTH_TEST;
-	bool usePerspective = !(drawMode & DrawMode_ORTHOGRAPHIC);
+	bool usePerspective = !((scene->DrawMode | drawMode) & DrawMode_ORTHOGRAPHIC);
 
 	PolygonRasterizer::SetDepthTest(doDepthTest);
 
@@ -989,8 +989,8 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 #define PROJECT_X(pointX) PROJECT_X_WITH_Z(pointX, vertexZ)
 #define PROJECT_Y(pointY) PROJECT_Y_WITH_Z(pointY, vertexZ)
 
-#define ORTHO_X(pointX) pointX - (cx << 16) + widthHalfSubpx
-#define ORTHO_Y(pointY) pointY - (cy << 16) + heightHalfSubpx
+#define ORTHO_X(pointX) (pointX - (cx << 16))
+#define ORTHO_Y(pointY) (pointY - (cy << 16))
 
 		if (faceInfoPtr->DrawMode & DrawMode_FOG) {
 			PolygonRasterizer::SetUseFog(true);
@@ -1421,7 +1421,7 @@ bool SoftwareRenderer::SetupPolygonRenderer(Matrix4x4* modelMatrix, Matrix4x4* n
 	polygonRenderer.DrawMode =
 		polygonRenderer.ScenePtr != nullptr ? polygonRenderer.ScenePtr->DrawMode : 0;
 	polygonRenderer.DoProjection = polygonRenderer.ScenePtr != nullptr;
-	polygonRenderer.DoClipping = polygonRenderer.ScenePtr != nullptr;
+	polygonRenderer.DoClipping = polygonRenderer.ScenePtr != nullptr && !(polygonRenderer.DrawMode & DrawMode_ORTHOGRAPHIC);
 	polygonRenderer.ModelMatrix = modelMatrix;
 	polygonRenderer.NormalMatrix = normalMatrix;
 	polygonRenderer.CurrentColor = GetBlendColor();
@@ -1489,9 +1489,9 @@ void SoftwareRenderer::DrawVertexBuffer(Uint32 vertexBufferIndex,
 	rend.ScenePtr = scene;
 	rend.VertexBuf = vertexBuffer;
 	rend.DoProjection = true;
-	rend.DoClipping = true;
+	rend.DoClipping = !(scene->DrawMode & DrawMode_ORTHOGRAPHIC);
 	rend.ViewMatrix = &scene->ViewMatrix;
-	rend.ProjectionMatrix = &scene->ProjectionMatrix;
+	rend.ProjectionMatrix = PolygonRenderer::GetProjectionMatrix(scene);
 	rend.ModelMatrix = modelMatrix;
 	rend.NormalMatrix = normalMatrix;
 	rend.DrawMode = scene->DrawMode;
