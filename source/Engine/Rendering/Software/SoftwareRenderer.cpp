@@ -896,7 +896,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	int cy = (int)std::floor(currentView->Y);
 
 	bool doDepthTest = drawMode & DrawMode_DEPTH_TEST;
-	bool usePerspective = !(drawMode & DrawMode_ORTHOGRAPHIC);
+	bool usePerspective = !((scene->DrawMode | drawMode) & DrawMode_ORTHOGRAPHIC);
 
 	PolygonRasterizer::SetDepthTest(doDepthTest);
 
@@ -989,8 +989,8 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 #define PROJECT_X(pointX) PROJECT_X_WITH_Z(pointX, vertexZ)
 #define PROJECT_Y(pointY) PROJECT_Y_WITH_Z(pointY, vertexZ)
 
-#define ORTHO_X(pointX) pointX - (cx << 16) + widthHalfSubpx
-#define ORTHO_Y(pointY) pointY - (cy << 16) + heightHalfSubpx
+#define ORTHO_X(pointX) (pointX - (cx << 16))
+#define ORTHO_Y(pointY) (pointY - (cy << 16))
 
 		if (faceInfoPtr->DrawMode & DrawMode_FOG) {
 			PolygonRasterizer::SetUseFog(true);
