@@ -121,6 +121,7 @@ public:
 	static void Present();
 	static void SetBlendColor(float r, float g, float b, float a);
 	static void SetBlendMode(int srcC, int dstC, int srcA, int dstA);
+	static void SetBlendEquation(int equ);
 	static void SetTintColor(float r, float g, float b, float a);
 	static void SetTintMode(int mode);
 	static void SetTintEnabled(bool enabled);

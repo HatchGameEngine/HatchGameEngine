@@ -805,6 +805,12 @@ void GL_DrawTexture(Texture* texture,
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	CHECK_GL();
 }
+
+GLenum GL_GetBlendEquFromHatchEnum(int equ) {
+	GLenum f[] = { GL_FUNC_ADD, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT, GL_MIN, GL_MAX};
+	return f[equ];
+}
+
 GLenum GL_GetBlendFactorFromHatchEnum(int factor) {
 	switch (factor) {
 	case BlendFactor_ZERO:
@@ -1710,6 +1716,7 @@ void GLRenderer::SetGraphicsFunctions() {
 	// Draw mode setting functions
 	Graphics::Internal.SetBlendColor = GLRenderer::SetBlendColor;
 	Graphics::Internal.SetBlendMode = GLRenderer::SetBlendMode;
+	Graphics::Internal.SetBlendEquation = GLRenderer::SetBlendEquation;
 	Graphics::Internal.SetTintColor = GLRenderer::SetTintColor;
 	Graphics::Internal.SetTintMode = GLRenderer::SetTintMode;
 	Graphics::Internal.SetTintEnabled = GLRenderer::SetTintEnabled;
@@ -2718,6 +2725,12 @@ void GLRenderer::SetBlendMode(int srcC, int dstC, int srcA, int dstA) {
 		GL_GetBlendFactorFromHatchEnum(srcA),
 		GL_GetBlendFactorFromHatchEnum(dstA));
 }
+
+void GLRenderer::SetBlendEquation(int equ)
+{
+	glBlendEquationSeparate(GL_GetBlendEquFromHatchEnum(equ), GL_FUNC_ADD);
+}
+
 void GLRenderer::SetTintColor(float r, float g, float b, float a) {}
 void GLRenderer::SetTintMode(int mode) {}
 void GLRenderer::SetTintEnabled(bool enabled) {}

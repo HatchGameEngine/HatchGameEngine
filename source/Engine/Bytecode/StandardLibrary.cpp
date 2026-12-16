@@ -5239,6 +5239,26 @@ VMValue Draw_SetBlendColor(int argCount, VMValue* args, Uint32 threadID) {
 		GET_ARG(3, GetDecimal));
 	return NULL_VAL;
 }
+
+/***
+ * Draw.SetBlendEquation
+ * \desc Changes the equation of the blend mode. (Hardware Renderer only.)
+ * \param equation (<ref BlendEquation_*>): The desired blend equation.
+ * \ns Draw
+ */
+VMValue Draw_SetBlendEquation(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	
+	int equ = GET_ARG(0, GetInteger);
+	if (equ < 0 || equ > BlendEquation_MAX) {
+		OUT_OF_RANGE_ERROR("Blend mode equation", equ, 0, BlendEquation_MAX);
+		return NULL_VAL;
+	}
+	
+	Graphics::SetBlendEquation(equ);
+	return NULL_VAL;
+}
+
 /***
  * Draw.SetTextureBlend
  * \desc Sets whether to use color and alpha blending on sprites, images, and textures.
@@ -21645,6 +21665,7 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	DEF_NATIVE(Draw, SetBlendMode);
 	DEF_NATIVE(Draw, SetBlendFactor);
 	DEF_NATIVE(Draw, SetBlendFactorExtended);
+	DEF_NATIVE(Draw, SetBlendEquation);
 	DEF_NATIVE(Draw, SetCompareColor);
 	DEF_NATIVE(Draw, SetTintColor);
 	DEF_NATIVE(Draw, SetTintMode);
@@ -22059,6 +22080,36 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
     * \desc Blend factor: (1-Ad, 1-Ad, 1-Ad, 1-Ad)
     */
 	DEF_ENUM(BlendFactor_INV_DST_ALPHA);
+
+	/***
+	* \enum BlendEquation_ADD
+	* \desc Blend equation: Add
+	*/
+	DEF_ENUM(BlendEquation_ADD);
+
+	/***
+	* \enum BlendEquation_SUBTRACT
+	* \desc Blend equation: Subtract
+	*/
+	DEF_ENUM(BlendEquation_SUBTRACT);
+
+	/***
+	* \enum BlendEquation_REVERSE_SUBTRACT
+	* \desc Blend equation: Reversed Subtract
+	*/
+	DEF_ENUM(BlendEquation_REVERSE_SUBTRACT);
+
+	/***
+	* \enum BlendEquation_MIN
+	* \desc Blend equation: Min
+	*/
+	DEF_ENUM(BlendEquation_MIN);
+
+	/***
+	* \enum BlendEquation_MAX
+	* \desc Blend equation: Max
+	*/
+	DEF_ENUM(BlendEquation_MAX);
 
 	/***
 	* \enum ROTSTYLE_NONE
