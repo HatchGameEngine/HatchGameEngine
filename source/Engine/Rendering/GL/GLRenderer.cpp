@@ -2831,7 +2831,7 @@ void GLRenderer::StrokeLine(float x1, float y1, float x2, float y2) {
 #endif
 }
 void GLRenderer::StrokeCircle(float x, float y, float rad, float thickness) {
-	if (thickness >= 1.0f) {
+	if (thickness > 1.0f) {
 		float outer = rad + thickness * 0.5f;
 		float inner = outer - thickness;
 		if (inner <= 0.0f) {
