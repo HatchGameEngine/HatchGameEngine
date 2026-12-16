@@ -1294,6 +1294,13 @@ void Graphics::SetBlendMode(int blendMode) {
 			BlendFactor_INV_SRC_ALPHA);
 	}
 }
+
+void Graphics::SetBlendEquation(int equ) {
+	if (Graphics::GfxFunctions->SetBlendEquation) {
+		Graphics::GfxFunctions->SetBlendEquation(equ);
+	}
+}
+
 void Graphics::SetBlendMode(int srcC, int dstC, int srcA, int dstA) {
 	if (Graphics::GfxFunctions->SetBlendMode) {
 		Graphics::GfxFunctions->SetBlendMode(srcC, dstC, srcA, dstA);

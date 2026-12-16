@@ -89,6 +89,14 @@ enum {
 	BlendFactor_INV_DST_ALPHA = 9,
 };
 
+enum {
+	BlendEqu_ADD,
+	BlendEqu_SUBTRACT,
+	BlendEqu_REVERSE_SUBTRACT,
+	BlendEqu_MIN,
+	BlendEqu_MAX,
+};
+
 enum { TintMode_SRC_NORMAL, TintMode_DST_NORMAL, TintMode_SRC_BLEND, TintMode_DST_BLEND };
 
 enum { Filter_NONE, Filter_BLACK_AND_WHITE, Filter_INVERT };
