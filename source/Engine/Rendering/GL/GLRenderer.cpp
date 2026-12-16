@@ -3687,23 +3687,13 @@ void GLRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	modelMat = identity;
 
 	if ((scene->DrawMode | drawMode) & DrawMode_ORTHOGRAPHIC) {
-		Matrix4x4::Transpose(&projMat);
-		projMat.Values[3] = projMat.Values[7] = projMat.Values[11] = 0.0f;
-		projMat.Values[15] = 1.0f;
-
-		Matrix4x4 flip;
-		Matrix4x4::IdentityScale(&flip, 1.0f, -1.0f, -1.0f);
-		Matrix4x4::Multiply(&projMat, &projMat, &flip);
-
 		float flipY = currentView->UseDrawTarget ? 1.0f : -1.0f;
-		Matrix4x4 ortho;
-		Matrix4x4::Identity(&ortho);
-		ortho.Values[0] = 2.0f / currentView->Width;
-		ortho.Values[5] = flipY * 2.0f / currentView->Height;
-		ortho.Values[10] = 1.0f / scene->FarClippingPlane;
-		ortho.Values[12] = -currentView->X * 2.0f / currentView->Width;
-		ortho.Values[13] = -flipY * currentView->Y * 2.0f / currentView->Height;
-		Matrix4x4::Multiply(&projMat, &ortho, &projMat);
+		Matrix4x4::Identity(&projMat);
+		projMat.Values[0] = 2.0f / currentView->Width;
+		projMat.Values[5] = -flipY * 2.0f / currentView->Height;
+		projMat.Values[10] = -1.0f / 32768.0f;
+		projMat.Values[12] = -std::floor(currentView->X) * 2.0f / currentView->Width - 1.0f;
+		projMat.Values[13] = -flipY * (std::floor(currentView->Y) * 2.0f / currentView->Height + 1.0f);
 	}
 	else {
 		Matrix4x4::Translate(&identity, &identity, cx, cy, 0.0f);
