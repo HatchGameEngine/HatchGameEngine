@@ -90,11 +90,11 @@ enum {
 };
 
 enum {
-	BlendEqu_ADD,
-	BlendEqu_SUBTRACT,
-	BlendEqu_REVERSE_SUBTRACT,
-	BlendEqu_MIN,
-	BlendEqu_MAX,
+	BlendEquation_ADD,
+	BlendEquation_SUBTRACT,
+	BlendEquation_REVERSE_SUBTRACT,
+	BlendEquation_MIN,
+	BlendEquation_MAX,
 };
 
 enum { TintMode_SRC_NORMAL, TintMode_DST_NORMAL, TintMode_SRC_BLEND, TintMode_DST_BLEND };

@@ -5242,13 +5242,20 @@ VMValue Draw_SetBlendColor(int argCount, VMValue* args, Uint32 threadID) {
 
 /***
  * Draw.SetBlendEquation
- * \desc Changes the equation of a blend mode. (Hardware Renderer only.)
- * \param equation (BlendEqu): The equation of a blend mode
+ * \desc Changes the equation of the blend mode. (Hardware Renderer only.)
+ * \param equation (<ref BlendEquation_*>): The desired blend equation.
  * \ns Draw
  */
 VMValue Draw_SetBlendEquation(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
-	Graphics::SetBlendEquation(GET_ARG(0, GetInteger));
+	
+	int equ = GET_ARG(0, GetInteger);
+	if (equ < 0 || equ > BlendEquation_MAX) {
+		OUT_OF_RANGE_ERROR("Blend mode equation", equ, 0, BlendEquation_MAX);
+		return NULL_VAL;
+	}
+	
+	Graphics::SetBlendEquation(equ);
 	return NULL_VAL;
 }
 
@@ -22075,34 +22082,34 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	DEF_ENUM(BlendFactor_INV_DST_ALPHA);
 
 	/***
-	* \enum BlendEqu_ADD
+	* \enum BlendEquation_ADD
 	* \desc Blend equation: Add
 	*/
-	DEF_ENUM(BlendEqu_ADD);
+	DEF_ENUM(BlendEquation_ADD);
 
 	/***
-	* \enum BlendEqu_SUBTRACT
+	* \enum BlendEquation_SUBTRACT
 	* \desc Blend equation: Subtract
 	*/
-	DEF_ENUM(BlendEqu_SUBTRACT);
+	DEF_ENUM(BlendEquation_SUBTRACT);
 
 	/***
-	* \enum BlendEqu_REVERSE_SUBTRACT
+	* \enum BlendEquation_REVERSE_SUBTRACT
 	* \desc Blend equation: Reversed Subtract
 	*/
-	DEF_ENUM(BlendEqu_REVERSE_SUBTRACT);
+	DEF_ENUM(BlendEquation_REVERSE_SUBTRACT);
 
 	/***
-	* \enum BlendEqu_MIN
+	* \enum BlendEquation_MIN
 	* \desc Blend equation: Min
 	*/
-	DEF_ENUM(BlendEqu_MIN);
+	DEF_ENUM(BlendEquation_MIN);
 
 	/***
-	* \enum BlendEqu_MAX
+	* \enum BlendEquation_MAX
 	* \desc Blend equation: Max
 	*/
-	DEF_ENUM(BlendEqu_MAX);
+	DEF_ENUM(BlendEquation_MAX);
 
 	/***
 	* \enum ROTSTYLE_NONE
