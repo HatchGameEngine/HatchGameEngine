@@ -42,7 +42,6 @@ public:
 	static size_t AudioQueueMaxSize;
 
 	static void Init();
-	static void ClampParams(float& pan, float& speed, float& volume);
 	static void SetSound(int channel, ISound* sound);
 	static void SetSound(int channel,
 		ISound* sound,
@@ -82,7 +81,15 @@ public:
 	static void Lock();
 	static void Unlock();
 	static int GetFreeChannel();
+	static float GetChannelVolume(int channel);
+	static float GetChannelPanning(int channel);
+	static float GetChannelSpeed(int channel);
+	static float GetChannelFilterAmount(int channel);
 	static void AlterChannel(int channel, float pan, float speed, float volume);
+	static void SetChannelVolume(int channel, float volume);
+	static void SetChannelPanning(int channel, float pan);
+	static void SetChannelSpeed(int channel, float speed);
+	static void SetChannelFilterAmount(int channel, float amount);
 	static bool AudioIsPlaying(int channel);
 	static bool AudioIsPlaying(ISound* audio);
 	static void AudioUnpause(int channel);

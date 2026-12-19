@@ -105,26 +105,6 @@ void AudioManager::Init() {
 	AudioQueue = (Uint8*)Memory::Calloc(8, AudioQueueMaxSize);
 }
 
-void AudioManager::ClampParams(float& pan, float& speed, float& volume) {
-	if (pan < -1.0f) {
-		pan = -1.0f;
-	}
-	else if (pan > 1.0f) {
-		pan = 1.0f;
-	}
-
-	if (speed < 0.0f) {
-		speed = 0.0f;
-	}
-
-	if (volume > 1.0f) {
-		volume = 1.0f;
-	}
-	else if (volume < 0.0f) {
-		volume = 0.0f;
-	}
-}
-
 void AudioManager::SetSound(int channel, ISound* sound) {
 	AudioManager::SetSound(channel, sound, false, 0, 0.0f, 1.0f, 1.0f, nullptr);
 }
@@ -182,16 +162,14 @@ void AudioManager::PushMusic(ISound* music,
 		}
 	}
 
-	AudioManager::ClampParams(pan, speed, volume);
-
 	AudioChannel* newms = new AudioChannel();
 	newms->Audio = music;
 	newms->Playback = music->CreatePlayer();
 	newms->Loop = loop;
 	newms->LoopPoint = lp;
-	newms->Pan = pan;
-	newms->Speed = speed;
-	newms->Volume = volume;
+	newms->SetPanning(pan);
+	newms->SetSpeed(speed);
+	newms->SetVolume(volume);
 
 	int start_sample = (int)std::ceil(at * music->Format.freq);
 
@@ -287,10 +265,9 @@ void AudioManager::FadeOutMusic(double seconds) {
 void AudioManager::AlterMusic(float pan, float speed, float volume) {
 	AudioManager::Lock();
 	if (MusicStack.size() > 0) {
-		AudioManager::ClampParams(pan, speed, volume);
-		MusicStack[0]->Pan = pan;
-		MusicStack[0]->Speed = speed;
-		MusicStack[0]->Volume = volume;
+		MusicStack[0]->SetPanning(pan);
+		MusicStack[0]->SetSpeed(speed);
+		MusicStack[0]->SetVolume(volume);
 	}
 	AudioManager::Unlock();
 }
@@ -356,13 +333,72 @@ int AudioManager::GetFreeChannel() {
 	AudioManager::Unlock();
 	return channel;
 }
+float AudioManager::GetChannelVolume(int channel) {
+	float volume;
+
+	AudioManager::Lock();
+	volume = SoundArray[channel].GetVolume();
+	AudioManager::Unlock();
+	return volume;
+}
+float AudioManager::GetChannelPanning(int channel) {
+	float pan;
+
+	AudioManager::Lock();
+	pan = SoundArray[channel].GetPanning();
+	AudioManager::Unlock();
+	return pan;
+}
+float AudioManager::GetChannelSpeed(int channel) {
+	float speed;
+
+	AudioManager::Lock();
+	speed = SoundArray[channel].GetSpeed();
+	AudioManager::Unlock();
+	return speed;
+}
+float AudioManager::GetChannelFilterAmount(int channel) {
+	float amount;
+
+	AudioManager::Lock();
+	amount = SoundArray[channel].GetFilterAmount();
+	AudioManager::Unlock();
+	return amount;
+}
 void AudioManager::AlterChannel(int channel, float pan, float speed, float volume) {
 	AudioManager::Lock();
 	if (!SoundArray[channel].Stopped && !SoundArray[channel].Paused) {
-		AudioManager::ClampParams(pan, speed, volume);
-		SoundArray[channel].Pan = pan;
-		SoundArray[channel].Speed = speed;
-		SoundArray[channel].Volume = volume;
+		SoundArray[channel].SetPanning(pan);
+		SoundArray[channel].SetSpeed(speed);
+		SoundArray[channel].SetVolume(volume);
+	}
+	AudioManager::Unlock();
+}
+void AudioManager::SetChannelVolume(int channel, float volume) {
+	AudioManager::Lock();
+	if (!SoundArray[channel].Stopped) {
+		SoundArray[channel].SetVolume(volume);
+	}
+	AudioManager::Unlock();
+}
+void AudioManager::SetChannelPanning(int channel, float pan) {
+	AudioManager::Lock();
+	if (!SoundArray[channel].Stopped) {
+		SoundArray[channel].SetPanning(pan);
+	}
+	AudioManager::Unlock();
+}
+void AudioManager::SetChannelSpeed(int channel, float speed) {
+	AudioManager::Lock();
+	if (!SoundArray[channel].Stopped) {
+		SoundArray[channel].SetSpeed(speed);
+	}
+	AudioManager::Unlock();
+}
+void AudioManager::SetChannelFilterAmount(int channel, float amount) {
+	AudioManager::Lock();
+	if (!SoundArray[channel].Stopped) {
+		SoundArray[channel].SetFilterAmount(amount);
 	}
 	AudioManager::Unlock();
 }
@@ -559,7 +595,7 @@ int AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, flo
 
 	float effectTick = (double)DeviceFormat.samples / DeviceFormat.freq;
 
-	float volume = audio->Volume;
+	float volume = audio->GetVolume();
 
 	// Apply fade-in/out effect
 	if (audio->FadeEffect.Active) {
@@ -574,32 +610,28 @@ int AudioManager::UpdateChannel(AudioChannel* audio, Uint8* stream, int len, flo
 	// Do volume mixing
 	if (audio->VolumeEffect.Active) {
 		audio->VolumeEffect.Update(effectTick);
-		audio->Volume = Math::Clamp(audio->VolumeEffect.GetValue(), 0.0f, 1.0f);
+		audio->SetVolume(audio->VolumeEffect.GetValue());
 	}
 
 	// Do panning
 	if (audio->PanningEffect.Active) {
 		audio->PanningEffect.Update(effectTick);
-		audio->Pan = Math::Clamp(audio->PanningEffect.GetValue(), -1.0f, 1.0f);
+		audio->SetPanning(audio->PanningEffect.GetValue());
 	}
 
 	// Do speed changes
 	if (audio->SpeedEffect.Active) {
 		audio->SpeedEffect.Update(effectTick);
-		audio->Speed = audio->SpeedEffect.GetValue();
-
-		if (audio->Speed < 0.0f) {
-			audio->Speed = 0.0f;
-		}
+		audio->SetSpeed(audio->SpeedEffect.GetValue());
 	}
 
 	// Do filter amount changes
-	if (audio->Filter && audio->FilterAmountEffect.Active) {
+	if (audio->FilterAmountEffect.Active) {
 		audio->FilterAmountEffect.Update(effectTick);
-		audio->Filter->Amount = Math::Clamp(audio->FilterAmountEffect.GetValue(), 0.0f, 1.0f);
+		audio->SetFilterAmount(audio->FilterAmountEffect.GetValue());
 	}
 
-	return DoMixing(audio, stream, len, audio->Pan, volume * volumeMultiplier, audio->Speed);
+	return DoMixing(audio, stream, len, audio->GetPanning(), volume * volumeMultiplier, audio->GetSpeed());
 }
 
 int AudioManager::DoMixing(AudioChannel* audio,

@@ -45,6 +45,11 @@ struct AudioChannelEffect {
 };
 
 class AudioChannel {
+private:
+	float Speed = 1.0f;
+	float Pan = 0.0f;
+	float Volume = 0.0f;
+
 public:
 	ISound* Audio = nullptr;
 	AudioPlayback* Playback = nullptr;
@@ -52,10 +57,6 @@ public:
 	Uint32 LoopPoint = 0;
 	bool Paused = false;
 	bool Stopped = false;
-	float Speed = 1.0f;
-	float Pan = 0.0f;
-	float Volume = 0.0f;
-	float LowPass = 0.0f;
 	void* Origin = nullptr;
 	AudioFilter* Filter = nullptr;
 
@@ -72,12 +73,21 @@ public:
 	unsigned BufferIndex = 0;
 
 	void SetAudio(ISound* sound, bool loop, int loopPoint, float pan, float speed, float volume, void* origin);
-	void UpdatePlayer(SoundFormat* soundData);
+
 	void RefreshPosition();
 
 	float GetVolume();
+	float GetMixedVolume();
+	float GetPanning();
+	float GetSpeed();
+	float GetFilterAmount();
 	float GetDuration();
 	float GetPosition();
+
+	void SetVolume(float volume);
+	void SetPanning(float panning);
+	void SetSpeed(float speed);
+	void SetFilterAmount(float amount);
 
 	~AudioChannel();
 };
