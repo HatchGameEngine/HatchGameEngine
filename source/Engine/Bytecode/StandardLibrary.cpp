@@ -17362,6 +17362,7 @@ VMValue Sound_PlayMultiple(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt speed (decimal): Control the speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed. (default: `1.0`)
  * \paramOpt volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume. (default: `1.0`)
  * \paramOpt filterAmount (decimal): Controls the filter amount of the audio. Must be between 0.0 and 1.0. (default: `0.0`)
+ * \deprecated Use <ref SoundChannel.Play> instead.
  * \ns Sound
  */
 VMValue Sound_PlayAtChannel(int argCount, VMValue* args, Uint32 threadID) {
@@ -17408,6 +17409,7 @@ VMValue Sound_PlayAtChannel(int argCount, VMValue* args, Uint32 threadID) {
  * Sound.StopChannel
  * \desc Stops a channel.
  * \param channel (integer): The channel index to stop.
+ * \deprecated Use <ref SoundChannel.Stop> instead.
  * \ns Sound
  */
 VMValue Sound_StopChannel(int argCount, VMValue* args, Uint32 threadID) {
@@ -17424,6 +17426,7 @@ VMValue Sound_StopChannel(int argCount, VMValue* args, Uint32 threadID) {
  * Sound.PauseChannel
  * \desc Pauses a channel.
  * \param channel (integer): The channel index to pause.
+ * \deprecated Use <ref SoundChannel.Pause> instead.
  * \ns Sound
  */
 VMValue Sound_PauseChannel(int argCount, VMValue* args, Uint32 threadID) {
@@ -17440,6 +17443,7 @@ VMValue Sound_PauseChannel(int argCount, VMValue* args, Uint32 threadID) {
  * Sound.ResumeChannel
  * \desc Unpauses a paused channel.
  * \param channel (integer): The channel index to resume.
+ * \deprecated Use <ref SoundChannel.Resume> instead.
  * \ns Sound
  */
 VMValue Sound_ResumeChannel(int argCount, VMValue* args, Uint32 threadID) {
@@ -17453,152 +17457,13 @@ VMValue Sound_ResumeChannel(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
- * Sound.GetChannelVolume
- * \desc Gets the volume of the specified channel.
- * \param channel (integer): The channel index to get the volume of.
- * \return decimal Returns a decimal value.
- * \ns Sound
- */
-VMValue Sound_GetChannelVolume(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channel = GET_ARG(0, GetInteger);
-	if (channel < 0) {
-		THROW_ERROR("Invalid channel index %d.", channel);
-		return NULL_VAL;
-	}
-	float volume = AudioManager::GetChannelVolume(channel % AudioManager::SoundArrayLength);
-	return DECIMAL_VAL(volume);
-}
-/***
- * Sound.GetChannelPanning
- * \desc Gets the panning of the specified channel.
- * \param channel (integer): The channel index to get the panning of.
- * \return decimal Returns a decimal value.
- * \ns Sound
- */
-VMValue Sound_GetChannelPanning(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channel = GET_ARG(0, GetInteger);
-	if (channel < 0) {
-		THROW_ERROR("Invalid channel index %d.", channel);
-		return NULL_VAL;
-	}
-	float panning = AudioManager::GetChannelPanning(channel % AudioManager::SoundArrayLength);
-	return DECIMAL_VAL(panning);
-}
-/***
- * Sound.GetChannelSpeed
- * \desc Sets the speed of the specified channel.
- * \param channel (integer): The channel index to get the speed of.
- * \return decimal Returns a decimal value.
- * \ns Sound
- */
-VMValue Sound_GetChannelSpeed(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channel = GET_ARG(0, GetInteger);
-	if (channel < 0) {
-		THROW_ERROR("Invalid channel index %d.", channel);
-		return NULL_VAL;
-	}
-	float speed = AudioManager::GetChannelSpeed(channel % AudioManager::SoundArrayLength);
-	return DECIMAL_VAL(speed);
-}
-/***
- * Sound.GetChannelFilterAmount
- * \desc Sets the filter amount of the specified channel.
- * \param channel (integer): The channel index to get the filter amount of.
- * \return decimal Returns a decimal value.
- * \ns Sound
- */
-VMValue Sound_GetChannelFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channel = GET_ARG(0, GetInteger);
-	if (channel < 0) {
-		THROW_ERROR("Invalid channel index %d.", channel);
-		return NULL_VAL;
-	}
-	float amount = AudioManager::GetChannelFilterAmount(channel % AudioManager::SoundArrayLength);
-	return DECIMAL_VAL(amount);
-}
-/***
- * Sound.SetChannelVolume
- * \desc Sets the volume of the specified channel.
- * \param channel (integer): The channel index to alter.
- * \param volume (decimal): The volume of the channel. 0.0 is muted, 1.0 is normal volume.
- * \ns Sound
- */
-VMValue Sound_SetChannelVolume(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(2);
-	int channel = GET_ARG(0, GetInteger);
-	float volume = GET_ARG(1, GetDecimal);
-	if (channel < 0) {
-		THROW_ERROR("Invalid channel index %d.", channel);
-		return NULL_VAL;
-	}
-	AudioManager::SetChannelVolume(channel % AudioManager::SoundArrayLength, volume);
-	return NULL_VAL;
-}
-/***
- * Sound.SetChannelPanning
- * \desc Sets the panning of the specified channel.
- * \param channel (integer): The channel index to alter.
- * \param panning (decimal): The panning of the channel. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
- * \ns Sound
- */
-VMValue Sound_SetChannelPanning(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(2);
-	int channel = GET_ARG(0, GetInteger);
-	float panning = GET_ARG(1, GetDecimal);
-	if (channel < 0) {
-		THROW_ERROR("Invalid channel index %d.", channel);
-		return NULL_VAL;
-	}
-	AudioManager::SetChannelPanning(channel % AudioManager::SoundArrayLength, panning);
-	return NULL_VAL;
-}
-/***
- * Sound.SetChannelSpeed
- * \desc Sets the speed of the specified channel.
- * \param channel (integer): The channel index to alter.
- * \param speed (decimal): The speed of the channel. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed.
- * \ns Sound
- */
-VMValue Sound_SetChannelSpeed(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(2);
-	int channel = GET_ARG(0, GetInteger);
-	float speed = GET_ARG(1, GetDecimal);
-	if (channel < 0) {
-		THROW_ERROR("Invalid channel index %d.", channel);
-		return NULL_VAL;
-	}
-	AudioManager::SetChannelSpeed(channel % AudioManager::SoundArrayLength, speed);
-	return NULL_VAL;
-}
-/***
- * Sound.SetChannelFilterAmount
- * \desc Sets the filter amount of the specified channel.
- * \param channel (integer): The channel index to alter.
- * \param filter (decimal): The filter amount of the channel.
- * \ns Sound
- */
-VMValue Sound_SetChannelFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(2);
-	int channel = GET_ARG(0, GetInteger);
-	float amount = GET_ARG(1, GetDecimal);
-	if (channel < 0) {
-		THROW_ERROR("Invalid channel index %d.", channel);
-		return NULL_VAL;
-	}
-	AudioManager::SetChannelFilterAmount(channel % AudioManager::SoundArrayLength, amount);
-	return NULL_VAL;
-}
-/***
  * Sound.AlterChannel
  * \desc Alters the playback conditions of the specified channel.
  * \param channel (integer): The channel index to alter.
  * \param panning (decimal): Control the panning of the sound. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
  * \param speed (decimal): Control the speed of the sound. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed.
  * \param volume (decimal): Controls the volume of the sound. 0.0 is muted, 1.0 is normal volume.
+ * \deprecated Use <ref SoundChannel.SetPanning>, <ref SoundChannel.SetSpeed>, and <ref SoundChannel.SetVolume> instead.
  * \ns Sound
  */
 VMValue Sound_AlterChannel(int argCount, VMValue* args, Uint32 threadID) {
@@ -17616,364 +17481,10 @@ VMValue Sound_AlterChannel(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
- * Sound.TweenChannelVolume
- * \desc Gradually changes the volume of the specified channel. This overrides any volume change effects, except fade outs.
- * \param channel (integer): The channel index.
- * \param volume (decimal): The target volume of the audio. 0.0 is muted, 1.0 is normal volume.
- * \param seconds (decimal): The time period to change the volume, in seconds.
- * \ns Sound
- */
-/***
- * Sound.TweenChannelVolume
- * \desc Gradually changes the volume of the specified channel. This overrides any volume change effects, except fade outs.
- * \param channel (integer): The channel index.
- * \param from (decimal): The start volume.
- * \param to (decimal): The end volume.
- * \param seconds (decimal): The time period to change the volume, in seconds.
- * \ns Sound
- */
-VMValue Sound_TweenChannelVolume(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_AT_LEAST_ARGCOUNT(3);
-
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	float from, to, seconds;
-	if (argCount >= 4) {
-		from = GET_ARG(1, GetDecimal);
-		to = GET_ARG(2, GetDecimal);
-		seconds = GET_ARG(3, GetDecimal);
-	}
-	else {
-		to = GET_ARG(1, GetDecimal);
-		seconds = GET_ARG(2, GetDecimal);
-	}
-
-	if (seconds < 0.0f) {
-		seconds = 0.0f;
-	}
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	if (!channel->Stopped) {
-		if (argCount < 4) {
-			from = channel->GetVolume();
-		}
-		channel->VolumeEffect.Set(from, to, seconds);
-	}
-	AudioManager::Unlock();
-	return NULL_VAL;
-}
-/***
- * Sound.TweenChannelPanning
- * \desc Gradually changes the panning of the specified channel. This overrides any panning change effects.
- * \param channel (integer): The channel index.
- * \param panning (decimal): The target panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
- * \param seconds (decimal): The time period to change the panning, in seconds.
- * \ns Sound
- */
-/***
- * Sound.TweenChannelPanning
- * \desc Gradually changes the panning of the specified channel. This overrides any panning change effects.
- * \param channel (integer): The channel index.
- * \param from (decimal): The start panning.
- * \param to (decimal): The end panning.
- * \param seconds (decimal): The time period to change the panning, in seconds.
- * \ns Sound
- */
-VMValue Sound_TweenChannelPanning(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_AT_LEAST_ARGCOUNT(3);
-
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	float from, to, seconds;
-	if (argCount >= 4) {
-		from = GET_ARG(1, GetDecimal);
-		to = GET_ARG(2, GetDecimal);
-		seconds = GET_ARG(3, GetDecimal);
-	}
-	else {
-		to = GET_ARG(1, GetDecimal);
-		seconds = GET_ARG(2, GetDecimal);
-	}
-
-	if (seconds < 0.0f) {
-		seconds = 0.0f;
-	}
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	if (!channel->Stopped) {
-		if (argCount < 4) {
-			from = channel->GetPanning();
-		}
-		channel->PanningEffect.Set(from, to, seconds);
-	}
-	AudioManager::Unlock();
-	return NULL_VAL;
-}
-/***
- * Sound.TweenChannelSpeed
- * \desc Gradually changes the speed of the specified channel. This overrides any speed change effects.
- * \param channel (integer): The channel index.
- * \param speed (decimal): The target speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed.
- * \param seconds (decimal): The time period to change the speed, in seconds.
- * \ns Sound
- */
-/***
- * Sound.TweenChannelSpeed
- * \desc Gradually changes the speed of the specified channel. This overrides any speed change effects.
- * \param channel (integer): The channel index.
- * \param from (decimal): The start speed.
- * \param to (decimal): The end speed.
- * \param seconds (decimal): The time period to change the speed, in seconds.
- * \ns Sound
- */
-VMValue Sound_TweenChannelSpeed(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_AT_LEAST_ARGCOUNT(3);
-
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	float from, to, seconds;
-	if (argCount >= 4) {
-		from = GET_ARG(1, GetDecimal);
-		to = GET_ARG(2, GetDecimal);
-		seconds = GET_ARG(3, GetDecimal);
-	}
-	else {
-		to = GET_ARG(1, GetDecimal);
-		seconds = GET_ARG(2, GetDecimal);
-	}
-
-	if (seconds < 0.0f) {
-		seconds = 0.0f;
-	}
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	if (!channel->Stopped) {
-		if (argCount < 4) {
-			from = channel->GetSpeed();
-		}
-		channel->SpeedEffect.Set(from, to, seconds);
-	}
-	AudioManager::Unlock();
-	return NULL_VAL;
-}
-/***
- * Sound.TweenChannelFilterAmount
- * \desc Gradually changes the filter amount of the specified channel. This overrides any filter amount change effects.
- * \param channel (integer): The channel index.
- * \param filter (decimal): The target filter amount of the audio.
- * \param seconds (decimal): The time period to change the filter amount, in seconds.
- * \ns Sound
- */
-/***
- * Sound.TweenChannelFilterAmount
- * \desc Gradually changes the filter amount of the specified channel. This overrides any filter amount change effects.
- * \param channel (integer): The channel index.
- * \param from (decimal): The start filter amount.
- * \param to (decimal): The end filter amount.
- * \param seconds (decimal): The time period to change the filter amount, in seconds.
- * \ns Sound
- */
-VMValue Sound_TweenChannelFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_AT_LEAST_ARGCOUNT(3);
-
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	float from, to, seconds;
-	if (argCount >= 4) {
-		from = GET_ARG(1, GetDecimal);
-		to = GET_ARG(2, GetDecimal);
-		seconds = GET_ARG(3, GetDecimal);
-	}
-	else {
-		to = GET_ARG(1, GetDecimal);
-		seconds = GET_ARG(2, GetDecimal);
-	}
-
-	if (seconds < 0.0f) {
-		seconds = 0.0f;
-	}
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	if (!channel->Stopped) {
-		if (channel->Filter == nullptr) {
-			channel->Filter = new AudioFilter();
-		}
-		if (argCount < 4) {
-			from = channel->GetFilterAmount();
-		}
-		channel->FilterAmountEffect.Set(from, to, seconds);
-	}
-	AudioManager::Unlock();
-	return NULL_VAL;
-}
-/***
- * Sound.IsTweeningChannelVolume
- * \desc Checks if there is a volume change effect on the specified channel.
- * \param channel (integer): The channel index.
- * \return boolean Returns a boolean value.
- * \ns Sound
- */
-VMValue Sound_IsTweeningChannelVolume(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	bool isTweening = false;
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	if (!channel->Stopped) {
-		isTweening = channel->VolumeEffect.Active;
-	}
-	AudioManager::Unlock();
-	return INTEGER_VAL(isTweening);
-}
-/***
- * Sound.IsTweeningChannelPanning
- * \desc Checks if there is a panning change effect on the specified channel.
- * \param channel (integer): The channel index.
- * \return boolean Returns a boolean value.
- * \ns Sound
- */
-VMValue Sound_IsTweeningChannelPanning(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	bool isTweening = false;
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	if (!channel->Stopped) {
-		isTweening = channel->PanningEffect.Active;
-	}
-	AudioManager::Unlock();
-	return INTEGER_VAL(isTweening);
-}
-/***
- * Sound.IsTweeningChannelSpeed
- * \desc Checks if there is a speed change effect on the specified channel.
- * \param channel (integer): The channel index.
- * \return boolean Returns a boolean value.
- * \ns Sound
- */
-VMValue Sound_IsTweeningChannelSpeed(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	bool isTweening = false;
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	if (!channel->Stopped) {
-		isTweening = channel->SpeedEffect.Active;
-	}
-	AudioManager::Unlock();
-	return INTEGER_VAL(isTweening);
-}
-/***
- * Sound.IsTweeningChannelFilterAmount
- * \desc Checks if there is a filter amount change effect on the specified channel.
- * \param channel (integer): The channel index.
- * \return boolean Returns a boolean value.
- * \ns Sound
- */
-VMValue Sound_IsTweeningChannelFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	bool isTweening = false;
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	if (!channel->Stopped) {
-		isTweening = channel->FilterAmountEffect.Active;
-	}
-	AudioManager::Unlock();
-	return INTEGER_VAL(isTweening);
-}
-/***
- * Sound.StopTweeningChannelVolume
- * \desc Interrupts the channel's volume change effect.
- * \param channel (integer): The channel index.
- * \ns Sound
- */
-VMValue Sound_StopTweeningChannelVolume(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	channel->VolumeEffect.Active = false;
-	AudioManager::Unlock();
-	return NULL_VAL;
-}
-/***
- * Sound.StopTweeningChannelPanning
- * \desc Interrupts the channel's panning change effect.
- * \param channel (integer): The channel index.
- * \ns Sound
- */
-VMValue Sound_StopTweeningChannelPanning(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	channel->PanningEffect.Active = false;
-	AudioManager::Unlock();
-	return NULL_VAL;
-}
-/***
- * Sound.StopTweeningChannelSpeed
- * \desc Interrupts the channel's speed change effect.
- * \param channel (integer): The channel index.
- * \ns Sound
- */
-VMValue Sound_StopTweeningChannelSpeed(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	channel->SpeedEffect.Active = false;
-	AudioManager::Unlock();
-	return NULL_VAL;
-}
-/***
- * Sound.StopTweeningChannelFilterAmount
- * \desc Interrupts the channel's filter amount change effect.
- * \param channel (integer): The channel index.
- * \ns Sound
- */
-VMValue Sound_StopTweeningChannelFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(1);
-	int channelIndex = GET_ARG(0, GetInteger);
-	channelIndex %= AudioManager::SoundArrayLength;
-
-	AudioManager::Lock();
-	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
-	channel->FilterAmountEffect.Active = false;
-	AudioManager::Unlock();
-	return NULL_VAL;
-}
-/***
  * Sound.GetFreeChannel
  * \desc Gets the first channel index that is not currently playing any sound.
  * \return integer Returns the available channel index, or `-1` if no channel was available.
+ * \deprecated Use <ref SoundChannel.GetFree> instead.
  * \ns Sound
  */
 VMValue Sound_GetFreeChannel(int argCount, VMValue* args, Uint32 threadID) {
@@ -17982,8 +17493,10 @@ VMValue Sound_GetFreeChannel(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Sound.IsChannelFree
- * \desc Checks whether a channel is currently playing any sound.
+ * \desc Checks whether a channel is not currently playing any sound.
  * \param sound (integer): The channel index.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref SoundChannel.IsFree> instead.
  * \ns Sound
  */
 VMValue Sound_IsChannelFree(int argCount, VMValue* args, Uint32 threadID) {
@@ -18028,6 +17541,629 @@ VMValue Sound_SetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
 		audio->LoopPoint = loopPoint;
 	}
 	return NULL_VAL;
+}
+// #endregion
+
+// #region SoundChannel
+/***
+ * SoundChannel.PlayAtChannel
+ * \desc Plays or loops a sound at the specified channel.
+ * \param channel (integer): The channel index.
+ * \param sound (integer): The sound index to play.
+ * \paramOpt loopPoint (integer): Loop point in samples. Use <ref AUDIO_LOOP_NONE> to play the sound once or <ref AUDIO_LOOP_DEFAULT> to use the audio file's metadata. (default: <ref AUDIO_LOOP_DEFAULT>)
+ * \paramOpt panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it. (default: `0.0`)
+ * \paramOpt speed (decimal): Control the speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed. (default: `1.0`)
+ * \paramOpt volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume. (default: `1.0`)
+ * \paramOpt filterAmount (decimal): Controls the filter amount of the audio. Must be between 0.0 and 1.0. (default: `0.0`)
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_Play(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(2);
+	int channel = GET_ARG(0, GetInteger);
+	ISound* audio = GET_ARG(1, GetSound);
+	int loopPoint = IS_NULL(args[2]) ? AUDIO_LOOP_DEFAULT
+					 : GET_ARG_OPT(2, GetInteger, AUDIO_LOOP_DEFAULT);
+	float panning = GET_ARG_OPT(3, GetDecimal, 0.0);
+	float speed = GET_ARG_OPT(4, GetDecimal, 1.0f);
+	float volume = GET_ARG_OPT(5, GetDecimal, 1.0f);
+	float filterAmount = GET_ARG_OPT(6, GetDecimal, 0.0f);
+
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+
+	if (loopPoint < AUDIO_LOOP_NONE) {
+		THROW_ERROR(
+			"Audio loop point value should be AUDIO_LOOP_DEFAULT, AUDIO_LOOP_NONE, or a number higher than zero, received %d",
+			loopPoint);
+		return NULL_VAL;
+	}
+
+	if (loopPoint == AUDIO_LOOP_DEFAULT) {
+		loopPoint = audio->LoopPoint;
+	}
+
+	if (audio) {
+		AudioManager::SetSound(channel % AudioManager::SoundArrayLength,
+			audio,
+			loopPoint >= 0,
+			loopPoint >= 0 ? loopPoint : 0,
+			panning,
+			speed,
+			volume,
+			filterAmount,
+			nullptr);
+	}
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.Stop
+ * \desc Stops a channel.
+ * \param channel (integer): The channel index to stop.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_Stop(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channel = GET_ARG(0, GetInteger);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	AudioManager::AudioStop(channel % AudioManager::SoundArrayLength);
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.Pause
+ * \desc Pauses a channel.
+ * \param channel (integer): The channel index to pause.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_Pause(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channel = GET_ARG(0, GetInteger);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	AudioManager::AudioPause(channel % AudioManager::SoundArrayLength);
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.Resume
+ * \desc Unpauses a paused channel.
+ * \param channel (integer): The channel index to resume.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_Resume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channel = GET_ARG(0, GetInteger);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	AudioManager::AudioUnpause(channel % AudioManager::SoundArrayLength);
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.GetVolume
+ * \desc Gets the volume of the specified channel.
+ * \param channel (integer): The channel index to get the volume of.
+ * \return decimal Returns a decimal value.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_GetVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channel = GET_ARG(0, GetInteger);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	float volume = AudioManager::GetChannelVolume(channel % AudioManager::SoundArrayLength);
+	return DECIMAL_VAL(volume);
+}
+/***
+ * SoundChannel.GetPanning
+ * \desc Gets the panning of the specified channel.
+ * \param channel (integer): The channel index to get the panning of.
+ * \return decimal Returns a decimal value.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_GetPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channel = GET_ARG(0, GetInteger);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	float panning = AudioManager::GetChannelPanning(channel % AudioManager::SoundArrayLength);
+	return DECIMAL_VAL(panning);
+}
+/***
+ * SoundChannel.GetSpeed
+ * \desc Sets the speed of the specified channel.
+ * \param channel (integer): The channel index to get the speed of.
+ * \return decimal Returns a decimal value.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_GetSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channel = GET_ARG(0, GetInteger);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	float speed = AudioManager::GetChannelSpeed(channel % AudioManager::SoundArrayLength);
+	return DECIMAL_VAL(speed);
+}
+/***
+ * SoundChannel.GetFilterAmount
+ * \desc Sets the filter amount of the specified channel.
+ * \param channel (integer): The channel index to get the filter amount of.
+ * \return decimal Returns a decimal value.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_GetFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channel = GET_ARG(0, GetInteger);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	float amount = AudioManager::GetChannelFilterAmount(channel % AudioManager::SoundArrayLength);
+	return DECIMAL_VAL(amount);
+}
+/***
+ * SoundChannel.SetVolume
+ * \desc Sets the volume of the specified channel.
+ * \param channel (integer): The channel index to alter.
+ * \param volume (decimal): The volume of the channel. 0.0 is muted, 1.0 is normal volume.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_SetVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	int channel = GET_ARG(0, GetInteger);
+	float volume = GET_ARG(1, GetDecimal);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	AudioManager::SetChannelVolume(channel % AudioManager::SoundArrayLength, volume);
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.SetPanning
+ * \desc Sets the panning of the specified channel.
+ * \param channel (integer): The channel index to alter.
+ * \param panning (decimal): The panning of the channel. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_SetPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	int channel = GET_ARG(0, GetInteger);
+	float panning = GET_ARG(1, GetDecimal);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	AudioManager::SetChannelPanning(channel % AudioManager::SoundArrayLength, panning);
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.SetSpeed
+ * \desc Sets the speed of the specified channel.
+ * \param channel (integer): The channel index to alter.
+ * \param speed (decimal): The speed of the channel. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_SetSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	int channel = GET_ARG(0, GetInteger);
+	float speed = GET_ARG(1, GetDecimal);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	AudioManager::SetChannelSpeed(channel % AudioManager::SoundArrayLength, speed);
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.SetFilterAmount
+ * \desc Sets the filter amount of the specified channel.
+ * \param channel (integer): The channel index to alter.
+ * \param filter (decimal): The filter amount of the channel.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_SetFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	int channel = GET_ARG(0, GetInteger);
+	float amount = GET_ARG(1, GetDecimal);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	AudioManager::SetChannelFilterAmount(channel % AudioManager::SoundArrayLength, amount);
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.TweenVolume
+ * \desc Gradually changes the volume of the specified channel. This overrides any volume change effects, except fade outs.
+ * \param channel (integer): The channel index.
+ * \param volume (decimal): The target volume of the audio. 0.0 is muted, 1.0 is normal volume.
+ * \param seconds (decimal): The time period to change the volume, in seconds.
+ * \ns SoundChannel
+ */
+/***
+ * SoundChannel.TweenVolume
+ * \desc Gradually changes the volume of the specified channel. This overrides any volume change effects, except fade outs.
+ * \param channel (integer): The channel index.
+ * \param from (decimal): The start volume.
+ * \param to (decimal): The end volume.
+ * \param seconds (decimal): The time period to change the volume, in seconds.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_TweenVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(3);
+
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	float from, to, seconds;
+	if (argCount >= 4) {
+		from = GET_ARG(1, GetDecimal);
+		to = GET_ARG(2, GetDecimal);
+		seconds = GET_ARG(3, GetDecimal);
+	}
+	else {
+		to = GET_ARG(1, GetDecimal);
+		seconds = GET_ARG(2, GetDecimal);
+	}
+
+	if (seconds < 0.0f) {
+		seconds = 0.0f;
+	}
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	if (!channel->Stopped) {
+		if (argCount < 4) {
+			from = channel->GetVolume();
+		}
+		channel->VolumeEffect.Set(from, to, seconds);
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.TweenPanning
+ * \desc Gradually changes the panning of the specified channel. This overrides any panning change effects.
+ * \param channel (integer): The channel index.
+ * \param panning (decimal): The target panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
+ * \param seconds (decimal): The time period to change the panning, in seconds.
+ * \ns SoundChannel
+ */
+/***
+ * SoundChannel.TweenPanning
+ * \desc Gradually changes the panning of the specified channel. This overrides any panning change effects.
+ * \param channel (integer): The channel index.
+ * \param from (decimal): The start panning.
+ * \param to (decimal): The end panning.
+ * \param seconds (decimal): The time period to change the panning, in seconds.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_TweenPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(3);
+
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	float from, to, seconds;
+	if (argCount >= 4) {
+		from = GET_ARG(1, GetDecimal);
+		to = GET_ARG(2, GetDecimal);
+		seconds = GET_ARG(3, GetDecimal);
+	}
+	else {
+		to = GET_ARG(1, GetDecimal);
+		seconds = GET_ARG(2, GetDecimal);
+	}
+
+	if (seconds < 0.0f) {
+		seconds = 0.0f;
+	}
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	if (!channel->Stopped) {
+		if (argCount < 4) {
+			from = channel->GetPanning();
+		}
+		channel->PanningEffect.Set(from, to, seconds);
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.TweenSpeed
+ * \desc Gradually changes the speed of the specified channel. This overrides any speed change effects.
+ * \param channel (integer): The channel index.
+ * \param speed (decimal): The target speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed.
+ * \param seconds (decimal): The time period to change the speed, in seconds.
+ * \ns SoundChannel
+ */
+/***
+ * SoundChannel.TweenSpeed
+ * \desc Gradually changes the speed of the specified channel. This overrides any speed change effects.
+ * \param channel (integer): The channel index.
+ * \param from (decimal): The start speed.
+ * \param to (decimal): The end speed.
+ * \param seconds (decimal): The time period to change the speed, in seconds.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_TweenSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(3);
+
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	float from, to, seconds;
+	if (argCount >= 4) {
+		from = GET_ARG(1, GetDecimal);
+		to = GET_ARG(2, GetDecimal);
+		seconds = GET_ARG(3, GetDecimal);
+	}
+	else {
+		to = GET_ARG(1, GetDecimal);
+		seconds = GET_ARG(2, GetDecimal);
+	}
+
+	if (seconds < 0.0f) {
+		seconds = 0.0f;
+	}
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	if (!channel->Stopped) {
+		if (argCount < 4) {
+			from = channel->GetSpeed();
+		}
+		channel->SpeedEffect.Set(from, to, seconds);
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.TweenFilterAmount
+ * \desc Gradually changes the filter amount of the specified channel. This overrides any filter amount change effects.
+ * \param channel (integer): The channel index.
+ * \param filter (decimal): The target filter amount of the audio.
+ * \param seconds (decimal): The time period to change the filter amount, in seconds.
+ * \ns SoundChannel
+ */
+/***
+ * SoundChannel.TweenFilterAmount
+ * \desc Gradually changes the filter amount of the specified channel. This overrides any filter amount change effects.
+ * \param channel (integer): The channel index.
+ * \param from (decimal): The start filter amount.
+ * \param to (decimal): The end filter amount.
+ * \param seconds (decimal): The time period to change the filter amount, in seconds.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_TweenFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_AT_LEAST_ARGCOUNT(3);
+
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	float from, to, seconds;
+	if (argCount >= 4) {
+		from = GET_ARG(1, GetDecimal);
+		to = GET_ARG(2, GetDecimal);
+		seconds = GET_ARG(3, GetDecimal);
+	}
+	else {
+		to = GET_ARG(1, GetDecimal);
+		seconds = GET_ARG(2, GetDecimal);
+	}
+
+	if (seconds < 0.0f) {
+		seconds = 0.0f;
+	}
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	if (!channel->Stopped) {
+		if (channel->Filter == nullptr) {
+			channel->Filter = new AudioFilter();
+		}
+		if (argCount < 4) {
+			from = channel->GetFilterAmount();
+		}
+		channel->FilterAmountEffect.Set(from, to, seconds);
+	}
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.IsTweeningVolume
+ * \desc Checks if there is a volume change effect on the specified channel.
+ * \param channel (integer): The channel index.
+ * \return boolean Returns a boolean value.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_IsTweeningVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	bool isTweening = false;
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	if (!channel->Stopped) {
+		isTweening = channel->VolumeEffect.Active;
+	}
+	AudioManager::Unlock();
+	return INTEGER_VAL(isTweening);
+}
+/***
+ * SoundChannel.IsTweeningPanning
+ * \desc Checks if there is a panning change effect on the specified channel.
+ * \param channel (integer): The channel index.
+ * \return boolean Returns a boolean value.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_IsTweeningPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	bool isTweening = false;
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	if (!channel->Stopped) {
+		isTweening = channel->PanningEffect.Active;
+	}
+	AudioManager::Unlock();
+	return INTEGER_VAL(isTweening);
+}
+/***
+ * SoundChannel.IsTweeningSpeed
+ * \desc Checks if there is a speed change effect on the specified channel.
+ * \param channel (integer): The channel index.
+ * \return boolean Returns a boolean value.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_IsTweeningSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	bool isTweening = false;
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	if (!channel->Stopped) {
+		isTweening = channel->SpeedEffect.Active;
+	}
+	AudioManager::Unlock();
+	return INTEGER_VAL(isTweening);
+}
+/***
+ * SoundChannel.IsTweeningFilterAmount
+ * \desc Checks if there is a filter amount change effect on the specified channel.
+ * \param channel (integer): The channel index.
+ * \return boolean Returns a boolean value.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_IsTweeningFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	bool isTweening = false;
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	if (!channel->Stopped) {
+		isTweening = channel->FilterAmountEffect.Active;
+	}
+	AudioManager::Unlock();
+	return INTEGER_VAL(isTweening);
+}
+/***
+ * SoundChannel.StopTweeningVolume
+ * \desc Interrupts the channel's volume change effect.
+ * \param channel (integer): The channel index.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_StopTweeningVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	channel->VolumeEffect.Active = false;
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.StopTweeningPanning
+ * \desc Interrupts the channel's panning change effect.
+ * \param channel (integer): The channel index.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_StopTweeningPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	channel->PanningEffect.Active = false;
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.StopTweeningSpeed
+ * \desc Interrupts the channel's speed change effect.
+ * \param channel (integer): The channel index.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_StopTweeningSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	channel->SpeedEffect.Active = false;
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.StopTweeningFilterAmount
+ * \desc Interrupts the channel's filter amount change effect.
+ * \param channel (integer): The channel index.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_StopTweeningFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channelIndex = GET_ARG(0, GetInteger);
+	channelIndex %= AudioManager::SoundArrayLength;
+
+	AudioManager::Lock();
+	AudioChannel* channel = AudioManager::GetSoundChannel(channelIndex);
+	channel->FilterAmountEffect.Active = false;
+	AudioManager::Unlock();
+	return NULL_VAL;
+}
+/***
+ * SoundChannel.GetFree
+ * \desc Gets the first channel index that is not currently playing any sound.
+ * \return integer Returns the available channel index, or `-1` if no channel was available.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_GetFree(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+	return INTEGER_VAL(AudioManager::GetFreeChannel());
+}
+/***
+ * SoundChannel.IsFree
+ * \desc Checks whether a channel is currently playing any sound.
+ * \param sound (integer): The channel index.
+ * \ns SoundChannel
+ */
+VMValue SoundChannel_IsFree(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int channel = GET_ARG(0, GetInteger);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	return INTEGER_VAL(AudioManager::AudioIsPlaying(channel % AudioManager::SoundArrayLength));
 }
 // #endregion
 
@@ -24017,31 +24153,45 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Sound, StopChannel);
 	DEF_NATIVE(Sound, PauseChannel);
 	DEF_NATIVE(Sound, ResumeChannel);
-	DEF_NATIVE(Sound, GetChannelVolume);
-	DEF_NATIVE(Sound, GetChannelPanning);
-	DEF_NATIVE(Sound, GetChannelSpeed);
-	DEF_NATIVE(Sound, GetChannelFilterAmount);
-	DEF_NATIVE(Sound, SetChannelVolume);
-	DEF_NATIVE(Sound, SetChannelPanning);
-	DEF_NATIVE(Sound, SetChannelSpeed);
-	DEF_NATIVE(Sound, SetChannelFilterAmount);
 	DEF_NATIVE(Sound, AlterChannel);
-	DEF_NATIVE(Sound, TweenChannelVolume);
-	DEF_NATIVE(Sound, TweenChannelPanning);
-	DEF_NATIVE(Sound, TweenChannelSpeed);
-	DEF_NATIVE(Sound, TweenChannelFilterAmount);
-	DEF_NATIVE(Sound, IsTweeningChannelVolume);
-	DEF_NATIVE(Sound, IsTweeningChannelPanning);
-	DEF_NATIVE(Sound, IsTweeningChannelSpeed);
-	DEF_NATIVE(Sound, IsTweeningChannelFilterAmount);
-	DEF_NATIVE(Sound, StopTweeningChannelVolume);
-	DEF_NATIVE(Sound, StopTweeningChannelPanning);
-	DEF_NATIVE(Sound, StopTweeningChannelSpeed);
-	DEF_NATIVE(Sound, StopTweeningChannelFilterAmount);
 	DEF_NATIVE(Sound, GetFreeChannel);
 	DEF_NATIVE(Sound, IsChannelFree);
 	DEF_NATIVE(Sound, GetLoopPoint);
 	DEF_NATIVE(Sound, SetLoopPoint);
+	// #endregion
+
+	// #region SoundChannel
+	/***
+    * \class SoundChannel
+    * \desc Sound channel manipulation.
+    */
+	INIT_CLASS(SoundChannel);
+	DEF_NATIVE(SoundChannel, Play);
+	DEF_NATIVE(SoundChannel, Stop);
+	DEF_NATIVE(SoundChannel, Pause);
+	DEF_NATIVE(SoundChannel, Resume);
+	DEF_NATIVE(SoundChannel, GetVolume);
+	DEF_NATIVE(SoundChannel, GetPanning);
+	DEF_NATIVE(SoundChannel, GetSpeed);
+	DEF_NATIVE(SoundChannel, GetFilterAmount);
+	DEF_NATIVE(SoundChannel, SetVolume);
+	DEF_NATIVE(SoundChannel, SetPanning);
+	DEF_NATIVE(SoundChannel, SetSpeed);
+	DEF_NATIVE(SoundChannel, SetFilterAmount);
+	DEF_NATIVE(SoundChannel, TweenVolume);
+	DEF_NATIVE(SoundChannel, TweenPanning);
+	DEF_NATIVE(SoundChannel, TweenSpeed);
+	DEF_NATIVE(SoundChannel, TweenFilterAmount);
+	DEF_NATIVE(SoundChannel, IsTweeningVolume);
+	DEF_NATIVE(SoundChannel, IsTweeningPanning);
+	DEF_NATIVE(SoundChannel, IsTweeningSpeed);
+	DEF_NATIVE(SoundChannel, IsTweeningFilterAmount);
+	DEF_NATIVE(SoundChannel, StopTweeningVolume);
+	DEF_NATIVE(SoundChannel, StopTweeningPanning);
+	DEF_NATIVE(SoundChannel, StopTweeningSpeed);
+	DEF_NATIVE(SoundChannel, StopTweeningFilterAmount);
+	DEF_NATIVE(SoundChannel, GetFree);
+	DEF_NATIVE(SoundChannel, IsFree);
 	// #endregion
 
 	// #region Sprite
