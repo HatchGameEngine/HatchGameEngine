@@ -61,13 +61,6 @@ float AudioChannel::GetVolume() {
 		return 1.0f;
 	}
 
-	return Volume;
-}
-float AudioChannel::GetMixedVolume() {
-	if (Stopped) {
-		return 1.0f;
-	}
-
 	float finalVolume = Volume;
 
 	if (FadeEffect.Active) {

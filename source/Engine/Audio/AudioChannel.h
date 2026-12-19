@@ -77,7 +77,6 @@ public:
 	void RefreshPosition();
 
 	float GetVolume();
-	float GetMixedVolume();
 	float GetPanning();
 	float GetSpeed();
 	float GetFilterAmount();
