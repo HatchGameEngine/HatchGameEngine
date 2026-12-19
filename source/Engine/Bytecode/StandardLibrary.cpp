@@ -11797,7 +11797,6 @@ VMValue Music_StopWithFadeOut(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Music.Pause
  * \desc Pauses the music at the top of the music stack.
- * \return
  * \ns Music
  */
 VMValue Music_Pause(int argCount, VMValue* args, Uint32 threadID) {
@@ -11812,7 +11811,6 @@ VMValue Music_Pause(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Music.Resume
  * \desc Resumes the music at the top of the music stack.
- * \return
  * \ns Music
  */
 VMValue Music_Resume(int argCount, VMValue* args, Uint32 threadID) {
@@ -11868,7 +11866,7 @@ VMValue Music_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
  */
 /***
  * Music.GetDuration
- * \desc Gets the duration of the current track playing.
+ * \desc Gets the duration of the specified music.
  * \param music (integer): The music index to get the duration (in seconds) of.
  * \return decimal Returns a decimal value.
  * \ns Music
@@ -11894,7 +11892,7 @@ VMValue Music_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
  */
 /***
  * Music.GetPosition
- * \desc Gets the position of the current track playing.
+ * \desc Gets the position of the specified music.
  * \param music (integer): The music index to get the current position (in seconds) of.
  * \return decimal Returns a decimal value.
  * \ns Music
@@ -12070,6 +12068,7 @@ VMValue Music_SetFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
  * \param panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
  * \param speed (decimal): Control the speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed.
  * \param volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume.
+ * \deprecated Use <ref Music.SetPanning>, <ref Music.SetSpeed>, and <ref Music.SetVolume> instead.
  * \ns Music
  */
 VMValue Music_Alter(int argCount, VMValue* args, Uint32 threadID) {
