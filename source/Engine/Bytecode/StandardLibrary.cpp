@@ -11988,6 +11988,85 @@ VMValue Music_GetFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
 	return DECIMAL_VAL(amount);
 }
 /***
+ * Music.SetVolume
+ * \desc Sets the volume of the current track playing.
+ * \param volume (decimal): The volume of the audio. 0.0 is muted, 1.0 is normal volume.
+ * \ns Music
+ */
+VMValue Music_SetVolume(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	float volume = GET_ARG(0, GetDecimal);
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		channel->Volume = Math::Clamp(volume, 0.0f, 1.0f);
+	}
+	AudioManager::Unlock();
+
+	return NULL_VAL;
+}
+/***
+ * Music.SetPanning
+ * \desc Sets the panning of the current track playing.
+ * \param panning (decimal): The panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
+ * \ns Music
+ */
+VMValue Music_SetPanning(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	float panning = GET_ARG(0, GetDecimal);
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		channel->Pan = Math::Clamp(panning, -1.0f, 1.0f);
+	}
+	AudioManager::Unlock();
+
+	return NULL_VAL;
+}
+/***
+ * Music.SetSpeed
+ * \desc Sets the speed of the current track playing.
+ * \param speed (decimal): The speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed.
+ * \ns Music
+ */
+VMValue Music_SetSpeed(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	float speed = GET_ARG(0, GetDecimal);
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		channel->Speed = Math::Max(0.0, speed);
+	}
+	AudioManager::Unlock();
+
+	return DECIMAL_VAL(speed);
+}
+/***
+ * Music.SetFilterAmount
+ * \desc Sets the filter amount of the current track playing.
+ * \param filter (decimal): The filter amount of the audio.
+ * \ns Music
+ */
+VMValue Music_SetFilterAmount(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	float amount = GET_ARG(0, GetDecimal);
+
+	AudioManager::Lock();
+	if (AudioManager::MusicStack.size() > 0) {
+		AudioChannel* channel = AudioManager::MusicStack[0];
+		if (channel->Filter == nullptr) {
+			channel->Filter = new AudioFilter();
+		}
+		channel->Filter->Amount = Math::Clamp(amount, 0.0f, 1.0f);
+	}
+	AudioManager::Unlock();
+
+	return DECIMAL_VAL(amount);
+}
+/***
  * Music.Alter
  * \desc Alters the playback conditions of the current track playing.
  * \param panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it.
@@ -22883,6 +22962,10 @@ This class also houses the input action system.
 	DEF_NATIVE(Music, GetPanning);
 	DEF_NATIVE(Music, GetSpeed);
 	DEF_NATIVE(Music, GetFilterAmount);
+	DEF_NATIVE(Music, SetVolume);
+	DEF_NATIVE(Music, SetPanning);
+	DEF_NATIVE(Music, SetSpeed);
+	DEF_NATIVE(Music, SetFilterAmount);
 	DEF_NATIVE(Music, Alter);
 	DEF_NATIVE(Music, TweenVolume);
 	DEF_NATIVE(Music, TweenPanning);
