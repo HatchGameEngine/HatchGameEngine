@@ -116,7 +116,7 @@ void AudioPlayback::Dispose() {
 	}
 }
 
-int AudioPlayback::RequestSamples(AudioChannel* channel, int samples, bool loop, int sampleToLoopTo) {
+int AudioPlayback::RequestSamples(int samples, bool loop, int sampleToLoopTo) {
 	if (!SoundData) {
 		return REQUEST_ERROR;
 	}

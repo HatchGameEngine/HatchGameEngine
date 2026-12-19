@@ -614,12 +614,10 @@ int AudioManager::DoMixing(AudioChannel* audio,
 
 	// Read more bytes
 	if (bytes == 0) {
-		bytes = playback->RequestSamples(
-			audio, DeviceFormat.samples, audio->Loop, audio->LoopPoint);
+		bytes = playback->RequestSamples(DeviceFormat.samples, audio->Loop, audio->LoopPoint);
 
 		while (bytes == AudioPlayback::REQUEST_FORMAT_CHANGED) {
-			bytes = playback->RequestSamples(
-				audio, DeviceFormat.samples, audio->Loop, audio->LoopPoint);
+			bytes = playback->RequestSamples(DeviceFormat.samples, audio->Loop, audio->LoopPoint);
 		}
 
 		switch (bytes) {
@@ -743,10 +741,7 @@ int AudioManager::DoMixing(AudioChannel* audio,
 
 			playback->BufferedSamples = 0;
 
-			bytes = playback->RequestSamples(audio,
-				DeviceFormat.samples,
-				audio->Loop,
-				audio->LoopPoint);
+			bytes = playback->RequestSamples(DeviceFormat.samples, audio->Loop, audio->LoopPoint);
 
 			switch (bytes) {
 			// End of file

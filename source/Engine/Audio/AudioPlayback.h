@@ -44,7 +44,7 @@ public:
 		size_t audioBytesPerSample,
 		size_t deviceBytesPerSample);
 	void Dispose();
-	int RequestSamples(AudioChannel* channel, int samples, bool loop, int sampleToLoopTo);
+	int RequestSamples(int samples, bool loop, int sampleToLoopTo);
 	void Seek(int samples);
 	~AudioPlayback();
 };
