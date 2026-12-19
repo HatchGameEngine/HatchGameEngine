@@ -11711,6 +11711,7 @@ VMValue Model_DeleteArmature(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume. (default: `1.0`)
  * \paramOpt startPoint (decimal): The time (in seconds) to start the music at. (default: `0.0`)
  * \paramOpt fadeInAfterFinished (decimal): The time period to fade in the previous music track after the currently playing track finishes playing, in seconds. (default: `0.0`)
+ * \paramOpt filterAmount (decimal): Controls the filter amount of the audio. Must be between 0.0 and 1.0. (default: `0.0`)
  * \ns Music
  */
 VMValue Music_Play(int argCount, VMValue* args, Uint32 threadID) {
@@ -11723,6 +11724,7 @@ VMValue Music_Play(int argCount, VMValue* args, Uint32 threadID) {
 	float volume = GET_ARG_OPT(4, GetDecimal, 1.0f);
 	double startPoint = GET_ARG_OPT(5, GetDecimal, 0.0);
 	float fadeInAfterFinished = GET_ARG_OPT(6, GetDecimal, 0.0f);
+	float filterAmount = GET_ARG_OPT(7, GetDecimal, 0.0f);
 
 	if (fadeInAfterFinished < 0.f) {
 		fadeInAfterFinished = 0.f;
@@ -11747,6 +11749,7 @@ VMValue Music_Play(int argCount, VMValue* args, Uint32 threadID) {
 			panning,
 			speed,
 			volume,
+			filterAmount,
 			fadeInAfterFinished);
 	}
 
@@ -17177,6 +17180,7 @@ VMValue SocketClient_WriteString(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it. (default: `0.0`)
  * \paramOpt speed (decimal): Control the speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed. (default: `1.0`)
  * \paramOpt volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume. (default: `1.0`)
+ * \paramOpt filterAmount (decimal): Controls the filter amount of the audio. Must be between 0.0 and 1.0. (default: `0.0`)
  * \return integer Returns the channel index where the sound began to play, or `-1` if no channel was available.
  * \ns Sound
  */
@@ -17188,6 +17192,7 @@ VMValue Sound_Play(int argCount, VMValue* args, Uint32 threadID) {
 	float panning = GET_ARG_OPT(2, GetDecimal, 0.0f);
 	float speed = GET_ARG_OPT(3, GetDecimal, 1.0f);
 	float volume = GET_ARG_OPT(4, GetDecimal, 1.0f);
+	float filterAmount = GET_ARG_OPT(5, GetDecimal, 0.0f);
 	int channel = -1;
 
 	if (loopPoint < AUDIO_LOOP_NONE) {
@@ -17209,6 +17214,7 @@ VMValue Sound_Play(int argCount, VMValue* args, Uint32 threadID) {
 			panning,
 			speed,
 			volume,
+			filterAmount,
 			nullptr);
 	}
 	return INTEGER_VAL(channel);
@@ -17308,6 +17314,7 @@ VMValue Sound_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it. (default: `0.0`)
  * \paramOpt speed (decimal): Control the speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed. (default: `1.0`)
  * \paramOpt volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume. (default: `1.0`)
+ * \paramOpt filterAmount (decimal): Controls the filter amount of the audio. Must be between 0.0 and 1.0. (default: `0.0`)
  * \return integer Returns the channel index where the sound began to play, or `-1` if no channel was available.
  * \ns Sound
  */
@@ -17319,6 +17326,7 @@ VMValue Sound_PlayMultiple(int argCount, VMValue* args, Uint32 threadID) {
 	float panning = GET_ARG_OPT(2, GetDecimal, 0.0f);
 	float speed = GET_ARG_OPT(3, GetDecimal, 1.0f);
 	float volume = GET_ARG_OPT(4, GetDecimal, 1.0f);
+	float filterAmount = GET_ARG_OPT(5, GetDecimal, 0.0f);
 	int channel = -1;
 
 	if (loopPoint < AUDIO_LOOP_NONE) {
@@ -17339,6 +17347,7 @@ VMValue Sound_PlayMultiple(int argCount, VMValue* args, Uint32 threadID) {
 			panning,
 			speed,
 			volume,
+			filterAmount,
 			nullptr);
 	}
 	return INTEGER_VAL(channel);
@@ -17352,6 +17361,7 @@ VMValue Sound_PlayMultiple(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it. (default: `0.0`)
  * \paramOpt speed (decimal): Control the speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed. (default: `1.0`)
  * \paramOpt volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume. (default: `1.0`)
+ * \paramOpt filterAmount (decimal): Controls the filter amount of the audio. Must be between 0.0 and 1.0. (default: `0.0`)
  * \ns Sound
  */
 VMValue Sound_PlayAtChannel(int argCount, VMValue* args, Uint32 threadID) {
@@ -17363,6 +17373,7 @@ VMValue Sound_PlayAtChannel(int argCount, VMValue* args, Uint32 threadID) {
 	float panning = GET_ARG_OPT(3, GetDecimal, 0.0);
 	float speed = GET_ARG_OPT(4, GetDecimal, 1.0f);
 	float volume = GET_ARG_OPT(5, GetDecimal, 1.0f);
+	float filterAmount = GET_ARG_OPT(6, GetDecimal, 0.0f);
 
 	if (channel < 0) {
 		THROW_ERROR("Invalid channel index %d.", channel);
@@ -17388,6 +17399,7 @@ VMValue Sound_PlayAtChannel(int argCount, VMValue* args, Uint32 threadID) {
 			panning,
 			speed,
 			volume,
+			filterAmount,
 			nullptr);
 	}
 	return NULL_VAL;

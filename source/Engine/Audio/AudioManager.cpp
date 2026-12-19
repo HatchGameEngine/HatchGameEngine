@@ -106,7 +106,7 @@ void AudioManager::Init() {
 }
 
 void AudioManager::SetSound(int channel, ISound* sound) {
-	AudioManager::SetSound(channel, sound, false, 0, 0.0f, 1.0f, 1.0f, nullptr);
+	AudioManager::SetSound(channel, sound, false, 0, 0.0f, 1.0f, 1.0f, 0.0f, nullptr);
 }
 void AudioManager::SetSound(int channel,
 	ISound* sound,
@@ -115,12 +115,13 @@ void AudioManager::SetSound(int channel,
 	float pan,
 	float speed,
 	float volume,
+	float filterAmount,
 	void* origin) {
 	AudioManager::Lock();
 
 	AudioChannel* audio = &SoundArray[channel];
 
-	audio->SetAudio(sound, loop, loopPoint, pan, speed, volume, origin);
+	audio->SetAudio(sound, loop, loopPoint, pan, speed, volume, filterAmount, origin);
 
 	AudioManager::Unlock();
 }
@@ -130,12 +131,13 @@ int AudioManager::PlaySound(ISound* music,
 	float pan,
 	float speed,
 	float volume,
+	float filterAmount,
 	void* origin) {
 	for (int i = 0; i < SoundArrayLength; i++) {
 		AudioChannel* audio = &SoundArray[i];
 		if (!audio->Audio || audio->Stopped) {
 			AudioManager::SetSound(
-				i, music, loop, loopPoint, pan, speed, volume, origin);
+				i, music, loop, loopPoint, pan, speed, volume, filterAmount, origin);
 			return i;
 		}
 	}
@@ -150,7 +152,8 @@ void AudioManager::PushMusic(ISound* music,
 	float pan,
 	float speed,
 	float volume,
-	double fadeInAfterFinished) {
+	float filterAmount,
+	float fadeInAfterFinished) {
 	AudioManager::Lock();
 
 	if (MusicStack.size() > 0 && fadeInAfterFinished > 0.0) {
@@ -170,6 +173,7 @@ void AudioManager::PushMusic(ISound* music,
 	newms->SetPanning(pan);
 	newms->SetSpeed(speed);
 	newms->SetVolume(volume);
+	newms->SetFilterAmount(filterAmount);
 
 	int start_sample = (int)std::ceil(at * music->Format.freq);
 

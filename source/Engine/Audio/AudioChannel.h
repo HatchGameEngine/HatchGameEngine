@@ -72,7 +72,7 @@ public:
 	unsigned SampleWriteIndex = 0;
 	unsigned BufferIndex = 0;
 
-	void SetAudio(ISound* sound, bool loop, int loopPoint, float pan, float speed, float volume, void* origin);
+	void SetAudio(ISound* sound, bool loop, int loopPoint, float pan, float speed, float volume, float filterAmount, void* origin);
 
 	void RefreshPosition();
 

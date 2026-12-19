@@ -9,6 +9,7 @@ void AudioChannel::SetAudio(ISound* sound,
 	float pan,
 	float speed,
 	float volume,
+	float filterAmount,
 	void* origin) {
 	Origin = origin;
 	Loop = loop;
@@ -17,6 +18,7 @@ void AudioChannel::SetAudio(ISound* sound,
 	SetPanning(pan);
 	SetSpeed(speed);
 	SetVolume(volume);
+	SetFilterAmount(filterAmount);
 
 	Stopped = false;
 	Paused = false;
@@ -116,6 +118,10 @@ void AudioChannel::SetSpeed(float speed) {
 }
 void AudioChannel::SetFilterAmount(float amount) {
 	if (Filter == nullptr) {
+		if (amount == 0.0f) {
+			return;
+		}
+
 		Filter = new AudioFilter();
 	}
 

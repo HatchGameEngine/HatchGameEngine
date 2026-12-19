@@ -50,6 +50,7 @@ public:
 		float pan,
 		float speed,
 		float volume,
+		float filterAmount,
 		void* origin);
 	static int PlaySound(ISound* sound,
 		bool loop,
@@ -57,6 +58,7 @@ public:
 		float pan,
 		float speed,
 		float volume,
+		float filterAmount,
 		void* origin);
 	static void PushMusic(ISound* music,
 		double at,
@@ -65,7 +67,8 @@ public:
 		float pan,
 		float speed,
 		float volume,
-		double fadeInAfterFinished);
+		float filterAmount,
+		float fadeInAfterFinished);
 	static void RemoveMusic();
 	static void RemoveMusic(ISound* music);
 	static bool IsPlayingMusic();

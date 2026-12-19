@@ -893,6 +893,7 @@ VMValue EntityImpl::VM_RemoveFromDrawGroup(int argCount, VMValue* args, Uint32 t
  * \paramOpt panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it. (default: `0.0`)
  * \paramOpt speed (decimal): Control the speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed. (default: `1.0`)
  * \paramOpt volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume. (default: `1.0`)
+ * \paramOpt filterAmount (decimal): Controls the filter amount of the audio. Must be between 0.0 and 1.0. (default: `0.0`)
  * \return integer Returns the channel index where the sound began to play, or `-1` if no channel was available.
  * \ns Entity
  */
@@ -903,11 +904,11 @@ VMValue EntityImpl::VM_PlaySound(int argCount, VMValue* args, Uint32 threadID) {
 	float panning = GET_ARG_OPT(2, GetDecimal, 0.0f);
 	float speed = GET_ARG_OPT(3, GetDecimal, 1.0f);
 	float volume = GET_ARG_OPT(4, GetDecimal, 1.0f);
+	float filterAmount = GET_ARG_OPT(5, GetDecimal, 0.0f);
 	int channel = -1;
 	if (self) {
 		AudioManager::StopOriginSound((void*)self, audio);
-		channel = AudioManager::PlaySound(
-			audio, false, 0, panning, speed, volume, (void*)self);
+		channel = AudioManager::PlaySound(audio, false, 0, panning, speed, volume, filterAmount, (void*)self);
 	}
 	return INTEGER_VAL(channel);
 }
@@ -919,6 +920,7 @@ VMValue EntityImpl::VM_PlaySound(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt panning (decimal): Control the panning of the audio. -1.0 makes it sound in left ear only, 1.0 makes it sound in right ear, and closer to 0.0 centers it. (default: `0.0`)
  * \paramOpt speed (decimal): Control the speed of the audio. Higher than 1.0 makes it faster, lesser than 1.0 is slower, 1.0 is normal speed. (default: `1.0`)
  * \paramOpt volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume. (default: `1.0`)
+ * \paramOpt filterAmount (decimal): Controls the filter amount of the audio. Must be between 0.0 and 1.0. (default: `0.0`)
  * \return integer Returns the channel index where the sound began to play, or `-1` if no channel was available.
  * \ns Entity
  */
@@ -930,11 +932,11 @@ VMValue EntityImpl::VM_LoopSound(int argCount, VMValue* args, Uint32 threadID) {
 	float panning = GET_ARG_OPT(3, GetDecimal, 0.0f);
 	float speed = GET_ARG_OPT(4, GetDecimal, 1.0f);
 	float volume = GET_ARG_OPT(5, GetDecimal, 1.0f);
+	float filterAmount = GET_ARG_OPT(6, GetDecimal, 0.0f);
 	int channel = -1;
 	if (self) {
 		AudioManager::StopOriginSound((void*)self, audio);
-		channel = AudioManager::PlaySound(
-			audio, true, loopPoint, panning, speed, volume, (void*)self);
+		channel = AudioManager::PlaySound(audio, true, loopPoint, panning, speed, volume, filterAmount, (void*)self);
 	}
 	return INTEGER_VAL(channel);
 }
