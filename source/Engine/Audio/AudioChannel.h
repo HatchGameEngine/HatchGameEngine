@@ -89,6 +89,9 @@ public:
 	void SetSpeed(float speed);
 	void SetFilterAmount(float amount);
 
+	void Stop();
+	void Dispose();
+
 	~AudioChannel();
 };
 

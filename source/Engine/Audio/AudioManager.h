@@ -80,6 +80,7 @@ public:
 	static double GetMusicPosition(ISound* music);
 	static void Lock();
 	static void Unlock();
+	static AudioChannel* GetSoundChannel(int channel);
 	static int GetFreeChannel();
 	static float GetChannelVolume(int channel);
 	static float GetChannelPanning(int channel);

@@ -246,11 +246,7 @@ void AudioManager::ClearMusic() {
 void AudioManager::ClearSounds() {
 	AudioManager::Lock();
 	for (int i = 0; i < SoundArrayLength; i++) {
-		SoundArray[i].Stopped = true;
-		if (SoundArray[i].Playback) {
-			delete SoundArray[i].Playback;
-			SoundArray[i].Playback = NULL;
-		}
+		SoundArray[i].Dispose();
 	}
 	AudioManager::Unlock();
 }
@@ -321,6 +317,13 @@ void AudioManager::Unlock() {
 	SDL_UnlockAudioDevice(Device);
 }
 
+AudioChannel* AudioManager::GetSoundChannel(int channel) {
+	if (channel < 0 && channel >= SoundArrayLength) {
+		return nullptr;
+	}
+
+	return &SoundArray[channel];
+}
 int AudioManager::GetFreeChannel() {
 	AudioManager::Lock();
 	int channel = -1;
@@ -451,14 +454,14 @@ void AudioManager::AudioPause(ISound* audio) {
 }
 void AudioManager::AudioStop(int channel) {
 	AudioManager::Lock();
-	SoundArray[channel].Stopped = true;
+	SoundArray[channel].Stop();
 	AudioManager::Unlock();
 }
 void AudioManager::AudioStop(ISound* audio) {
 	AudioManager::Lock();
 	for (int i = 0; i < SoundArrayLength; i++) {
 		if (SoundArray[i].Audio == audio) {
-			SoundArray[i].Stopped = true;
+			SoundArray[i].Stop();
 		}
 	}
 	AudioManager::Unlock();
@@ -467,11 +470,7 @@ void AudioManager::AudioRemove(ISound* audio) {
 	AudioManager::Lock();
 	for (int i = 0; i < SoundArrayLength; i++) {
 		if (SoundArray[i].Audio == audio) {
-			SoundArray[i].Stopped = true;
-			if (SoundArray[i].Playback) {
-				delete SoundArray[i].Playback;
-				SoundArray[i].Playback = NULL;
-			}
+			SoundArray[i].Dispose();
 		}
 	}
 	AudioManager::Unlock();
@@ -493,7 +492,7 @@ void AudioManager::AudioPauseAll() {
 void AudioManager::AudioStopAll() {
 	AudioManager::Lock();
 	for (int i = 0; i < SoundArrayLength; i++) {
-		SoundArray[i].Stopped = true;
+		SoundArray[i].Stop();
 	}
 	AudioManager::Unlock();
 }
@@ -515,7 +514,7 @@ void AudioManager::StopOriginSound(void* origin, ISound* audio) {
 	AudioManager::Lock();
 	for (int i = 0; i < SoundArrayLength; i++) {
 		if (SoundArray[i].Audio == audio && SoundArray[i].Origin == origin) {
-			SoundArray[i].Stopped = true;
+			SoundArray[i].Stop();
 		}
 	}
 	AudioManager::Unlock();
@@ -524,7 +523,7 @@ void AudioManager::StopAllOriginSounds(void* origin) {
 	AudioManager::Lock();
 	for (int i = 0; i < SoundArrayLength; i++) {
 		if (SoundArray[i].Origin == origin) {
-			SoundArray[i].Stopped = true;
+			SoundArray[i].Stop();
 		}
 	}
 	AudioManager::Unlock();
@@ -843,7 +842,7 @@ void AudioManager::AudioCallback(void* data, Uint8* stream, int len) {
 		} while (status == CHANNEL_UPDATE_CONTINUE);
 
 		if (status == CHANNEL_UPDATE_STOPPED) {
-			audio->Stopped = true;
+			audio->Stop();
 		}
 	}
 

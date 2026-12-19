@@ -24,6 +24,9 @@ void AudioChannel::SetAudio(ISound* sound,
 	StopAfterFadeOut = false;
 
 	if (Audio == sound) {
+		if (Playback) {
+			Playback->Seek(0);
+		}
 		return;
 	}
 
@@ -116,7 +119,7 @@ void AudioChannel::SetPanning(float panning) {
 	Pan = Math::Clamp(panning, -1.0f, 1.0f);
 }
 void AudioChannel::SetSpeed(float speed) {
-	Speed = Math::Max(0.0, speed);
+	Speed = Math::Max(0.0f, speed);
 }
 void AudioChannel::SetFilterAmount(float amount) {
 	if (Filter == nullptr) {
@@ -124,6 +127,34 @@ void AudioChannel::SetFilterAmount(float amount) {
 	}
 
 	Filter->Amount = Math::Clamp(amount, 0.0f, 1.0f);
+}
+
+void AudioChannel::Stop() {
+	Stopped = true;
+
+	Speed = 1.0f;
+	Pan = 0.0f;
+	Volume = 0.0f;
+
+	if (Filter) {
+		Filter->Amount = 0.0f;
+	}
+
+	VolumeEffect.Active = false;
+	PanningEffect.Active = false;
+	SpeedEffect.Active = false;
+	FilterAmountEffect.Active = false;
+	FadeEffect.Active = false;
+}
+
+void AudioChannel::Dispose() {
+	Stop();
+
+	delete Filter;
+	delete Playback;
+
+	Filter = nullptr;
+	Playback = nullptr;
 }
 
 AudioChannel::~AudioChannel() {
