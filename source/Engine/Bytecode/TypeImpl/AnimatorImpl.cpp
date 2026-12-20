@@ -107,14 +107,14 @@ void AnimatorImpl::Init() {
 	* \field IsLooping
 	* \type boolean
 	* \ns Animator
-	* \desc The animation looping flag
+	* \desc Whether the animation should loop.
 	*/
 	Hash_IsLooping = Murmur::EncryptString("IsLooping");
 	/***
 	* \field Ended
 	* \type boolean
 	* \ns Animator
-	* \desc A flag that is being set when the animation has been finished playing.
+	* \desc Whether the animation has finished playing.
 	*/
 	Hash_Ended = Murmur::EncryptString("Ended");
 

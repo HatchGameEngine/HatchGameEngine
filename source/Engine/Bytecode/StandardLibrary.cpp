@@ -995,7 +995,7 @@ VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Animator.StartAnimation
- * \desc Stops the currently playing animation.
+ * \desc Starts a previously stopped animation.
  * \param animator (integer): The animator index to change.
  * \ns Animator
  */
@@ -1029,7 +1029,7 @@ VMValue Animator_StopAnimation(int argCount, VMValue* args, Uint32 threadID) {
  * Animator.AnimationEnded
  * \desc Checks if the animation of an animator has ended.
  * \param animator (integer): The index of the animator.
- * \return bool Returns a boolean.
+ * \return boolean Returns a boolean.
  * \ns Animator
  */
 VMValue Animator_AnimationEnded(int argCount, VMValue* args, Uint32 threadID) {
@@ -1272,7 +1272,7 @@ VMValue Animator_GetRotationStyle(int argCount, VMValue* args, Uint32 threadID) 
  * Animator.GetAnimationLoop
  * \desc Gets the looping status of an animation.
  * \param animator (integer): The index of the animator.
- * \return bool Returns a boolean value.
+ * \return boolean Returns a boolean value.
  * \ns Animator
  */
 VMValue Animator_GetAnimationLoop(int argCount, VMValue* args, Uint32 threadID) {
@@ -1448,7 +1448,7 @@ VMValue Animator_SetRotationStyle(int argCount, VMValue* args, Uint32 threadID) 
  * Animator.SetAnimationLoop
  * \desc Sets the animation of an animator to loop.
  * \param animator (integer): The animator index to change.
- * \param loop (bool): The animator's changed loop status.
+ * \param loop (boolean): The animator's changed loop status.
  * \ns Animator
  */
 VMValue Animator_SetAnimationLoop(int argCount, VMValue* args, Uint32 threadID) {
