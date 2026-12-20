@@ -44,6 +44,9 @@ struct Animator {
 	int LoopIndex = 0;
 	int RotationStyle = 0;
 	Uint32 UnloadPolicy = 0;
+	bool IsLooping = true;
+	bool Update = true;
+	bool Ended = false;
 };
 
 enum {
