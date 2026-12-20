@@ -27,7 +27,6 @@ static Uint32 Hash_LoopIndex = 0;
 static Uint32 Hash_RotationStyle = 0;
 static Uint32 Hash_IsLooping = 0;
 static Uint32 Hash_Ended = 0;
-static Uint32 Hash_Update = 0;
 
 void AnimatorImpl::Init() {
 	Class = NewClass(CLASS_ANIMATOR);
@@ -118,13 +117,6 @@ void AnimatorImpl::Init() {
 	* \desc A flag that is being set when the animation has been finished playing.
 	*/
 	Hash_Ended = Murmur::EncryptString("Ended");
-	/***
-	* \field Update
-	* \type boolean
-	* \ns Animator
-	* \desc The flag used for updating the animator.
-	*/
-	Hash_Update = Murmur::EncryptString("Update");
 
 	TypeImpl::RegisterClass(Class);
 	TypeImpl::ExposeClass(Class);
@@ -204,7 +196,6 @@ bool AnimatorImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, Uin
 	GET_FIELD(RotationStyle);
 	GET_FIELD(IsLooping);
 	GET_FIELD(Ended);
-	GET_FIELD(Update);
 
 	return false;
 }
@@ -236,7 +227,6 @@ bool AnimatorImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint3
 	SET_FIELD(RotationStyle);
 	SET_FIELD(IsLooping);
 	SET_FIELD(Ended);
-	SET_FIELD(Update);
 
 	return false;
 }
