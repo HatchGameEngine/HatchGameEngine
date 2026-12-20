@@ -949,6 +949,9 @@ VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 
+	if (!animator->Update)
+		return NULL_VAL;
+
 	if (!animator || !animator->Frames.size()) {
 		return NULL_VAL;
 	}
@@ -963,11 +966,8 @@ VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	if (animator->CurrentAnimation < 0 ||
-		animator->CurrentAnimation >= (int)sprite->Animations.size() ||
-		animator->CurrentFrame < 0 ||
-		animator->CurrentFrame >=
-			(int)sprite->Animations[animator->CurrentAnimation].Frames.size()) {
+	if (animator->CurrentAnimation < 0 || animator->CurrentAnimation >= (int)sprite->Animations.size() ||
+		animator->CurrentFrame < 0 || animator->CurrentFrame >= (int)sprite->Animations[animator->CurrentAnimation].Frames.size()) {
 		return NULL_VAL;
 	}
 
@@ -978,7 +978,14 @@ VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
 
 		animator->AnimationTimer -= animator->Duration;
 		if (animator->CurrentFrame >= animator->FrameCount) {
-			animator->CurrentFrame = animator->LoopIndex;
+			if(animator->IsLooping)
+				animator->CurrentFrame = animator->LoopIndex;
+			else
+			{
+				animator->CurrentFrame = animator->FrameCount - 1;
+				animator->Update = false;
+				animator->Ended = true;
+			}
 		}
 
 		animator->Duration = animator->Frames[animator->CurrentFrame].Duration;
@@ -986,6 +993,24 @@ VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
 
 	return NULL_VAL;
 }
+/***
+ * Animator.AnimationEnded
+ * \desc Checks if the animation of an animator has ended.
+ * \param animator (integer): The index of the animator.
+ * \return bool Returns a boolean.
+ * \ns Animator
+ */
+VMValue Animator_AnimationEnded(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	
+	if (!animator) {
+		return INTEGER_VAL(0);
+	}
+
+	return INTEGER_VAL(animator->Ended);
+}
+
 /***
  * Animator.GetSprite
  * \desc Gets the sprite index of an animator.
@@ -1212,6 +1237,36 @@ VMValue Animator_GetRotationStyle(int argCount, VMValue* args, Uint32 threadID) 
 	return INTEGER_VAL(animator->RotationStyle);
 }
 /***
+ * Animator.GetUpdateState
+ * \desc Gets the update state of an animator.
+ * \param animator (integer): The index of the animator.
+ * \return bool Returns a boolean value.
+ * \ns Animator
+ */
+VMValue Animator_GetUpdateState(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return INTEGER_VAL(0);
+	}
+	return INTEGER_VAL(animator->Update);
+}
+/***
+ * Animator.GetAnimationLoop
+ * \desc Gets the looping status of an animation.
+ * \param animator (integer): The index of the animator.
+ * \return bool Returns a boolean value.
+ * \ns Animator
+ */
+VMValue Animator_GetAnimationLoop(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return INTEGER_VAL(0);
+	}
+	return INTEGER_VAL(animator->IsLooping);
+}
+/***
  * Animator.SetSprite
  * \desc Sets the sprite index of an animator.
  * \param animator (integer): The animator index to change.
@@ -1371,6 +1426,41 @@ VMValue Animator_SetRotationStyle(int argCount, VMValue* args, Uint32 threadID) 
 	animator->RotationStyle = GET_ARG(1, GetInteger);
 	return NULL_VAL;
 }
+
+/***
+ * Animator.SetUpdateState
+ * \desc Sets the update status of an animator.
+ * \param animator (integer): The animator index to change.
+ * \param update (bool): The animator's changed update status.
+ * \ns Animator
+ */
+VMValue Animator_SetUpdateState(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return NULL_VAL;
+	}
+	animator->Update = GET_ARG(1, GetInteger);
+	return NULL_VAL;
+}
+
+/***
+ * Animator.SetAnimationLoop
+ * \desc Sets the animation of an animator to loop.
+ * \param animator (integer): The animator index to change.
+ * \param loop (bool): The animator's changed loop status.
+ * \ns Animator
+ */
+VMValue Animator_SetAnimationLoop(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return NULL_VAL;
+	}
+	animator->IsLooping = GET_ARG(1, GetInteger);
+	return NULL_VAL;
+}
+
 /***
  * Animator.AdjustCurrentAnimation
  * \desc Adjusts the current animation of an animator by an amount.
@@ -20897,6 +20987,7 @@ void StandardLibrary::Link() {
 	DEF_NATIVE(Animator, CopyFrom);
 	DEF_NATIVE(Animator, SetAnimation);
 	DEF_NATIVE(Animator, Animate);
+	DEF_NATIVE(Animator, AnimationEnded);
 	DEF_NATIVE(Animator, GetSprite);
 	DEF_NATIVE(Animator, GetCurrentAnimation);
 	DEF_NATIVE(Animator, GetCurrentFrame);
@@ -20909,6 +21000,8 @@ void StandardLibrary::Link() {
 	DEF_NATIVE(Animator, GetFrameCount);
 	DEF_NATIVE(Animator, GetLoopIndex);
 	DEF_NATIVE(Animator, GetRotationStyle);
+	DEF_NATIVE(Animator, GetUpdateState);
+	DEF_NATIVE(Animator, GetAnimationLoop);
 	DEF_NATIVE(Animator, SetSprite);
 	DEF_NATIVE(Animator, SetCurrentAnimation);
 	DEF_NATIVE(Animator, SetCurrentFrame);
@@ -20919,6 +21012,8 @@ void StandardLibrary::Link() {
 	DEF_NATIVE(Animator, SetFrameCount);
 	DEF_NATIVE(Animator, SetLoopIndex);
 	DEF_NATIVE(Animator, SetRotationStyle);
+	DEF_NATIVE(Animator, SetUpdateState);
+	DEF_NATIVE(Animator, SetAnimationLoop);
 	DEF_NATIVE(Animator, AdjustCurrentAnimation);
 	DEF_NATIVE(Animator, AdjustCurrentFrame);
 	DEF_NATIVE(Animator, AdjustAnimationSpeed);
