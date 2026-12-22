@@ -81,11 +81,11 @@ public:
 	static Uint16 EmptyTile;
 	static vector<SceneLayer*> Layers;
 	static bool AnyLayerTileChange;
-	static int TileCount;
+	static size_t TileCount;
 	static int TileWidth;
 	static int TileHeight;
-	static int BaseTileCount;
-	static int BaseTilesetCount;
+	static size_t BaseTileCount;
+	static size_t BaseTilesetCount;
 	static bool TileCfgLoaded;
 	static vector<TileConfig*> TileCfg;
 	static vector<ResourceType*> SpriteList;
@@ -102,6 +102,7 @@ public:
 	static bool NeedEntitySort;
 	static int TileAnimationEnabled;
 	static bool RefreshTileAnimations;
+	static bool RefreshTileSprites;
 	static View Views[MAX_SCENE_VIEWS];
 	static int ViewCurrent;
 	static int ViewsActive;
@@ -144,6 +145,8 @@ public:
 	static bool ShowHitboxes;
 	static int ViewableHitboxCount;
 	static std::vector<ViewableHitbox> ViewableHitboxList;
+	static bool ShowSensors;
+	static std::vector<ViewableSensor> ViewableSensorList;
 
 	static void Add(Entity** first, Entity** last, int* count, Entity* obj);
 	static void Remove(Entity** first, Entity** last, int* count, Entity* obj);
@@ -200,6 +203,8 @@ public:
 	static DrawGroupList* GetDrawGroup(int index);
 	static DrawGroupList* GetDrawGroupNoCheck(int index);
 	static bool AddTileset(char* path);
+	static void SetTileGraphics(ISprite* sprite, int animation, int frame, int tileID);
+	static void SetTileGraphics(const char* sheetFilename, int tileID, int srcX, int srcY, int width, int height);
 	static void LoadTileCollisions(const char* filename, size_t tilesetID);
 	static void UnloadTileCollisions();
 	static bool GetResourceListSpace(vector<ResourceType*>* list,
@@ -221,7 +226,7 @@ public:
 	static void UnloadTilesets();
 	static void
 	SetTile(int layerIndex, int x, int y, int tileID, int flip_x, int flip_y, int collA, int collB);
-	static int CollisionAt(int x, int y, int collisionField, int collideSide, int* angle);
+	static int CollisionAt(int x, int y, int collisionField, int collideSide);
 	static int CollisionInLine(int x,
 		int y,
 		int angleMode,
@@ -243,6 +248,9 @@ public:
 		}
 	};
 	static int RegisterHitbox(int type, int dir, Entity* entity, CollisionBox* hitbox);
+	static void DrawDebugHitboxes();
+	static void AddViewableEntitySensors(Entity* entity, bool wasOnGround);
+	static void DrawDebugSensors();
 	static bool CheckEntityTouch(Entity* thisEntity,
 		CollisionBox* thisHitbox,
 		Entity* otherEntity,

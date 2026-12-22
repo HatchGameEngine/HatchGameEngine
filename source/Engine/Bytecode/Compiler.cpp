@@ -32,6 +32,8 @@ Token InstanceToken = Token{0, NULL, 0, 0, 0};
 
 bool ShouldEmitValue = false;
 
+#define RVALUE_CONTEXT(context) ((context) == EXPRCONTEXT_LOCATION ? EXPRCONTEXT_VALUE : (context))
+
 struct VariableWarning {
 	int Line;
 	std::string VariableName;
@@ -1285,7 +1287,7 @@ Uint8 Compiler::IndirectLoadOpcodeToDirect(Uint8 op) {
 }
 
 ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext context) {
-	bool emitValue = ShouldEmitValue || context == EXPRCONTEXT_VALUE;
+	bool emitValue = ShouldEmitValue || context != EXPRCONTEXT_LOCATION;
 	Uint8 getOp;
 
 	VariableToken = name;
@@ -1315,7 +1317,7 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 			if (IdentifiersEqual(&name, &constLocal->Name)) {
 				constLocal->Resolved = true;
 				EmitConstant(constLocal->ConstantVal);
-				return EXPRCONTEXT_VALUE;
+				return RVALUE_CONTEXT(context);
 			}
 		}
 
@@ -1342,7 +1344,7 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 				if (IdentifiersEqual(&name, &constLocal->Name)) {
 					constLocal->Resolved = true;
 					EmitConstant(constLocal->ConstantVal);
-					return EXPRCONTEXT_VALUE;
+					return RVALUE_CONTEXT(context);
 				}
 			}
 
@@ -1351,7 +1353,7 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 				VMValue value;
 				if (StandardConstants->GetIfExists(name.ToString().c_str(), &value)) {
 					EmitConstant(value);
-					return EXPRCONTEXT_VALUE;
+					return RVALUE_CONTEXT(context);
 				}
 				else {
 					getOp = OP_GET_GLOBAL;
@@ -1371,13 +1373,13 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 
 	if (local.Constant && local.ConstantVal.Type != VAL_ERROR) {
 		EmitConstant(local.ConstantVal);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitGetOperation(getOp, arg, name);
 	}
 
-	return emitValue ? EXPRCONTEXT_VALUE : EXPRCONTEXT_LOCATION;
+	return emitValue ? RVALUE_CONTEXT(context) : EXPRCONTEXT_LOCATION;
 }
 void Compiler::ScopeBegin() {
 	ScopeDepth++;
@@ -1578,7 +1580,7 @@ Uint8 Compiler::GetArgumentList() {
 		Error("Not an lvalue."); \
 	}
 #define CHECK_RVALUE() \
-	if (context != EXPRCONTEXT_VALUE) { \
+	if (context == EXPRCONTEXT_LOCATION) { \
 		Error("Not an rvalue."); \
 	}
 #define CONVERT_LVALUE_TO_RVALUE() \
@@ -1589,7 +1591,11 @@ Uint8 Compiler::GetArgumentList() {
 ExprContext Compiler::GetThis(ExprContext context) {
 	InstanceToken = parser.Previous;
 	VariableLocal = Locals[0];
-	return NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	ExprContext result = NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	if (context == EXPRCONTEXT_NEW_OPERATOR && result == EXPRCONTEXT_VALUE) {
+		return context;
+	}
+	return result;
 }
 ExprContext Compiler::GetSuper(ExprContext context) {
 	InstanceToken = parser.Previous;
@@ -1600,7 +1606,7 @@ ExprContext Compiler::GetSuper(ExprContext context) {
 
 	if (ShouldEmitValue) {
 		EmitBytes(OP_GET_LOCAL, 0);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitBytes(OP_LOCATION_STACK, 0);
@@ -1614,14 +1620,14 @@ ExprContext Compiler::GetDot(ExprContext context) {
 	ConsumeIdentifier("Expected property name after '.'.");
 	Token nameToken = parser.Previous;
 
-	if (MatchToken(TOKEN_LEFT_PAREN)) {
+	if (context != EXPRCONTEXT_NEW_OPERATOR && MatchToken(TOKEN_LEFT_PAREN)) {
 		CONVERT_LVALUE_TO_RVALUE();
 
 		uint8_t argCount = GetArgumentList();
 
 		EmitCall(nameToken, argCount, isSuper);
 
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 
 	if (ShouldEmitValue) {
@@ -1629,7 +1635,7 @@ ExprContext Compiler::GetDot(ExprContext context) {
 			EmitByte(OP_GET_SUPERCLASS);
 		}
 		EmitGetOperation(OP_GET_PROPERTY, -1, nameToken);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		Uint8 opcode = isSuper ? OP_LOCATION_SUPER_PROPERTY : OP_LOCATION_PROPERTY;
@@ -1645,7 +1651,7 @@ ExprContext Compiler::GetElement(ExprContext context) {
 
 	if (ShouldEmitValue) {
 		EmitByte(OP_GET_ELEMENT);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitByte(OP_LOCATION_ELEMENT);
@@ -1658,6 +1664,9 @@ bool negateConstant = false;
 ExprContext Compiler::GetGrouping(ExprContext context) {
 	ExprContext result = GetExpression();
 	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after expression.");
+	if (context == EXPRCONTEXT_NEW_OPERATOR && result == EXPRCONTEXT_VALUE) {
+		return context;
+	}
 	return result;
 }
 ExprContext Compiler::GetLiteral(ExprContext context) {
@@ -1675,13 +1684,13 @@ ExprContext Compiler::GetLiteral(ExprContext context) {
 		break;
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetInteger(ExprContext context) {
 	int value = 0;
 	char* start = parser.Previous.Start;
 	if (start[0] == '0' && (start[1] == 'x' || start[1] == 'X')) {
-		value = (int)strtol(start + 2, NULL, 16);
+		value = (int)strtoul(start + 2, NULL, 16);
 	}
 	else {
 		value = (int)atof(start);
@@ -1694,7 +1703,7 @@ ExprContext Compiler::GetInteger(ExprContext context) {
 
 	EmitConstant(INTEGER_VAL(value));
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetDecimal(ExprContext context) {
 	float value = (float)atof(parser.Previous.Start);
@@ -1706,7 +1715,7 @@ ExprContext Compiler::GetDecimal(ExprContext context) {
 
 	EmitConstant(DECIMAL_VAL(value));
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 int Compiler::ParseHexChars(Uint32* codepoint, char* src, char* srcEnd, int maxChars) {
 	int count = 0;
@@ -1832,7 +1841,7 @@ ObjString* Compiler::MakeString(Token token) {
 ExprContext Compiler::GetString(ExprContext context) {
 	ObjString* string = Compiler::MakeString(parser.Previous);
 	EmitConstant(OBJECT_VAL(string));
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetArray(ExprContext context) {
 	Uint32 count = 0;
@@ -1850,7 +1859,7 @@ ExprContext Compiler::GetArray(ExprContext context) {
 	EmitByte(OP_NEW_ARRAY);
 	EmitUint32(count);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetMap(ExprContext context) {
 	Uint32 count = 0;
@@ -1873,10 +1882,14 @@ ExprContext Compiler::GetMap(ExprContext context) {
 	EmitByte(OP_NEW_MAP);
 	EmitUint32(count);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetVariable(ExprContext context) {
-	return NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	if (context != EXPRCONTEXT_NEW_OPERATOR) {
+		context = EXPRCONTEXT_LOCATION;
+	}
+
+	return NamedVariable(parser.Previous, VariableLocal, context);
 }
 ExprContext Compiler::GetLogicalAND(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1888,7 +1901,7 @@ ExprContext Compiler::GetLogicalAND(ExprContext context) {
 
 	PatchJump(endJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetLogicalOR(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1902,7 +1915,7 @@ ExprContext Compiler::GetLogicalOR(ExprContext context) {
 	ParsePrecedence(PREC_OR);
 	PatchJump(endJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetConditional(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1919,7 +1932,7 @@ ExprContext Compiler::GetConditional(ExprContext context) {
 	ParsePrecedence(PREC_TERNARY);
 	PatchJump(elseJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetUnary(ExprContext context) {
 	Token previousToken = parser.Previous;
@@ -1961,15 +1974,16 @@ ExprContext Compiler::GetUnary(ExprContext context) {
 
 	ResetVariableLocal();
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetNew(ExprContext context) {
 	CHECK_RVALUE();
 
-	Local local;
-
-	ConsumeIdentifier("Expected class name.");
-	NamedVariable(parser.Previous, local, EXPRCONTEXT_VALUE);
+	bool lastShouldEmitValue = ShouldEmitValue;
+	ShouldEmitValue = true;
+	ParsePrecedence(PREC_CALL, EXPRCONTEXT_NEW_OPERATOR);
+	ResetVariableLocal();
+	ShouldEmitValue = lastShouldEmitValue;
 
 	uint8_t argCount = 0;
 	if (MatchToken(TOKEN_LEFT_PAREN)) {
@@ -1977,7 +1991,7 @@ ExprContext Compiler::GetNew(ExprContext context) {
 	}
 	EmitBytes(OP_NEW, argCount);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetHitbox(ExprContext context) {
 	if (!MatchToken(TOKEN_LEFT_BRACE)) {
@@ -2026,7 +2040,7 @@ ExprContext Compiler::GetHitbox(ExprContext context) {
 
 	if (count == 0) {
 		EmitConstant(HITBOX_VAL(0, 0, 0, 0));
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else if (count != 4) {
 		Error("Must construct hitbox with exactly four values.");
@@ -2035,12 +2049,12 @@ ExprContext Compiler::GetHitbox(ExprContext context) {
 	if (allConstants) {
 		CurrentChunk()->Count = codePointer;
 		EmitConstant(HITBOX_VAL(values.data()));
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 
 	EmitByte(OP_NEW_HITBOX);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetBinary(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -2115,7 +2129,7 @@ ExprContext Compiler::GetBinary(ExprContext context) {
 		break;
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetAssignment(ExprContext context) {
 	if (VariableLocal.Constant) {
@@ -2150,21 +2164,21 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		EmitByte(OP_LOAD_VALUE);
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetHas(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
 	ConsumeIdentifier("Expected property name.");
 	EmitByte(OP_HAS_PROPERTY);
 	EmitStringHash(parser.Previous);
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetCall(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
 	Uint8 argCount = GetArgumentList();
 	EmitByte(OP_CALL);
 	EmitByte(argCount);
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetExpression() {
 	ExprContext context = ParsePrecedence(PREC_ASSIGNMENT, EXPRCONTEXT_VALUE);
@@ -2421,8 +2435,8 @@ void Compiler::GetSwitchStatement() {
 
 		EmitCopy(1);
 
-		for (Uint32 i = 0; i < case_info.CodeLength; i++) {
-			chunk->Write(case_info.CodeBlock[i], case_info.LineBlock[i]);
+		for (Uint32 j = 0; j < case_info.CodeLength; j++) {
+			chunk->Write(case_info.CodeBlock[j], case_info.LineBlock[j]);
 		}
 
 		EmitByte(OP_EQUAL);
@@ -2507,8 +2521,6 @@ void Compiler::GetCaseStatement() {
 
 	int code_block_start = CodePointer();
 	int code_block_length = code_block_start;
-	Uint8* code_block_copy = NULL;
-	int* line_block_copy = NULL;
 
 	GetExpression();
 
@@ -3091,7 +3103,7 @@ void Compiler::GetMethod(Token className) {
 	// If the method has the same name as its class, it's an
 	// initializer.
 	int type = FUNCTIONTYPE_METHOD;
-	if (IdentifiersEqual(&className, &parser.Previous)) {
+	if (className.Type == TOKEN_IDENTIFIER && IdentifiersEqual(&className, &parser.Previous)) {
 		type = FUNCTIONTYPE_CONSTRUCTOR;
 	}
 
@@ -3608,6 +3620,10 @@ ExprContext Compiler::ParsePrecedence(Precedence precedence, ExprContext context
 	}
 
 	while (precedence <= GetRule(parser.Current.Type)->Precedence) {
+		if (context == EXPRCONTEXT_NEW_OPERATOR && parser.Current.Type == TOKEN_LEFT_PAREN) {
+			break;
+		}
+
 		AdvanceToken();
 		ParseFn infixRule = GetRule(parser.Previous.Type)->Infix;
 		if (infixRule) {
@@ -3655,7 +3671,7 @@ Uint8* Compiler::GetLastOpcodePtr(Chunk* chunk, int n) {
 	}
 
 	int opcodeCount = 0;
-	for (int offset = 0; offset < chunk->Count;) {
+	for (size_t offset = 0; offset < chunk->Count;) {
 		offset += Bytecode::GetTotalOpcodeSize(chunk->Code + offset);
 		opcodeCount++;
 	}
@@ -3915,7 +3931,6 @@ int Compiler::CheckPrefixOptimize(int preCount, int preConstant, ParseFn fn) {
 		if (unOp == OP_TYPEOF) {
 			return preConstant;
 		}
-		Uint8 op = CurrentChunk()->Code[preCount];
 		VMValue constant;
 		if (preCount + Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + preCount) !=
 				CodePointer() - 1 ||
@@ -4015,12 +4030,10 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 		// but this is a very solid start that already can shrink a good amount
 
 		int off1 = preCount;
-		Uint8 op1 = CurrentChunk()->Code[off1];
 		int off2 = Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + off1) + off1;
 		if (off2 >= CodePointer()) {
 			return preConstant;
 		}
-		Uint8 op2 = CurrentChunk()->Code[off2];
 		int offB = Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + off2) + off2;
 		if (offB != CodePointer() - 1) { // CHANGE TO >= ONCE CASCADING IS ADDED
 			return preConstant;
@@ -4553,7 +4566,7 @@ bool Compiler::Compile(const char* filename, const char* source, Stream* output)
 	for (size_t c = 0; c < Compiler::Functions.size(); c++) {
 		Chunk* chunk = &Compiler::Functions[c]->Chunk;
 		chunk->OpcodeCount = 0;
-		for (int offset = 0; offset < chunk->Count;) {
+		for (size_t offset = 0; offset < chunk->Count;) {
 			offset += Bytecode::GetTotalOpcodeSize(chunk->Code + offset);
 			chunk->OpcodeCount++;
 		}
@@ -4645,7 +4658,7 @@ void Compiler::Finish() {
 	if (AllLocals.size()) {
 		chunk->Locals = new vector<ChunkLocal>;
 
-		for (int i = 0; i < AllLocals.size(); i++) {
+		for (size_t i = 0; i < AllLocals.size(); i++) {
 			Local srcLocal = AllLocals[i];
 			if (srcLocal.Index < 0) {
 				continue;
@@ -4653,7 +4666,7 @@ void Compiler::Finish() {
 
 			Token nameToken = srcLocal.Name;
 			Uint32 position = 0;
-			if (i >= Function->Arity + 1) {
+			if ((int)i >= Function->Arity + 1) {
 				position = (Uint32)((nameToken.Pos & 0xFFFF) << 16 | (nameToken.Line & 0xFFFF));
 			}
 

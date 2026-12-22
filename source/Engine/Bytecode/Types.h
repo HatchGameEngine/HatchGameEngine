@@ -10,6 +10,8 @@
 
 #include <Engine/ResourceTypes/Font.h>
 
+struct Animator;
+
 #define FRAMES_MAX 64
 #define STACK_SIZE_MAX (FRAMES_MAX * 256)
 #define THREAD_NAME_MAX 64
@@ -86,8 +88,8 @@ struct ChunkLocal {
 };
 
 struct Chunk {
-	int Count;
-	int Capacity;
+	size_t Count;
+	size_t Capacity;
 	Uint8* Code;
 	Uint32* Breakpoints;
 	Uint16 BreakpointCount;
@@ -97,7 +99,7 @@ struct Chunk {
 	vector<ChunkLocal>* ModuleLocals;
 	bool OwnsMemory;
 
-	int OpcodeCount;
+	size_t OpcodeCount;
 #if USING_VM_FUNCPTRS
 	OpcodeFunc* OpcodeFuncs;
 	int* IPToOpcode;
@@ -460,6 +462,10 @@ struct ObjFont {
 struct ObjTexture {
 	UNION_INSTANCEABLE;
 	bool IsViewTexture;
+};
+struct ObjAnimator {
+	UNION_INSTANCEABLE;
+	Animator* AnimatorPtr;
 };
 
 #undef UNION_INSTANCEABLE
