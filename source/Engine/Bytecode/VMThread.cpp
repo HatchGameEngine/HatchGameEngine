@@ -170,6 +170,8 @@ void VMThread::MakeErrorMessage(PrintBuffer* buffer, const char* errorString) {
 		case OBJ_BOUND_METHOD:
 			callable = AS_BOUND_METHOD(FunctionToInvoke)->Method;
 			break;
+		default:
+			break;
 		}
 
 		if (callable == NULL) {
