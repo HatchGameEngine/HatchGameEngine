@@ -3179,7 +3179,7 @@ void Scene::ClearTileCollisions(TileConfig* cfg, size_t numTiles) {
 }
 void Scene::SetTileGraphics(ISprite* sprite, int animation, int frame, int tileID) {
 	AnimFrame* animFrame = &sprite->Animations[animation].Frames[frame];
-	if (animFrame->SheetNumber < 0 || (size_t)animFrame->SheetNumber >= sprite->SpritesheetFilenames.size()) {
+	if (animFrame->SheetNumber >= sprite->SpritesheetFilenames.size()) {
 		return;
 	}
 
