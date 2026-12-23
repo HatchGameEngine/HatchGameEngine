@@ -87,7 +87,7 @@ void ISprite::AddAnimation(const char* name, int animationSpeed, int frameToLoop
 	size_t strl = strlen(name);
 
 	Animation an;
-	an.Name = (char*)Memory::Malloc(strl + 1);
+	an.Name = (char*)Memory::TrackedMalloc("ISprite::AddAnimation.an.Name", strl + 1);
 	strcpy(an.Name, name);
 	an.Name[strl] = 0;
 	an.AnimationSpeed = animationSpeed;

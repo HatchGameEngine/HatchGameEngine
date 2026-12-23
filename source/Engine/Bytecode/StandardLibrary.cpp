@@ -15414,7 +15414,8 @@ VMValue Scene_SetLayerSetParallaxLinesEnd(int argCount, VMValue* args, Uint32 th
 
 	layer->ScrollInfoCount = (int)BufferedScrollInfos.size();
 	layer->ScrollInfos =
-		(ScrollingInfo*)Memory::Malloc(layer->ScrollInfoCount * sizeof(ScrollingInfo));
+		(ScrollingInfo*)Memory::TrackedMalloc("Scene_SetLayerSetParallaxLinesEnd.layer.ScrollInfos",
+		layer->ScrollInfoCount * sizeof(ScrollingInfo));
 	for (int g = 0; g < layer->ScrollInfoCount; g++) {
 		layer->ScrollInfos[g].RelativeParallax = BufferedScrollInfos[g].relative;
 		layer->ScrollInfos[g].ConstantParallax = BufferedScrollInfos[g].constant;

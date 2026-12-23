@@ -646,7 +646,7 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 				if (XMLParser::MatchToken(
 					    data->attributes.Get("compression"), "zlib")) {
 					int* decomp_tile_buffer =
-						(int*)Memory::Malloc(layer_size_in_bytes);
+						(int*)Memory::TrackedMalloc("TiledMapReader::ParseLayer.decomp_tile_buffer", layer_size_in_bytes);
 					ZLibStream::Decompress(decomp_tile_buffer,
 						layer_size_in_bytes,
 						tile_buffer,

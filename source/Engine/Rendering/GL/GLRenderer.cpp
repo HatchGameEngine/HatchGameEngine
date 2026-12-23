@@ -1449,7 +1449,7 @@ void GL_DrawBatchedScene3D(GL_VertexBuffer* driverData,
 
 	size_t capacity = numIndices * GL_VertexIndexBufferStride;
 	if (driverData->VertexIndexBuffer == nullptr) {
-		driverData->VertexIndexBuffer = (void*)Memory::Malloc(capacity);
+		driverData->VertexIndexBuffer = (void*)Memory::TrackedMalloc("GL_DrawBatchedScene3D.driverData.VertexIndexBuffer", capacity);
 		driverData->VertexIndexBufferCapacity = capacity;
 		remakeVtxIdxBuf = true;
 	}
@@ -2447,7 +2447,7 @@ void GLRenderer::ReadFramebuffer(void* pixels, int x, int y, int width, int heig
 	}
 
 	Uint32* data = (Uint32*)pixels;
-	Uint32* row = (Uint32*)Memory::Malloc(width * sizeof(Uint32));
+	Uint32* row = (Uint32*)Memory::TrackedMalloc("GLRenderer::ReadFramebuffer.row", width * sizeof(Uint32));
 	if (!row) {
 		return;
 	}

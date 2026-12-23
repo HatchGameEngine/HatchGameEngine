@@ -117,7 +117,7 @@ void GLShader::AddVertexShader(Stream* stream) {
 		throw std::runtime_error("No vertex shader text!");
 	}
 
-	char* source = (char*)Memory::Malloc(length + 1);
+	char* source = (char*)Memory::TrackedMalloc("GLShader::AddVertexShader.source", length + 1);
 	if (source == nullptr) {
 		throw std::runtime_error("No free memory to allocate vertex shader text!");
 	}
@@ -276,7 +276,7 @@ void GLShader::AddFragmentShader(Stream* stream) {
 		throw std::runtime_error("No fragment shader text!");
 	}
 
-	char* source = (char*)Memory::Malloc(length + 1);
+	char* source = (char*)Memory::TrackedMalloc("GLShader::AddFragmentShader.source", length + 1);
 	if (source == nullptr) {
 		throw std::runtime_error("No free memory to allocate fragment shader text!");
 	}

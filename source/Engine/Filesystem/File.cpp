@@ -47,7 +47,7 @@ size_t File::ReadAllBytes(const char* path, char** out) {
 	Stream* stream = File::Open(path, File::READ_ACCESS);
 	if (stream) {
 		size_t size = stream->Length();
-		*out = (char*)Memory::Malloc(size);
+		*out = (char*)Memory::TrackedMalloc("File::ReadAllBytes.out", size);
 		if (!*out) {
 			return 0;
 		}

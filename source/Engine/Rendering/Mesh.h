@@ -268,13 +268,13 @@ struct Skeleton {
 
 		if (TransformedPositions == nullptr) {
 			TransformedPositions =
-				(Vector3*)Memory::Malloc(NumVertices * sizeof(Vector3));
+				(Vector3*)Memory::TrackedMalloc("Skeleton::PrepareTransform.TransformedPositions", NumVertices * sizeof(Vector3));
 		}
 
 		// Only if we have a normal buffer
 		if (TransformedNormals == nullptr && NormalBuffer) {
 			TransformedNormals =
-				(Vector3*)Memory::Malloc(NumVertices * sizeof(Vector3));
+				(Vector3*)Memory::TrackedMalloc("Skeleton::PrepareTransform.TransformedNormals", NumVertices * sizeof(Vector3));
 		}
 	}
 

@@ -128,15 +128,15 @@ Mesh* MD3Model::ReadSurface(IModel* model, Stream* stream, size_t surfaceDataOff
 	mesh->VertexCount = vertexCount;
 	mesh->FrameCount = frameCount;
 
-	mesh->PositionBuffer = (Vector3*)Memory::Malloc(vertexCount * frameCount * sizeof(Vector3));
-	mesh->NormalBuffer = (Vector3*)Memory::Malloc(vertexCount * frameCount * sizeof(Vector3));
-	mesh->UVBuffer = (Vector2*)Memory::Malloc(vertexCount * frameCount * sizeof(Vector2));
+	mesh->PositionBuffer = (Vector3*)Memory::TrackedMalloc("MD3Model::ReadSurface.mesh.PositionBuffer", vertexCount * frameCount * sizeof(Vector3));
+	mesh->NormalBuffer = (Vector3*)Memory::TrackedMalloc("MD3Model::ReadSurface.mesh.NormalBuffer", vertexCount * frameCount * sizeof(Vector3));
+	mesh->UVBuffer = (Vector2*)Memory::TrackedMalloc("MD3Model::ReadSurface.mesh.UVBuffer", vertexCount * frameCount * sizeof(Vector2));
 
 	mesh->VertexIndexCount = triangleCount * 3;
 	model->VertexIndexCount += mesh->VertexIndexCount;
 
 	mesh->VertexIndexBuffer =
-		(Sint32*)Memory::Malloc((mesh->VertexIndexCount + 1) * sizeof(Sint32));
+		(Sint32*)Memory::TrackedMalloc("MD3Model::ReadSurface.mesh.VertexIndexBuffer", (mesh->VertexIndexCount + 1) * sizeof(Sint32));
 
 	const size_t surfaceDataSize = sizeof(Sint16) * 4;
 

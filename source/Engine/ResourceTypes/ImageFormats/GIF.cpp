@@ -168,7 +168,7 @@ void GIF::FreeTree(void* root, int degree) {
 
 GIF* GIF::Load(Stream* stream) {
 	bool loadPalette = Graphics::UsePalettes;
-	Entry* codeTable = (Entry*)Memory::Malloc(0x1000 * sizeof(Entry));
+	Entry* codeTable = (Entry*)Memory::TrackedMalloc("GIF::Load.codeTable", 0x1000 * sizeof(Entry));
 
 	GIF* gif = new GIF;
 

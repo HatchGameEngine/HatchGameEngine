@@ -55,7 +55,7 @@ bool ArchiveVFS::ReadFile(const char* filename, Uint8** out, size_t* size) {
 		return false;
 	}
 
-	Uint8* memory = (Uint8*)Memory::Malloc(entry->Size);
+	Uint8* memory = (Uint8*)Memory::TrackedMalloc("ArchiveVFS::ReadFile.memory", entry->Size);
 	if (!memory) {
 		return false;
 	}

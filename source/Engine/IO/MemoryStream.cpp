@@ -2,7 +2,7 @@
 #include <Engine/IO/MemoryStream.h>
 
 MemoryStream* MemoryStream::New(size_t size) {
-	void* data = Memory::Malloc(size);
+	void* data = Memory::TrackedMalloc("MemoryStream::New.data", size);
 	MemoryStream* stream = MemoryStream::New(data, size);
 	if (!stream) {
 		Memory::Free(data);

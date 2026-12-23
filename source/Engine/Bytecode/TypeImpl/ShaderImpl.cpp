@@ -528,13 +528,13 @@ VMValue ShaderImpl::VM_SetUniform(int argCount, VMValue* args, Uint32 threadID) 
 		count = GetArrayUniformValues(AS_ARRAY(value), &values, dataType);
 	}
 	else if (type == Shader::DATATYPE_INT) {
-		values = Memory::Malloc(sizeof(int) * count);
+		values = Memory::TrackedMalloc("ShaderImpl::VM_SetUniform.values", sizeof(int) * count);
 
 		int* valuesInt = (int*)values;
 		valuesInt[0] = AS_INTEGER(value);
 	}
 	else if (type == Shader::DATATYPE_FLOAT) {
-		values = Memory::Malloc(sizeof(float) * count);
+		values = Memory::TrackedMalloc("ShaderImpl::VM_SetUniform.values", sizeof(float) * count);
 
 		float* valuesFloat = (float*)values;
 		valuesFloat[0] = AS_DECIMAL(value);
@@ -626,7 +626,7 @@ size_t GetArrayUniformValues(ObjArray* array, void** values, Uint8 dataType) {
 		break;
 	}
 
-	*values = Memory::Malloc(totalDataSize);
+	*values = Memory::TrackedMalloc("GetArrayUniformValues.values", totalDataSize);
 	if (*values == nullptr) {
 		return 0;
 	}

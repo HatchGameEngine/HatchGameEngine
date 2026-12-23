@@ -346,7 +346,7 @@ WebSocketClient* WebSocketClient::New(const char* url) {
 	fcntl(sockfd, F_SETFL, O_NONBLOCK);
 #endif
 
-	socket->SocketPtr = Memory::Malloc(sizeof(socket_t));
+	socket->SocketPtr = Memory::TrackedMalloc("WebSocketClient::New.socket.SocketPtr", sizeof(socket_t));
 	if (!socket->SocketPtr) {
 		goto FREE;
 	}

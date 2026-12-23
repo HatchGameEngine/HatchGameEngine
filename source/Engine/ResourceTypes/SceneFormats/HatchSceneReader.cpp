@@ -132,7 +132,8 @@ TileLayer* HatchSceneReader::ReadLayer(Stream* r) {
 	layer->ScrollInfoCount = r->ReadUInt16();
 
 	if (layer->ScrollInfoCount > 0) {
-		layer->ScrollInfos = (ScrollingInfo*)Memory::Malloc(
+		layer->ScrollInfos = (ScrollingInfo*)Memory::TrackedMalloc(
+		    "HatchSceneReader::ReadLayer.layer.ScrollInfos",
 			layer->ScrollInfoCount * sizeof(ScrollingInfo));
 
 		if (!layer->ScrollInfos) {

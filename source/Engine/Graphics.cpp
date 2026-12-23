@@ -2123,7 +2123,7 @@ void Graphics::DrawTextLegacy(ISprite* sprite,
 		}
 	}
 	line++;
-	lineWidths = (float*)Memory::Malloc(line * sizeof(float));
+	lineWidths = (float*)Memory::TrackedMalloc("Graphics::DrawTextLegacy.lineWidths", line * sizeof(float));
 	if (!lineWidths) {
 		return;
 	}
