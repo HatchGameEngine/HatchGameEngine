@@ -40,6 +40,11 @@ private:
 		float constant,
 		float relative,
 		float lineOffset);
+	static Sint64 CalcVerticalParallaxPosition(TileLayer* layer,
+		float viewY,
+		float constant,
+		float relative,
+		float rowOffset);
 	static void CalcScanlineDeforms(TileLayer* layer,
 		int start,
 		int end,
@@ -435,8 +440,9 @@ public:
 		bool flipY,
 		bool usePaletteIndexLines);
 	static void DrawTileLayer_InitTileScanLines(TileLayer* layer, View* currentView);
-	static void DrawTileLayer_HorizontalParallax(TileLayer* layer, View* currentView, bool onlyAnimated = false, int drawTileCollision = 0);
+	static void DrawTileLayer_Normal(TileLayer* layer, View* currentView, bool onlyAnimated = false, int drawTileCollision = 0);
 	static void DrawTileLayer_HorizontalScrollIndexes(TileLayer* layer, View* currentView);
+	static void DrawTileLayer_VerticalScrollIndexes(TileLayer* layer, View* currentView);
 	static void DrawBufferedTileLayer(TileLayer* layer, View* currentView);
 	static void DrawSceneLayer(SceneLayer* layer,
 		View* currentView,
