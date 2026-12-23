@@ -19061,24 +19061,15 @@ VMValue Texture_Create(int argCount, VMValue* args, Uint32 threadID) {
 VMValue Texture_Copy(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(2);
 
+	// Validate that the arguments are the expected types, then call VM_CopyPixels.
 	ObjTexture* textureA = GET_ARG(0, GetTexture);
 	Texture* textureB = GET_ARG(1, GetDrawable);
 
-	if (!textureA) {
-		THROW_ERROR("Texture is no longer valid!");
+	if (!textureA || !textureB) {
 		return NULL_VAL;
 	}
 
-	if (!textureB) {
-		return NULL_VAL;
-	}
-
-	Texture* destTexture = (Texture*)TextureImpl::GetTexture(textureA);
-	if (destTexture) {
-		Graphics::CopyTexturePixels(destTexture, 0, 0, textureB, 0, 0, textureB->Width, textureB->Height);
-	}
-
-	return NULL_VAL;
+	return TextureImpl::VM_CopyPixels(2, args, threadID);
 }
 // #endregion
 
