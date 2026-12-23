@@ -302,7 +302,7 @@ Mesh* HatchModel::ReadMesh(IModel* model, Stream* stream) {
 	// Read normals
 	if (mesh->VertexFlag & VertexType_Normal) {
 		mesh->NormalBuffer =
-			(Vector3*)Memory::Malloc(vertexCount * frameCount * sizeof(Vector3));
+			(Vector3*)Memory::TrackedMalloc("HatchModel::NormalBuffer", vertexCount * frameCount * sizeof(Vector3));
 
 		Vector3* norm = mesh->NormalBuffer;
 		for (Uint16 i = 0; i < frameCount; i++) {
@@ -315,7 +315,7 @@ Mesh* HatchModel::ReadMesh(IModel* model, Stream* stream) {
 	// Read UVs
 	if (mesh->VertexFlag & VertexType_UV) {
 		mesh->UVBuffer =
-			(Vector2*)Memory::Malloc(vertexCount * frameCount * sizeof(Vector2));
+			(Vector2*)Memory::TrackedMalloc("HatchModel::UVBuffer", vertexCount * frameCount * sizeof(Vector2));
 
 		Vector2* uv = mesh->UVBuffer;
 		for (Uint16 i = 0; i < frameCount; i++) {
@@ -328,7 +328,7 @@ Mesh* HatchModel::ReadMesh(IModel* model, Stream* stream) {
 	// Read colors
 	if (mesh->VertexFlag & VertexType_Color) {
 		mesh->ColorBuffer =
-			(Uint32*)Memory::Malloc(vertexCount * frameCount * sizeof(Uint32));
+			(Uint32*)Memory::TrackedMalloc("HatchModel::ColorBuffer", vertexCount * frameCount * sizeof(Uint32));
 
 		Uint32* colors = mesh->ColorBuffer;
 		for (Uint16 i = 0; i < frameCount; i++) {
@@ -343,7 +343,7 @@ Mesh* HatchModel::ReadMesh(IModel* model, Stream* stream) {
 	model->VertexIndexCount += mesh->VertexIndexCount;
 
 	mesh->VertexIndexBuffer =
-		(Sint32*)Memory::Malloc((mesh->VertexIndexCount + 1) * sizeof(Sint32));
+		(Sint32*)Memory::TrackedMalloc("HatchModel::VertexIndexBuffer", (mesh->VertexIndexCount + 1) * sizeof(Sint32));
 
 	ReadVertexIndices(mesh->VertexIndexBuffer, triangleCount, stream);
 

@@ -1917,7 +1917,7 @@ bool GL_CreateTexture(Texture* texture) {
 		size_t bpp = Texture::GetFormatBytesPerPixel(texture->DriverFormat);
 		size_t size = texture->Width * texture->Height * bpp;
 
-		texture->DriverPixelData = Memory::Calloc(size, sizeof(Uint8));
+		texture->DriverPixelData = Memory::TrackedCalloc("GL_CreateTexture.texture.DriverPixelData", size, sizeof(Uint8));
 	}
 
 	// Get appropriate texture filter
@@ -4125,7 +4125,7 @@ static void GL_MakeBatchedTileData(GL_AnimFrameVert* vert, AnimFrame* frame, flo
 void GLRenderer::MakeLayerTileBuffers(TileLayer* layer) {
 	DeleteLayerTileBuffers(layer);
 
-	layer->TileBufferIndexes = (size_t*)Memory::Malloc(layer->WidthData * layer->HeightData * sizeof(size_t));
+	layer->TileBufferIndexes = (size_t*)Memory::TrackedMalloc("GLRenderer::MakeTileLayerBuffers.layer.TileBufferIndexes", layer->WidthData * layer->HeightData * sizeof(size_t));
 	if (!layer->TileBufferIndexes) {
 		return;
 	}
@@ -4175,7 +4175,8 @@ void GLRenderer::MakeLayerTileBuffers(TileLayer* layer) {
 		for (std::unordered_map<Texture*, LayerTextureBatch>::iterator it = batch->TextureBatches.begin();
 			it != batch->TextureBatches.end();
 			it++) {
-			GL_AnimFrameVert* data = (GL_AnimFrameVert*)Memory::Malloc(VERT_BUF_SIZE(it->second.NumTiles));
+			GL_AnimFrameVert* data = (GL_AnimFrameVert*)Memory::TrackedMalloc("GLRenderer::MakeTileLayerBuffer.data",
+			    VERT_BUF_SIZE(it->second.NumTiles));
 			if (!data) {
 				DeleteLayerTileBuffers(layer);
 				return;

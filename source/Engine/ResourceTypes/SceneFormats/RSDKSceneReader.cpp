@@ -276,10 +276,10 @@ TileLayer* RSDKSceneReader::ReadLayer(Stream* r) {
 	}
 
 	layer->UsingScrollIndexes = true;
-	layer->ScrollIndexes = (Uint8*)Memory::Malloc(layer->ScrollIndexCount * 16);
+	layer->ScrollIndexes = (Uint8*)Memory::TrackedMalloc("RSDKSceneReader::ReadLayer.layer.ScrollIndexes", layer->ScrollIndexCount * 16);
 	layer->ScrollInfoCount = (int)r->ReadUInt16();
 	layer->ScrollInfos =
-		(ScrollingInfo*)Memory::Malloc(layer->ScrollInfoCount * sizeof(ScrollingInfo));
+		(ScrollingInfo*)Memory::TrackedMalloc("RSDKSceneReader::ReadLayer.layer.ScrollInfos", layer->ScrollInfoCount * sizeof(ScrollingInfo));
 	for (int g = 0; g < layer->ScrollInfoCount; g++) {
 		Sint16 relativeParallax = r->ReadInt16();
 		Sint16 constantParallax = r->ReadInt16();

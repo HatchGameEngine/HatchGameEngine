@@ -326,7 +326,7 @@ void Serializer::GetObject() {
 		}
 
 		Uint32 length = StringList[stringID].Length;
-		char* chars = (char*)Memory::Malloc(length + 1);
+		char* chars = (char*)Memory::TrackedMalloc("Serializer::GetObject.chars", length + 1);
 		if (!chars) {
 			ObjList.push_back(nullptr);
 			return;

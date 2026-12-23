@@ -240,7 +240,7 @@ void HatchSceneReader::ReadScrollData(Stream* r, TileLayer* layer) {
 			dataSize);
 	}
 
-	layer->ScrollIndexes = (Uint8*)Memory::Malloc(dataSize);
+	layer->ScrollIndexes = (Uint8*)Memory::TrackedMalloc("HatchSceneReader::ReadScrollData.layer.ScrollIndexes", dataSize);
 	r->ReadCompressed(layer->ScrollIndexes, dataSize);
 }
 

@@ -101,7 +101,7 @@ Mesh* ModelImporter::LoadMesh(IModel* imodel, struct aiMesh* amesh) {
 
 	mesh->VertexIndexCount = numFaces * 3;
 	mesh->VertexIndexBuffer =
-		(Sint32*)Memory::Malloc((mesh->VertexIndexCount + 1) * sizeof(Sint32));
+		(Sint32*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.VertexIndexBuffer", (mesh->VertexIndexCount + 1) * sizeof(Sint32));
 
 	mesh->MaterialIndex = (int)amesh->mMaterialIndex;
 
@@ -111,21 +111,21 @@ Mesh* ModelImporter::LoadMesh(IModel* imodel, struct aiMesh* amesh) {
 	Uint32* color = nullptr;
 
 	mesh->VertexFlag = VertexType_Position;
-	mesh->PositionBuffer = vert = (Vector3*)Memory::Malloc(numVertices * sizeof(Vector3));
+	mesh->PositionBuffer = vert = (Vector3*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.PositionBuffer", numVertices * sizeof(Vector3));
 
 	if (amesh->HasNormals()) {
 		mesh->VertexFlag |= VertexType_Normal;
-		mesh->NormalBuffer = norm = (Vector3*)Memory::Malloc(numVertices * sizeof(Vector3));
+		mesh->NormalBuffer = norm = (Vector3*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.NormalBuffer", numVertices * sizeof(Vector3));
 	}
 
 	if (amesh->HasTextureCoords(0)) {
 		mesh->VertexFlag |= VertexType_UV;
-		mesh->UVBuffer = uv = (Vector2*)Memory::Malloc(numVertices * sizeof(Vector2));
+		mesh->UVBuffer = uv = (Vector2*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.UVBuffer", numVertices * sizeof(Vector2));
 	}
 
 	if (amesh->HasVertexColors(0)) {
 		mesh->VertexFlag |= VertexType_Color;
-		mesh->ColorBuffer = color = (Uint32*)Memory::Malloc(numVertices * sizeof(Uint32));
+		mesh->ColorBuffer = color = (Uint32*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.ColorBuffer", numVertices * sizeof(Uint32));
 		for (size_t i = 0; i < numVertices; i++) {
 			mesh->ColorBuffer[i] = 0xFFFFFFFF;
 		}
@@ -511,7 +511,7 @@ int ModelImporter::GetConversionFlags() {
 bool ModelImporter::IsValid(Stream* stream) {
 #ifdef USING_ASSIMP
 	size_t size = stream->Length();
-	void* data = Memory::Malloc(size);
+	void* data = Memory::TrackedMalloc("ModelImporter::IsValid.data", size);
 	if (data) {
 		stream->ReadBytes(data, size);
 	}
@@ -537,7 +537,7 @@ bool ModelImporter::IsValid(Stream* stream) {
 bool ModelImporter::Convert(IModel* model, Stream* stream, const char* path) {
 #ifdef USING_ASSIMP
 	size_t size = stream->Length();
-	void* data = Memory::Malloc(size);
+	void* data = Memory::TrackedMalloc("ModelImporter::Convert.data", size);
 	if (data) {
 		stream->ReadBytes(data, size);
 	}

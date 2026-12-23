@@ -2984,7 +2984,7 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 	Scene::TileCfgLoaded = true;
 
 	// Read it now
-	Uint8* collisionBuffer = (Uint8*)Memory::Malloc(tileWidth);
+	Uint8* collisionBuffer = (Uint8*)Memory::TrackedMalloc("Scene::LoadHCOLTileConfig.collisionBuffer", tileWidth);
 	TileConfig *tile, *tileDest, *tileLast;
 	TileConfig* tileBase = &Scene::TileCfg[0][tileStart];
 	TileConfig* maxTile = &Scene::TileCfg[0][tileStart + tilesToRead];
@@ -3371,7 +3371,7 @@ void Scene::SetTileCount(size_t tileCount) {
 
 	TileConfig* backup = nullptr;
 	if (copySize) {
-		backup = (TileConfig*)Memory::Malloc(copySize * 4);
+		backup = (TileConfig*)Memory::TrackedMalloc("Scene::SetTileCount.backup", copySize * 4);
 	}
 
 	for (size_t i = 0; i < Scene::TileCfg.size(); i++) {

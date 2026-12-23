@@ -610,13 +610,13 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 				if (XMLParser::MatchToken(
 					    data->attributes.Get("encoding"), "base64")) {
 					size_t decoded_buffer_size = ((data_text->name.Length * 3) / 4) + 1;
-					char* decoded_buffer = (char*)Memory::Calloc(decoded_buffer_size, sizeof(char));
+					char* decoded_buffer = (char*)Memory::TrackedCalloc("TiledMapReader::ParseTileLayer.decoded_buffer", decoded_buffer_size, sizeof(char));
 
 					tile_buffer_len = base64_decode_block(data_text->name.Start,
 						(int)data_text->name.Length,
 						decoded_buffer);
 
-					tile_buffer = (int*)Memory::Calloc(layer_size_in_bytes, sizeof(Uint8));
+					tile_buffer = (int*)Memory::TrackedCalloc("TiledMapReader::ParseTileLayer.tile_buffer", layer_size_in_bytes, sizeof(Uint8));
 					if (tile_buffer_len > layer_size_in_bytes) {
 						tile_buffer_len = layer_size_in_bytes;
 					}

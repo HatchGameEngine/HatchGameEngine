@@ -1916,7 +1916,7 @@ VMValue Discord_GetCurrentUserAvatar(int argCount, VMValue* args, Uint32 threadI
 	}
 
 	VMThreadCallback* callbackData =
-		(VMThreadCallback*)Memory::Malloc(sizeof(VMThreadCallback));
+		(VMThreadCallback*)Memory::TrackedMalloc("Discord_GetCurrentUserAvatar.callbackData", sizeof(VMThreadCallback));
 	if (!callbackData) {
 		return NULL_VAL;
 	}
@@ -1924,7 +1924,7 @@ VMValue Discord_GetCurrentUserAvatar(int argCount, VMValue* args, Uint32 threadI
 	callbackData->Callable = callable;
 
 	DiscordIntegrationCallback* callback =
-		(DiscordIntegrationCallback*)Memory::Malloc(sizeof(DiscordIntegrationCallback));
+		(DiscordIntegrationCallback*)Memory::TrackedMalloc("Discord_GetCurrentUserAvatar.callback", sizeof(DiscordIntegrationCallback));
 	if (!callback) {
 		Memory::Free(callbackData);
 		return NULL_VAL;
@@ -2272,7 +2272,7 @@ VMValue Application_TakeScreenshot(int argCount, VMValue* args, Uint32 threadID)
 		callable = GET_ARG_OPT(1, GetCallable, NULL_VAL);
 	}
 
-	ScriptScreenshotOpData* data = (ScriptScreenshotOpData*)Memory::Malloc(sizeof(ScriptScreenshotOpData));
+	ScriptScreenshotOpData* data = (ScriptScreenshotOpData*)Memory::TrackedMalloc("Application_TakeScreenshot.data", sizeof(ScriptScreenshotOpData));
 	if (!data) {
 		return NULL_VAL;
 	}
@@ -7800,7 +7800,7 @@ VMValue File_ReadAllText(int argCount, VMValue* args, Uint32 threadID) {
 
 	if (ScriptManager::Lock()) {
 		size_t size = stream->Length();
-		char* text = (char*)Memory::Malloc(size + 1);
+		char* text = (char*)Memory::TrackedMalloc("File_ReadAllText.text", size + 1);
 		if (!text) {
 			ScriptManager::Unlock();
 			return NULL_VAL;
@@ -13056,7 +13056,7 @@ VMValue Resources_ReadAllText(int argCount, VMValue* args, Uint32 threadID) {
 
 	if (ScriptManager::Lock()) {
 		size_t size = stream->Length();
-		char* text = (char*)Memory::Malloc(size + 1);
+		char* text = (char*)Memory::TrackedMalloc("Resources_ReadAllText.text", size + 1);
 		if (!text) {
 			ScriptManager::Unlock();
 			return NULL_VAL;
