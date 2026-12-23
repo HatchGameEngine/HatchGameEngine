@@ -21,12 +21,33 @@ AudioPlayback::AudioPlayback(SDL_AudioSpec format,
 	CreateConversionStream(format);
 }
 
+bool AudioPlayback::IsSameFormat(SDL_AudioSpec format) {
+	return format.format == Format.format && format.channels == Format.channels &&
+		format.freq == Format.freq;
+}
+
+void AudioPlayback::SetSoundData(SoundFormat* soundData) {
+	if (!SoundData) {
+		SoundData = new SoundFormat;
+		OwnsSoundData = true;
+	}
+
+	if (soundData) {
+		soundData->CopySamples(SoundData);
+	}
+	else {
+		SoundData->Samples.clear();
+		SoundData->Samples.shrink_to_fit();
+	}
+
+	SoundData->SeekSample(0);
+}
+
 void AudioPlayback::Change(SDL_AudioSpec format,
 	size_t requiredSamples,
 	size_t audioBytesPerSample,
 	size_t deviceBytesPerSample) {
-	bool formatChanged = format.format != Format.format || format.channels != Format.channels ||
-		format.freq != Format.freq;
+	bool formatChanged = !IsSameFormat(format);
 
 	size_t bufSize = requiredSamples * deviceBytesPerSample;
 	if (bufSize > RequiredSamples * DeviceBytesPerSample) {
@@ -95,55 +116,51 @@ void AudioPlayback::Dispose() {
 	}
 }
 
-int AudioPlayback::RequestSamples(int samples, bool loop, int sample_to_loop_to) {
+int AudioPlayback::RequestSamples(int samples, bool loop, int sampleToLoopTo) {
 	if (!SoundData) {
-		return AudioManager::REQUEST_ERROR;
+		return REQUEST_ERROR;
 	}
 
 	// If the format is the same, no need to convert.
 	if (Format.freq == AudioManager::DeviceFormat.freq &&
 		Format.format == AudioManager::DeviceFormat.format &&
 		Format.channels == AudioManager::DeviceFormat.channels) {
-		int totalObtained = 0;
 
 		// Fill 'samples' worth of sample data.
-		while (totalObtained < samples) {
-			Uint8* buffer = Buffer + (totalObtained * AudioManager::BytesPerSample);
-			int remaining = samples - totalObtained;
+		while (BufferedSamples < (unsigned)samples) {
+			Uint8* buffer = Buffer + (BufferedSamples * AudioManager::BytesPerSample);
+			int remaining = samples - BufferedSamples;
 
-			// If GetSamples returns zero, and this audio is supposed to loop,
-			// then seek to 'sample_to_loop_to' and call GetSamples again.
-			int num_samples = SoundData->GetSamples(buffer, remaining, LoopIndex);
-			if (num_samples == 0 && loop) {
-				SoundData->SeekSample(sample_to_loop_to);
-				num_samples = SoundData->GetSamples(buffer, remaining, LoopIndex);
+			// If GetSamples returns zero, usually simply because there are no more samples, then
+			// return REQUEST_EOF if 'loop' is false; otherwise, seek to 'sampleToLoopTo' and
+			// try again. If for some reason GetSamples returns zero again, handle that too.
+			int numSamples = SoundData->GetSamples(buffer, remaining, LoopIndex);
+			if (numSamples == 0 && loop) {
+				numSamples = HandleLoop(buffer, remaining, sampleToLoopTo);
+				if (numSamples == REQUEST_FORMAT_CHANGED) {
+					return REQUEST_FORMAT_CHANGED;
+				}
 			}
 
-			// If GetSamples returns zero again:
-			if (num_samples == 0) {
-				if (totalObtained == 0) {
-					// This 'while' never obtained any sample data.
-					// It can happen if there is no more audio to play, or if
-					// or if the SoundFormat had an error obtaining samples.
-					return AudioManager::REQUEST_EOF;
+			if (numSamples == 0) {
+				if (BufferedSamples == 0) {
+					// This never obtained any sample data, so return REQUEST_EOF.
+					return REQUEST_EOF;
 				}
 				else {
-					// Some sample data was obtained, so break out and return
-					// the amount.
+					// If some sample data was obtained, then break.
 					break;
 				}
 			}
 
-			totalObtained += num_samples;
+			BufferedSamples += numSamples;
 		}
 
-		BufferedSamples = totalObtained;
-
-		return totalObtained * SoundData->SampleSize;
+		return BufferedSamples * SoundData->SampleSize;
 	}
 
 	if (!ConversionStream) {
-		return AudioManager::REQUEST_ERROR;
+		return REQUEST_ERROR;
 	}
 
 	int samplesRequestedInBytes = AudioManager::BytesPerSample * samples;
@@ -151,18 +168,16 @@ int AudioPlayback::RequestSamples(int samples, bool loop, int sample_to_loop_to)
 	int availableBytes = SDL_AudioStreamAvailable(ConversionStream);
 	while (availableBytes < samplesRequestedInBytes) {
 		// Load extra samples if we have none
-		int num_samples = SoundData->GetSamples(UnconvertedSampleBuffer,
+		int numSamples = SoundData->GetSamples(UnconvertedSampleBuffer,
 			samples * AUDIO_FIRST_LOAD_SAMPLE_BOOST,
 			LoopIndex);
-		if (num_samples == 0 && loop) {
-			SoundData->SeekSample(sample_to_loop_to);
-			num_samples =
-				SoundData->GetSamples(UnconvertedSampleBuffer, samples, LoopIndex);
+		if (numSamples == 0 && loop) {
+			numSamples = HandleLoop(UnconvertedSampleBuffer, samples, sampleToLoopTo);
 		}
 
-		if (num_samples == 0) {
+		if (numSamples == 0) {
 			if (availableBytes == 0) {
-				return AudioManager::REQUEST_EOF;
+				return REQUEST_EOF;
 			}
 			else {
 				goto CONVERT;
@@ -170,31 +185,43 @@ int AudioPlayback::RequestSamples(int samples, bool loop, int sample_to_loop_to)
 		}
 
 		int result = SDL_AudioStreamPut(
-			ConversionStream, UnconvertedSampleBuffer, num_samples * BytesPerSample);
+			ConversionStream, UnconvertedSampleBuffer, numSamples * BytesPerSample);
 		if (result == -1) {
 			Log::Print(Log::LOG_ERROR,
 				"Failed to put samples in conversion stream: %s",
 				SDL_GetError());
-			return AudioManager::REQUEST_ERROR;
+			return REQUEST_ERROR;
 		}
 
 		availableBytes = SDL_AudioStreamAvailable(ConversionStream);
 	}
 
 CONVERT:
-	int received_bytes = SDL_AudioStreamGet(ConversionStream, Buffer, samplesRequestedInBytes);
-	if (received_bytes == -1) {
+	int receivedBytes = SDL_AudioStreamGet(ConversionStream, Buffer, samplesRequestedInBytes);
+	if (receivedBytes == -1) {
 		Log::Print(Log::LOG_ERROR, "Failed to get converted samples: %s", SDL_GetError());
-		return AudioManager::REQUEST_ERROR;
+		return REQUEST_ERROR;
 	}
 	// Wait for data if we got none
-	if (received_bytes == 0) {
-		return AudioManager::REQUEST_CONVERTING;
+	if (receivedBytes == 0) {
+		return REQUEST_CONVERTING;
 	}
 
-	BufferedSamples = received_bytes / AudioManager::BytesPerSample;
+	BufferedSamples = receivedBytes / AudioManager::BytesPerSample;
 
-	return received_bytes;
+	return receivedBytes;
+}
+
+int AudioPlayback::HandleLoop(Uint8* buffer, int samples, int sampleToLoopTo) {
+	SDL_AudioSpec currentFormat = Format;
+
+	SoundData->SeekSample(sampleToLoopTo);
+
+	if (!IsSameFormat(currentFormat)) {
+		return REQUEST_FORMAT_CHANGED;
+	}
+
+	return SoundData->GetSamples(buffer, samples, LoopIndex);
 }
 
 void AudioPlayback::Seek(int samples) {

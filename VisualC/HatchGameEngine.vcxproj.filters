@@ -21,6 +21,12 @@
     <ClCompile Include="..\source\engine\Application.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\source\engine\audio\AudioChannel.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\engine\audio\AudioFilter.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\source\engine\audio\AudioManager.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -513,6 +519,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\source\engine\audio\AudioChannel.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\engine\audio\AudioFilter.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\source\engine\bytecode\CompilerEnums.h">

@@ -3,14 +3,23 @@
 
 #include <Engine/Application.h>
 #include <Engine/Audio/AudioChannel.h>
+#include <Engine/Audio/AudioFilter.h>
 #include <Engine/Includes/Standard.h>
 #include <Engine/Includes/StandardSDL2.h>
 #include <Engine/ResourceTypes/ISound.h>
 
 class AudioManager {
 private:
+	static int UpdateChannel(AudioChannel* audio, Uint8* stream, int len, float volumeMultiplier);
+	static int DoMixing(AudioChannel* audio,
+		Uint8* stream,
+		Uint32 len,
+		float panning,
+		float volume,
+		float speed);
 	static void UpdateChannelPlayer(AudioPlayback* playback, ISound* sound);
-	static bool HandleFading(AudioChannel* audio);
+	static void RefreshMusicPosition();
+	static void DoFiltering(AudioFilter* filter, Uint8* stream, int len, size_t channels);
 
 public:
 	static SDL_AudioDeviceID Device;
@@ -20,28 +29,20 @@ public:
 	static Uint8 BytesPerSample;
 	static Uint8* MixBuffer;
 	static size_t MixBufferSize;
-	static deque<AudioChannel*> MusicStack;
-	static AudioChannel* SoundArray;
+	static std::deque<AudioChannel*> MusicStack;
+	static std::vector<AudioChannel> SoundArray;
 	static int SoundArrayLength;
 	static float MasterVolume;
 	static float MusicVolume;
 	static float SoundVolume;
+	static AudioFilter* Filter;
 	static float LowPassFilter;
 	static Uint8* AudioQueue;
 	static size_t AudioQueueSize;
 	static size_t AudioQueueMaxSize;
-	enum {
-		REQUEST_EOF = 0,
-		REQUEST_ERROR = -1,
-		REQUEST_CONVERTING = -2,
-	};
 
-	static void CalculateCoeffs();
-	static Sint16 ProcessSample(Sint16 inSample, int channel);
-	static float ProcessSampleFloat(float inSample, int channel);
 	static void Init();
-	static void ClampParams(float& pan, float& speed, float& volume);
-	static void SetSound(int channel, ISound* music);
+	static void SetSound(int channel, ISound* sound);
 	static void SetSound(int channel,
 		ISound* sound,
 		bool loop,
@@ -49,30 +50,26 @@ public:
 		float pan,
 		float speed,
 		float volume,
+		float filterAmount,
 		void* origin);
-	static int PlaySound(ISound* music);
-	static int PlaySound(ISound* music,
+	static int PlaySound(ISound* sound,
 		bool loop,
 		int loopPoint,
 		float pan,
 		float speed,
 		float volume,
+		float filterAmount,
 		void* origin);
 	static void PushMusic(ISound* music,
-		bool loop,
-		Uint32 lp,
-		float pan,
-		float speed,
-		float volume,
-		double fadeInAfterFinished);
-	static void PushMusicAt(ISound* music,
 		double at,
 		bool loop,
 		Uint32 lp,
 		float pan,
 		float speed,
 		float volume,
-		double fadeInAfterFinished);
+		float filterAmount,
+		float fadeInAfterFinished);
+	static void RemoveMusic();
 	static void RemoveMusic(ISound* music);
 	static bool IsPlayingMusic();
 	static bool IsPlayingMusic(ISound* music);
@@ -80,12 +77,23 @@ public:
 	static void ClearSounds();
 	static void FadeOutMusic(double seconds);
 	static void AlterMusic(float pan, float speed, float volume);
+	static double GetMusicDuration();
+	static double GetMusicPosition();
 	static double GetMusicDuration(ISound* music);
 	static double GetMusicPosition(ISound* music);
 	static void Lock();
 	static void Unlock();
+	static AudioChannel* GetSoundChannel(int channel);
 	static int GetFreeChannel();
+	static float GetChannelVolume(int channel);
+	static float GetChannelPanning(int channel);
+	static float GetChannelSpeed(int channel);
+	static float GetChannelFilterAmount(int channel);
 	static void AlterChannel(int channel, float pan, float speed, float volume);
+	static void SetChannelVolume(int channel, float volume);
+	static void SetChannelPanning(int channel, float pan);
+	static void SetChannelSpeed(int channel, float speed);
+	static void SetChannelFilterAmount(int channel, float amount);
 	static bool AudioIsPlaying(int channel);
 	static bool AudioIsPlaying(ISound* audio);
 	static void AudioUnpause(int channel);
@@ -103,7 +111,6 @@ public:
 	static void StopAllOriginSounds(void* origin);
 	static void SetInterrupted(bool interrupted);
 	static void MixAudioLR(Uint8* dest, Uint8* src, size_t len, float volumeL, float volumeR);
-	static bool AudioPlayMix(AudioChannel* audio, Uint8* stream, int len, float volume);
 	static void AudioCallback(void* data, Uint8* stream, int len);
 	static void Dispose();
 };

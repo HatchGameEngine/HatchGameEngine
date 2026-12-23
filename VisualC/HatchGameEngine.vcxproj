@@ -171,6 +171,8 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\source\engine\Application.cpp" />
+    <ClCompile Include="..\source\engine\audio\AudioChannel.cpp" />
+    <ClCompile Include="..\source\engine\audio\AudioFilter.cpp" />
     <ClCompile Include="..\source\engine\audio\AudioManager.cpp" />
     <ClCompile Include="..\source\engine\audio\AudioPlayback.cpp" />
     <ClCompile Include="..\source\engine\bytecode\TypeImpl\AnimatorImpl.cpp" />
@@ -338,6 +340,7 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\source\engine\audio\AudioChannel.h" />
+    <ClInclude Include="..\source\engine\audio\AudioFilter.h" />
     <ClInclude Include="..\source\engine\bytecode\CompilerEnums.h" />
     <ClInclude Include="..\source\Engine\Bytecode\TypeImpl\NativeFunctionImpl.h" />
     <ClInclude Include="..\source\engine\bytecode\Types.h" />
