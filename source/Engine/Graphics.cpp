@@ -2505,6 +2505,25 @@ Sint64 Graphics::CalcHorizontalParallaxPosition(TileLayer* layer,
 
 	return position;
 }
+Sint64 Graphics::CalcVerticalParallaxPosition(TileLayer* layer,
+	float viewY,
+	float constant,
+	float relative,
+	float rowOffset) {
+	Sint64 position = (Sint64)((Scene::Frame * constant) + (viewY * relative) + layer->OffsetY + rowOffset);
+
+	if (layer->Flags & SceneLayer::FLAGS_REPEAT_Y) {
+		int layerHeight = layer->Height * Scene::TileHeight;
+
+		position %= layerHeight;
+
+		if (position < 0) {
+			position += layerHeight;
+		}
+	}
+
+	return position;
+}
 void Graphics::CalcScanlineDeforms(TileLayer* layer,
 	int start,
 	int end,
@@ -2552,14 +2571,14 @@ void Graphics::CalcScanlineDeforms(TileLayer* layer,
 }
 
 void Graphics::DrawTileLayer_InitTileScanLines(TileLayer* layer, View* currentView) {
+	float viewX = currentView->X;
+	float viewY = currentView->Y;
+
 	int layerHeight = layer->Height * Scene::TileHeight;
 	int viewHeight = (int)std::ceil(currentView->GetScaledHeight());
 
 	switch (layer->DrawBehavior) {
 	case DrawBehavior_HorizontalParallax: {
-		float viewX = currentView->X;
-		float viewY = currentView->Y;
-
 		// Set parallax positions
 		for (int i = 0; i < layer->ScrollInfoCount; i++) {
 			ScrollingInfo* info = &layer->ScrollInfos[i];
@@ -2612,24 +2631,30 @@ void Graphics::DrawTileLayer_InitTileScanLines(TileLayer* layer, View* currentVi
 
 		for (int i = 0; i < layer->ScrollInfoCount; i++) {
 			ScrollingInfo* info = &layer->ScrollInfos[i];
-			Sint64 position = (Sint64)((Scene::Frame * info->ConstantParallax) + (currentView->Y * info->RelativeParallax) + layer->OffsetY + info->Offset) % layerHeight;
-			if (position < 0) {
-				position += layerHeight;
-			}
-			info->Position = position;
+			info->Position = Graphics::CalcVerticalParallaxPosition(layer,
+				viewY,
+				layer->ConstantY + info->ConstantParallax,
+				layer->RelativeY * info->RelativeParallax,
+				info->Offset);
 		}
 
-		Sint64 scrollPos = (Sint64)((Scene::Frame * layer->ConstantY) + (currentView->X * layer->RelativeY) + layer->OffsetX) % layerWidth;
+		Sint64 scrollPos = (Sint64)((Scene::Frame * layer->ConstantY) + (viewX * layer->RelativeY) + layer->OffsetX) % layerWidth;
 		if (scrollPos < 0) {
 			scrollPos += layerWidth;
 		}
 
-		Sint64 defaultPosY = (Sint64)(currentView->Y + layer->OffsetY) % layerHeight;
+		Sint64 defaultPosY = (Sint64)(viewY + layer->OffsetY) % layerHeight;
 		if (defaultPosY < 0) {
 			defaultPosY += layerHeight;
 		}
 
-		int scrollIndexCount = layer->ScrollIndexCount * 16;
+		int scrollIndexCount;
+		if (layer->WidthData > layer->HeightData) {
+			scrollIndexCount = layer->WidthData * Scene::TileWidth;
+		}
+		else {
+			scrollIndexCount = layer->HeightData * Scene::TileHeight;
+		}
 
 		TileScanLine* scanLine = TileScanLineBuffer;
 		for (int i = 0; i < viewWidth; i++) {
@@ -2751,7 +2776,7 @@ void Graphics::DrawTilePart(TileSpriteInfo& info,
 		0.0,
 		(int)paletteID);
 }
-void Graphics::DrawTileLayer_HorizontalParallax(TileLayer* layer, View* currentView, bool onlyAnimated, int drawTileCollision) {
+void Graphics::DrawTileLayer_Normal(TileLayer* layer, View* currentView, bool onlyAnimated, int drawTileCollision) {
 	float viewX = currentView->X;
 	float viewY = currentView->Y;
 
@@ -3051,6 +3076,101 @@ void Graphics::DrawTileLayer_HorizontalScrollIndexes(TileLayer* layer, View* cur
 
 	Graphics::FinishTextureBatching();
 }
+void Graphics::DrawTileLayer_VerticalScrollIndexes(TileLayer* layer, View* currentView) {
+	int viewHeight = (int)std::ceil(currentView->GetScaledHeight());
+	int max_x = (int)std::ceil(currentView->GetScaledWidth());
+
+	int tileWidth = Scene::TileWidth;
+	int tileWidthHalf = tileWidth / 2;
+	int tileHeight = Scene::TileHeight;
+	int tileHeightHalf = tileHeight / 2;
+
+	int layerWidthInBits = layer->WidthInBits;
+	int layerHeightInPixels = layer->Height * tileWidth;
+
+	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
+
+	Graphics::BeginTextureBatching();
+
+	TileScanLine* scanLine = TileScanLineBuffer;
+	for (int dst_x = 0; dst_x < max_x;) {
+		Sint64 srcX = scanLine->SrcX >> 16;
+		Sint64 srcY = scanLine->SrcY >> 16;
+
+		int tileDrawWidth = 1;
+		int check_x = dst_x + 1;
+		while (check_x < max_x) {
+			if (srcY != TileScanLineBuffer[check_x].SrcY >> 16) {
+				break;
+			}
+
+			if ((srcX + tileDrawWidth) % tileWidth == 0) {
+				break;
+			}
+
+			tileDrawWidth++;
+			check_x++;
+		}
+
+		for (int dst_y = 0; dst_y < viewHeight + tileHeight; dst_y += tileHeight, srcY += tileHeight) {
+			bool isInLayer = srcY >= 0 && srcY < layerHeightInPixels;
+			if (!isInLayer && layer->Flags & SceneLayer::FLAGS_REPEAT_X) {
+				if (srcY < 0) {
+					srcY %= layerHeightInPixels;
+					srcY = layerHeightInPixels + srcY;
+				}
+				else {
+					srcY %= layerHeightInPixels;
+				}
+				isInLayer = true;
+			}
+
+			if (!isInLayer) {
+				continue;
+			}
+
+			int sourceTileCellX = (srcX / tileWidth) % layer->Width;
+			int sourceTileCellY = (srcY / tileHeight) % layer->Height;
+			int tile = layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+
+			if ((tile & TILE_IDENT_MASK) != Scene::EmptyTile) {
+				int tileID = tile & TILE_IDENT_MASK;
+				if ((size_t)tileID >= Scene::TileSpriteInfos.size()) {
+					continue;
+				}
+
+				TileSpriteInfo& info = Scene::TileSpriteInfos[tileID];
+
+				bool flipX = (tile & TILE_FLIPX_MASK) != 0;
+				bool flipY = (tile & TILE_FLIPY_MASK) != 0;
+
+				int srcTX = srcX % tileWidth;
+				int srcTY = srcY % tileHeight;
+
+				int textureSrcTX = srcTX;
+				if (flipX) {
+					textureSrcTX = tileWidth - srcTX - tileDrawWidth;
+				}
+
+				Graphics::BatchTilePart(info,
+					textureSrcTX,
+					0,
+					tileDrawWidth,
+					tileHeight,
+					currentView->X + ((dst_x - srcTX) + tileWidthHalf),
+					currentView->Y + ((dst_y - srcTY) + tileHeightHalf),
+					flipX,
+					flipY,
+					usePaletteIndexLines);
+			}
+		}
+
+		scanLine += tileDrawWidth;
+		dst_x += tileDrawWidth;
+	}
+
+	Graphics::FinishTextureBatching();
+}
 bool Graphics::CanDrawBufferedTileLayer(TileLayer* layer) {
 	if (!Graphics::GfxFunctions->DrawBufferedTileLayer) {
 		return false;
@@ -3069,7 +3189,7 @@ bool Graphics::CanDrawBufferedTileLayer(TileLayer* layer) {
 void Graphics::DrawBufferedTileLayer(TileLayer* layer, View* currentView) {
 	Graphics::GfxFunctions->DrawBufferedTileLayer(layer);
 
-	Graphics::DrawTileLayer_HorizontalParallax(layer, currentView, true);
+	Graphics::DrawTileLayer_Normal(layer, currentView, true);
 }
 void Graphics::DrawSceneLayer(SceneLayer* layer,
 	View* currentView,
@@ -3135,14 +3255,24 @@ void Graphics::DrawTileLayer(TileLayer* layer, View* currentView) {
 	}
 	else if (layer->UsingScrollIndexes) {
 		Graphics::DrawTileLayer_InitTileScanLines(layer, currentView);
-		Graphics::DrawTileLayer_HorizontalScrollIndexes(layer, currentView);
+
+		switch (layer->DrawBehavior) {
+		case DrawBehavior_HorizontalParallax:
+			Graphics::DrawTileLayer_HorizontalScrollIndexes(layer, currentView);
+			break;
+		case DrawBehavior_VerticalParallax:
+			Graphics::DrawTileLayer_VerticalScrollIndexes(layer, currentView);
+			break;
+		case DrawBehavior_CustomTileScanLines:
+			break;
+		}
 	}
 	else {
-		Graphics::DrawTileLayer_HorizontalParallax(layer, currentView, false);
+		Graphics::DrawTileLayer_Normal(layer, currentView, false);
 	}
 
 	if ((layer->Flags & SceneLayer::FLAGS_COLLIDEABLE) != 0 && Scene::ShowTileCollisionFlag != 0) {
-		DrawTileLayer_HorizontalParallax(layer, currentView, false, Scene::ShowTileCollisionFlag);
+		DrawTileLayer_Normal(layer, currentView, false, Scene::ShowTileCollisionFlag);
 	}
 }
 void Graphics::DrawImageLayer(ImageLayer* layer, View* currentView) {
