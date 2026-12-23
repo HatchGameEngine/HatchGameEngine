@@ -2,7 +2,6 @@
 #include <Engine/Bytecode/StandardLibrary.h>
 #include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
-#include <Engine/Bytecode/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Bytecode/Value.h>
 #include <Engine/Graphics.h>
@@ -161,14 +160,6 @@ This should not be called multiple times for the same stage.
  * \param shader (string): Filename of the resource containing shader code.
  * \ns Shader
  */
-/***
- * \method AddStage
- * \desc Adds a stage to the shader program.<br/>\
-This should not be called multiple times for the same stage.
- * \param stage (<ref SHADERSTAGE_*>): The shader stage.
- * \param shader (stream): A stream containing shader code.
- * \ns Shader
- */
 VMValue ShaderImpl::VM_AddStage(int argCount, VMValue* args, Uint32 threadID) {
 	StandardLibrary::CheckArgCount(argCount, 3);
 
@@ -179,37 +170,13 @@ VMValue ShaderImpl::VM_AddStage(int argCount, VMValue* args, Uint32 threadID) {
 
 	Shader* shader = (Shader*)objShader->ShaderPtr;
 	int stage = GET_ARG(1, GetInteger);
-	Stream* stream = nullptr;
-	bool closeStream = false;
+	char* filename = GET_ARG(2, GetString);
 
 	CHECK_EXISTS(shader);
 
-	if (IS_STREAM(args[2])) {
-		ObjStream* objStream = AS_STREAM(args[2]);
-		if (!objStream || !objStream->StreamPtr) {
-			return NULL_VAL;
-		}
-
-		if (objStream->Closed) {
-			throw ScriptException("Cannot read closed stream!");
-		}
-		if (objStream->Writable) {
-			throw ScriptException("Stream is not readable!");
-		}
-
-		stream = objStream->StreamPtr;
-	}
-	else {
-		char* filename = GET_ARG(2, GetString);
-
-		stream = ResourceStream::New(filename);
-
-		if (!stream) {
-			throw ScriptException(
-				"Resource \"" + std::string(filename) + "\" does not exist!");
-		}
-
-		closeStream = true;
+	Stream* stream = ResourceStream::New(filename);
+	if (!stream) {
+		throw ScriptException("Resource \"" + std::string(filename) + "\" does not exist!");
 	}
 
 	bool success = false;
@@ -226,9 +193,7 @@ VMValue ShaderImpl::VM_AddStage(int argCount, VMValue* args, Uint32 threadID) {
 		ScriptManager::Threads[threadID].ShowErrorLocation(errorMessage.c_str());
 	}
 
-	if (closeStream) {
-		stream->Close();
-	}
+	stream->Close();
 
 	return INTEGER_VAL(success);
 }
