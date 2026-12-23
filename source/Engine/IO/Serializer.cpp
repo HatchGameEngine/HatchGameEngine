@@ -508,7 +508,7 @@ bool Serializer::ReadTextChunk() {
 	for (Uint32 i = 0; i < count; i++) {
 		Serializer::String str;
 		str.Length = StreamPtr->ReadUInt32();
-		str.Chars = (char*)Memory::Calloc(str.Length, sizeof(char));
+		str.Chars = (char*)Memory::TrackedCalloc("Serializer::ReadTextChunk.str.Chars", str.Length, sizeof(char));
 		if (str.Chars) {
 			StreamPtr->ReadBytes(str.Chars, str.Length);
 		}

@@ -812,7 +812,7 @@ void GLShader::InitUniforms() {
 			"GL_ACTIVE_UNIFORM_MAX_LENGTH returned an invalid length!");
 	}
 
-	GLchar* uniformName = (GLchar*)Memory::Calloc(maxUniformNameLength, sizeof(GLchar));
+	GLchar* uniformName = (GLchar*)Memory::TrackedCalloc("GLShader::InitUniforms.uniformName", maxUniformNameLength, sizeof(GLchar));
 	GLsizei nameLength;
 	GLint size;
 	GLenum type;

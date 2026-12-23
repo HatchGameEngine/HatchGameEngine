@@ -142,7 +142,7 @@ void GIF::WriteFrame(Stream* stream, Uint8* data) {
 }
 
 void* GIF::NewNode(Uint16 key, int degree) {
-	Node* node = (Node*)Memory::Calloc(1, sizeof(*node) + degree * sizeof(Node*));
+	Node* node = (Node*)Memory::TrackedCalloc("GIF::NewNode.node", 1, sizeof(*node) + degree * sizeof(Node*));
 	if (node) {
 		node->Key = key;
 	}

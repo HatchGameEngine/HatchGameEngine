@@ -280,7 +280,7 @@ Skeleton* ModelImporter::LoadBones(IModel* imodel, Mesh* mesh, struct aiMesh* am
 	skeleton->NumBones = amesh->mNumBones;
 	skeleton->NumVertices = mesh->VertexCount;
 	skeleton->Bones = new MeshBone*[skeleton->NumBones];
-	skeleton->VertexWeights = (Uint32*)Memory::Calloc(skeleton->NumVertices, sizeof(Uint32));
+	skeleton->VertexWeights = (Uint32*)Memory::TrackedCalloc("ModelImporter::LoadBones.skeleton.VertexWeights", skeleton->NumVertices, sizeof(Uint32));
 	skeleton->PositionBuffer = mesh->PositionBuffer;
 	skeleton->NormalBuffer = mesh->NormalBuffer;
 	skeleton->GlobalInverseMatrix = imodel->GlobalInverseMatrix;

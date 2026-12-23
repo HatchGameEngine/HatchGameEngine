@@ -306,7 +306,7 @@ struct Skeleton {
 		}
 
 		newSkeleton->NumVertices = NumVertices;
-		newSkeleton->VertexWeights = (Uint32*)Memory::Calloc(NumVertices, sizeof(Uint32));
+		newSkeleton->VertexWeights = (Uint32*)Memory::TrackedCalloc("Skeleton.VertexWeights", NumVertices, sizeof(Uint32));
 
 		memcpy(newSkeleton->VertexWeights, VertexWeights, NumVertices * sizeof(Uint32));
 

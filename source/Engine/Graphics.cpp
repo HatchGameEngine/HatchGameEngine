@@ -785,7 +785,7 @@ void Graphics::UpdatePaletteIndexTable() {
 	}
 
 	if (Graphics::PaletteIndexTextureData == nullptr) {
-		Graphics::PaletteIndexTextureData = (Uint32*)Memory::Calloc(
+		Graphics::PaletteIndexTextureData = (Uint32*)Memory::TrackedCalloc("Graphics::PaletteIndexTextureData",
 			PALETTE_INDEX_TEXTURE_SIZE * PALETTE_INDEX_TEXTURE_SIZE, sizeof(Uint32));
 	}
 

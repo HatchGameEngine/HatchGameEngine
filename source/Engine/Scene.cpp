@@ -2887,7 +2887,7 @@ void Scene::LoadRSDKTileConfig(int tilesetID, Stream* tileColReader) {
 
 	Uint32 tileCount = 0x400;
 
-	Uint8* tileData = (Uint8*)Memory::Calloc(1, tileCount * 2 * 0x26);
+	Uint8* tileData = (Uint8*)Memory::TrackedCalloc("Scene::LoadRSDKTileConfig.tileData", 1, tileCount * 2 * 0x26);
 	Uint8* tileInfo = tileData;
 	tileColReader->ReadCompressed(tileInfo);
 

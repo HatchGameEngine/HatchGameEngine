@@ -1057,7 +1057,7 @@ VMValue Animator_StopAnimation(int argCount, VMValue* args, Uint32 threadID) {
 VMValue Animator_AnimationEnded(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
-	
+
 	if (!animator) {
 		return INTEGER_VAL(0);
 	}
@@ -5241,27 +5241,27 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 		ObjArray* charOffsetsX = GET_ARG_OPT(9, GetArray, nullptr);
 		ObjArray* charOffsetsY = GET_ARG_OPT(10, GetArray, nullptr);
 		int paletteID = GET_ARG_OPT(11, GetInteger, 0);
-		
+
 		CHECK_PALETTE_INDEX(paletteID);
-		
+
 		if (sprite && string && string->Values->size() > 0 && animation >= 0 &&
 			animation < (int)sprite->Animations.size()) {
 			Animation& anim = sprite->Animations[animation];
 			int length = (int)string->Values->size();
-			
+
 			startFrame = (int)Math::Clamp(startFrame, 0, length - 1);
-			
+
 			if (endFrame <= 0 || endFrame > length) {
 				endFrame = length;
 			}
-			
+
 			bool useCharOffsets = charOffsetsX && charOffsetsY &&
 				charOffsetsX->Values->size() >= (size_t)(endFrame - startFrame) &&
 				charOffsetsY->Values->size() >= (size_t)(endFrame - startFrame);
-			
+
 			x = std::floor(x);
 			y = std::floor(y);
-			
+
 			switch (align) {
 				case ALIGN_LEFT: {
 					int charOffsetIndex = 0;
@@ -5275,7 +5275,7 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 					}
 					break;
 				}
-				
+
 				case ALIGN_CENTER: {
 					--endFrame;
 					int charOffsetIndex = endFrame;
@@ -5290,7 +5290,7 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 					}
 					break;
 				}
-				
+
 				case ALIGN_RIGHT: {
 					int totalWidth = 0;
 					for (int pos = startFrame; pos < endFrame; ++pos) {
@@ -5303,7 +5303,7 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 						}
 					}
 					x -= totalWidth;
-					
+
 					int charOffsetIndex = 0;
 					for (; startFrame < endFrame; ++startFrame) {
 						TEXTARRAY_GET_CHAR(startFrame);
@@ -5317,7 +5317,7 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 				}
 			}
 		}
-		
+
 		ScriptManager::Unlock();
 		return NULL_VAL;
 	}
@@ -5360,13 +5360,13 @@ VMValue Draw_SetBlendColor(int argCount, VMValue* args, Uint32 threadID) {
  */
 VMValue Draw_SetBlendEquation(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
-	
+
 	int equ = GET_ARG(0, GetInteger);
 	if (equ < 0 || equ > BlendEquation_MAX) {
 		OUT_OF_RANGE_ERROR("Blend mode equation", equ, 0, BlendEquation_MAX);
 		return NULL_VAL;
 	}
-	
+
 	Graphics::SetBlendEquation(equ);
 	return NULL_VAL;
 }
@@ -13164,7 +13164,7 @@ VMValue Scene_Change(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Searches for a scene by its file path and sets it as the current scene.<br/>\
 This does not load the scene. You must call <ref Scene.Load>.
  * \param scene (string): The file path of the scene to change.
- * \paramOpt filter (integer): Filter to match 
+ * \paramOpt filter (integer): Filter to match
  * \ns Scene
  */
 VMValue Scene_ChangeFromPath(int argCount, VMValue* args, Uint32 threadID) {
@@ -15423,7 +15423,7 @@ VMValue Scene_SetLayerSetParallaxLinesEnd(int argCount, VMValue* args, Uint32 th
 	}
 
 	layer->UsingScrollIndexes = true;
-	layer->ScrollIndexes = (Uint8*)Memory::Calloc(BufferedScrollLinesMax, sizeof(Uint8));
+	layer->ScrollIndexes = (Uint8*)Memory::TrackedCalloc("SceneLayer.ScrollIndexes", BufferedScrollLinesMax, sizeof(Uint8));
 	memcpy(layer->ScrollIndexes, BufferedScrollLines, BufferedScrollLinesMax);
 
 	// Cleanup

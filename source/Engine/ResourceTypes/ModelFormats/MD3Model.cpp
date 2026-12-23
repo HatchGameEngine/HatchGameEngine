@@ -104,7 +104,7 @@ Mesh* MD3Model::ReadSurface(IModel* model, Stream* stream, size_t surfaceDataOff
 	Mesh* mesh = new Mesh;
 
 	// Read name
-	mesh->Name = (char*)Memory::Calloc(1, MAX_QPATH + 1);
+	mesh->Name = (char*)Memory::TrackedCalloc("MD3Model::ReadSurface.mesh.Name", 1, MAX_QPATH + 1);
 
 	stream->ReadBytes(mesh->Name, MAX_QPATH);
 
