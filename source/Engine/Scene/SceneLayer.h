@@ -5,6 +5,7 @@
 #include <Engine/Includes/Standard.h>
 #include <Engine/Rendering/Enums.h>
 #include <Engine/Types/Property.h>
+#include <Engine/Types/PropertyMap.h>
 
 class SceneLayer {
 public:
@@ -41,7 +42,7 @@ public:
 	int ViewVisible[MAX_SCENE_VIEWS];
 	int ViewDrawGroup[MAX_SCENE_VIEWS];
 
-	HashMap<Property>* Properties = NULL;
+	PropertyMap* Properties = NULL;
 
 	bool UseBlending = false;
 	Uint8 BlendMode = BlendMode_NORMAL;

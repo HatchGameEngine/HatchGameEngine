@@ -7,6 +7,7 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
+#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
 #include <Engine/Bytecode/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/TextureImpl.h>
@@ -281,6 +282,24 @@ inline ObjFunction* GetFunction(VMValue* args, int index, Uint32 threadID) {
 			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
 				    index + 1,
 				    GetObjectTypeString(OBJ_FUNCTION),
+				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
+				ScriptManager::Threads[threadID].ReturnFromNative();
+			}
+		}
+		ScriptManager::Unlock();
+	}
+	return value;
+}
+inline ObjNativeFunction* GetNativeFunction(VMValue* args, int index, Uint32 threadID) {
+	ObjNativeFunction* value = NULL;
+	if (ScriptManager::Lock()) {
+		if (IS_NATIVE_FUNCTION(args[index])) {
+			value = (ObjNativeFunction*)(AS_OBJECT(args[index]));
+		}
+		else {
+			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    GetObjectTypeString(OBJ_NATIVE_FUNCTION),
 				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
 				ScriptManager::Threads[threadID].ReturnFromNative();
 			}
@@ -622,6 +641,9 @@ ObjEntity* StandardLibrary::GetEntity(VMValue* args, int index, Uint32 threadID)
 }
 ObjFunction* StandardLibrary::GetFunction(VMValue* args, int index, Uint32 threadID) {
 	return LOCAL::GetFunction(args, index, threadID);
+}
+ObjNativeFunction* StandardLibrary::GetNativeFunction(VMValue* args, int index, Uint32 threadID) {
+	return LOCAL::GetNativeFunction(args, index, threadID);
 }
 ObjShader* StandardLibrary::GetShader(VMValue* args, int index, Uint32 threadID) {
 	return LOCAL::GetShader(args, index, threadID);
@@ -9904,27 +9926,53 @@ VMValue Instance_SetUseRenderRegions(int argCount, VMValue* args, Uint32 threadI
 }
 /***
  * Instance.Copy
- * \desc Copies an instance into another.
- * \param destInstance (Entity): The destination instance.
- * \param srcInstance (Entity): The source instance.
- * \paramOpt copyClass (boolean): Whether to copy the class of the source entity. (default: `true`)
+ * \desc Copies an entity into another, replacing the destination's class, fields, and properties.
+ * \param destInstance (instance): The destination entity or instance.
+ * \param srcInstance (instance): The source entity or instance.
+ * \paramOpt copyClass (boolean): Whether to copy the class of the source entity. Both <param destInstance> and <param srcInstance> must be an <ref Entity> for this parameter to work. (default: `true`)
  * \ns Instance
  */
 VMValue Instance_Copy(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
-	ObjEntity* destInstance = GET_ARG(0, GetEntity);
-	ObjEntity* srcInstance = GET_ARG(1, GetEntity);
+	ObjInstance* destInstance = GET_ARG(0, GetInstance);
+	ObjInstance* srcInstance = GET_ARG(1, GetInstance);
 	bool copyClass = !!GET_ARG_OPT(2, GetInteger, true);
 
-	if (!destInstance || !srcInstance) {
-		return INTEGER_VAL(false);
+	if (!destInstance || !srcInstance || destInstance == srcInstance) {
+		return NULL_VAL;
 	}
 
-	ScriptEntity* destEntity = (ScriptEntity*)destInstance->EntityPtr;
-	ScriptEntity* srcEntity = (ScriptEntity*)srcInstance->EntityPtr;
-	if (destEntity && srcEntity) {
-		srcEntity->Copy(destEntity, copyClass);
+	if (IS_NATIVE_INSTANCE(args[0])) {
+		THROW_ERROR("Cannot copy into an instance of type %s.", destInstance->Object.Class->Name);
+		return NULL_VAL;
 	}
+	else if (IS_NATIVE_INSTANCE(args[1])) {
+		THROW_ERROR("Cannot copy from an instance of type %s.", srcInstance->Object.Class->Name);
+		return NULL_VAL;
+	}
+
+	if (IS_ENTITY(args[0])) {
+		ObjEntity* objDestEntity = (ObjEntity*)destInstance;
+		ScriptEntity* destEntity = (ScriptEntity*)objDestEntity->EntityPtr;
+		if (!destEntity) {
+			return NULL_VAL;
+		}
+
+		if (IS_ENTITY(args[1])) {
+			ObjEntity* objSrcEntity = (ObjEntity*)srcInstance;
+			ScriptEntity* srcEntity = (ScriptEntity*)objSrcEntity->EntityPtr;
+			if (srcEntity) {
+				srcEntity->Copy(destEntity, copyClass);
+			}
+		}
+		else {
+			destEntity->CopyFieldsFromInstance(srcInstance, &ScriptManager::Threads[threadID]);
+		}
+
+		return NULL_VAL;
+	}
+
+	InstanceImpl::CopyFields(destInstance, srcInstance);
 
 	return NULL_VAL;
 }
@@ -13265,6 +13313,28 @@ VMValue Scene_GetProperty(int argCount, VMValue* args, Uint32 threadID) {
 	return Value::FromProperty(Scene::Properties->Get(property));
 }
 /***
+ * Scene.GetPropertyNames
+ * \desc Gets the names of all properties in the scene.
+ * \return array Returns an array value.
+ * \ns Scene
+ */
+VMValue Scene_GetPropertyNames(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(0);
+
+	if (!ScriptManager::Lock()) {
+		return NULL_VAL;
+	}
+
+	ObjArray* array = NewArray();
+	if (Scene::Properties) {
+		Scene::Properties->WithAll([array](char* key, Property) -> void {
+			array->Values->push_back(OBJECT_VAL(CopyString(key)));
+		});
+	}
+	ScriptManager::Unlock();
+	return OBJECT_VAL(array);
+}
+/***
  * Scene.GetLayerCount
  * \desc Gets the amount of layers in the active scene.
  * \return integer Returns the amount of layers in the active scene.
@@ -13382,6 +13452,33 @@ VMValue Scene_GetLayerProperty(int argCount, VMValue* args, Uint32 threadID) {
 	char* property = GET_ARG(1, GetString);
 	CHECK_SCENE_LAYER_INDEX(index);
 	return Value::FromProperty(Scene::Layers[index]->PropertyGet(property));
+}
+/***
+ * Scene.GetLayerPropertyNames
+ * \desc Gets the names of all properties in the specified layer.
+ * \param layerIndex (integer): Index of layer.
+ * \return array Returns an array value.
+ * \ns Scene
+ */
+VMValue Scene_GetLayerPropertyNames(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	int index = GET_ARG(0, GetInteger);
+	CHECK_SCENE_LAYER_INDEX(index);
+
+	if (!ScriptManager::Lock()) {
+		return NULL_VAL;
+	}
+
+	SceneLayer* layer = Scene::Layers[index];
+
+	ObjArray* array = NewArray();
+	if (layer->Properties) {
+		layer->Properties->WithAll([array](char* key, Property) -> void {
+			array->Values->push_back(OBJECT_VAL(CopyString(key)));
+		});
+	}
+	ScriptManager::Unlock();
+	return OBJECT_VAL(array);
 }
 /***
  * Scene.GetLayerExists
@@ -15232,7 +15329,7 @@ VMValue Scene_SetLayerSetParallaxLinesBegin(int argCount, VMValue* args, Uint32 
 		Memory::Free(BufferedScrollLines);
 	}
 	TileLayer* layer = (TileLayer*)Scene::Layers[index];
-	BufferedScrollLinesMax = layer->HeightData * Scene::TileWidth;
+	BufferedScrollLinesMax = layer->HeightData * Scene::TileHeight;
 	BufferedScrollLines = (Uint8*)Memory::Malloc(BufferedScrollLinesMax);
 	BufferedScrollSetupLayer = index;
 	BufferedScrollInfos.clear();
@@ -15320,13 +15417,13 @@ VMValue Scene_SetLayerSetParallaxLinesEnd(int argCount, VMValue* args, Uint32 th
 		layer->ScrollInfos[g].Offset = 0.0f;
 	}
 
-	int length16 = layer->HeightData * 16;
+	int indicesLength = layer->HeightData * Scene::TileHeight;
 	if (layer->WidthData > layer->HeightData) {
-		length16 = layer->WidthData * 16;
+		indicesLength = layer->WidthData * Scene::TileWidth;
 	}
 
 	layer->UsingScrollIndexes = true;
-	layer->ScrollIndexes = (Uint8*)Memory::Calloc(length16, sizeof(Uint8));
+	layer->ScrollIndexes = (Uint8*)Memory::Calloc(indicesLength, sizeof(Uint8));
 	memcpy(layer->ScrollIndexes, BufferedScrollLines, BufferedScrollLinesMax);
 
 	// Cleanup
@@ -17420,6 +17517,78 @@ VMValue Sprite_GetFrameID(int argCount, VMValue* args, Uint32 threadID) {
 	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].Advance);
 }
 /***
+ * Sprite.GetFrameSheetTexture
+ * \desc Gets the spritesheet of the specified sprite frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return <ref Texture> Returns the spritesheet texture of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetTexture(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+
+	size_t sheetNumber = sprite->Animations[animation].Frames[frame].SheetNumber;
+	if (sheetNumber >= sprite->Spritesheets.size()) {
+		return NULL_VAL;
+	}
+
+	Texture* texture = sprite->Spritesheets[sheetNumber];
+	ObjTexture* textureObj = TextureImpl::GetTextureObject((void*)texture, false);
+	if (textureObj == nullptr) {
+		return NULL_VAL;
+	}
+
+	return OBJECT_VAL(textureObj);
+}
+/***
+ * Sprite.GetFrameSheetX
+ * \desc Gets the X position in the spritesheet of the specified animation frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return integer Returns the X position in the spritesheet of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetX(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].X);
+}
+/***
+ * Sprite.GetFrameSheetY
+ * \desc Gets the Y position in the spritesheet of the specified animation frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return integer Returns the Y position in the spritesheet of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetY(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].Y);
+}
+/***
  * Sprite.GetFrameOffsetX
  * \desc Gets the X offset of the specified sprite frame.
  * \param sprite (integer): The sprite index to check.
@@ -19300,7 +19469,7 @@ VMValue TileInfo_GetProperty(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	HashMap<Property>* properties = tileset->PropertiesPerTile[tileID];
+	PropertyMap* properties = tileset->PropertiesPerTile[tileID];
 	if (!properties || !properties->Exists(property)) {
 		return NULL_VAL;
 	}
@@ -19329,7 +19498,7 @@ VMValue TileInfo_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
 		return INTEGER_VAL(false);
 	}
 
-	HashMap<Property>* properties = tileset->PropertiesPerTile[tileID];
+	PropertyMap* properties = tileset->PropertiesPerTile[tileID];
 	if (!properties) {
 		return INTEGER_VAL(false);
 	}
@@ -19383,7 +19552,10 @@ VMValue Thread_RunEvent(int argCount, VMValue* args, Uint32 threadID) {
 
 	ObjFunction* callback = NULL;
 	if (IS_BOUND_METHOD(args[0])) {
-		callback = GET_ARG(0, GetBoundMethod)->Method;
+		ObjBoundMethod* bound = GET_ARG(0, GetBoundMethod);
+		if (!bound->IsBoundToNative()) {
+			callback = (ObjFunction*)bound->Method;
+		}
 	}
 	else if (IS_FUNCTION(args[0])) {
 		callback = AS_FUNCTION(args[0]);
@@ -22796,6 +22968,7 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, Restart);
 	DEF_NATIVE(Scene, PropertyExists);
 	DEF_NATIVE(Scene, GetProperty);
+	DEF_NATIVE(Scene, GetPropertyNames);
 	DEF_NATIVE(Scene, GetLayerCount);
 	DEF_NATIVE(Scene, GetLayerIndex);
 	DEF_NATIVE(Scene, GetLayerName);
@@ -22804,6 +22977,7 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, GetLayerShader);
 	DEF_NATIVE(Scene, GetLayerUsePaletteIndexLines);
 	DEF_NATIVE(Scene, GetLayerProperty);
+	DEF_NATIVE(Scene, GetLayerPropertyNames);
 	DEF_NATIVE(Scene, GetLayerExists); // deprecated
 	DEF_NATIVE(Scene, GetLayerDeformSplitLine);
 	DEF_NATIVE(Scene, GetLayerDeformOffsetA);
@@ -23239,6 +23413,9 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Sprite, GetFrameWidth);
 	DEF_NATIVE(Sprite, GetFrameHeight);
 	DEF_NATIVE(Sprite, GetFrameID);
+	DEF_NATIVE(Sprite, GetFrameSheetTexture);
+	DEF_NATIVE(Sprite, GetFrameSheetX);
+	DEF_NATIVE(Sprite, GetFrameSheetY);
 	DEF_NATIVE(Sprite, GetFrameOffsetX);
 	DEF_NATIVE(Sprite, GetFrameOffsetY);
 	DEF_NATIVE(Sprite, GetHitboxName);

@@ -898,16 +898,13 @@ void ScriptEntity::Copy(ScriptEntity* other, bool copyClass) {
 
 	// Copy properties
 	if (other->Properties) {
-		other->Properties->WithAll([](Uint32, Property value) -> void {
-			Property::Delete(value);
-		});
 		other->Properties->Clear();
 	}
 
 	if (Properties) {
 		other->InitProperties();
 
-		Properties->WithAll([other](Uint32 key, Property value) -> void {
+		Properties->WithAll([other](char* key, Property value) -> void {
 			other->Properties->Put(key, Property::Duplicate(value));
 		});
 	}
@@ -917,6 +914,40 @@ void ScriptEntity::CopyFields(ScriptEntity* other) {
 	Entity::CopyFields(other);
 
 	CopyVMFields(other);
+}
+
+void ScriptEntity::CopyFieldsFromInstance(ObjInstance* instance, VMThread* thread) {
+	Table* srcFields = instance->Fields;
+	Table* destFields = Instance->InstanceObj.Fields;
+
+	// Clear our fields
+	destFields->Clear();
+
+	// Link the built-in fields again, since they have been removed
+	LinkFields();
+
+	// Also re-add Entity's methods
+	AddEntityClassMethods();
+
+	// Copy the fields from the source
+	ValueSetFn setter = Instance->InstanceObj.PropertySet;
+
+	srcFields->WithAll([this, destFields, setter, thread](Uint32 hash, VMValue value) -> void {
+		VMValue field;
+
+		// If the field is already in the entity, it must be a linked field. So call SetProperty.
+		if (destFields->GetIfExists(hash, &field)) {
+			thread->SetProperty(destFields, hash, field, value);
+		}
+		// Else, call the setter, if it exists.
+		else if (setter && setter((Obj*)Instance, hash, value, thread->ID)) {
+			// Handled
+		}
+		// Else, put the field directly.
+		else {
+			destFields->Put(hash, value);
+		}
+	});
 }
 
 void ScriptEntity::CopyVMFields(ScriptEntity* other) {
