@@ -3871,12 +3871,10 @@ void Scene::Dispose() {
 	}
 
 	// Dispose and clear Static objects
-	Scene::DeleteObjects(
-		&Scene::StaticObjectFirst, &Scene::StaticObjectLast, &Scene::StaticObjectCount);
+	Scene::DeleteObjects(&Scene::StaticObjectFirst, &Scene::StaticObjectLast, &Scene::StaticObjectCount);
 
 	// Dispose and clear Dynamic objects
-	Scene::DeleteObjects(
-		&Scene::DynamicObjectFirst, &Scene::DynamicObjectLast, &Scene::DynamicObjectCount);
+	Scene::DeleteObjects(&Scene::DynamicObjectFirst, &Scene::DynamicObjectLast, &Scene::DynamicObjectCount);
 
 	// Initialize the list that contains all of the scene's objects
 	// (they have already been removed from it before this)

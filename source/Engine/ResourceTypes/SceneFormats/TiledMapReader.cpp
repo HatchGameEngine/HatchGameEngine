@@ -588,7 +588,6 @@ void TiledMapReader::ParseSharedLayerFields(TiledLayer* layer, XMLNode* node) {
 		}
 	}
 }
-
 bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 	int layer_width = (int)XMLParser::TokenToNumber(mapLayer->attributes.Get("width"));
 	int layer_height = (int)XMLParser::TokenToNumber(mapLayer->attributes.Get("height"));
@@ -606,62 +605,67 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 			XMLNode* data_text = data->children[0];
 
 			size_t tile_buffer_len = 0;
+
 			if (data->attributes.Exists("encoding")) {
-				if (XMLParser::MatchToken(
-					    data->attributes.Get("encoding"), "base64")) {
+				if (XMLParser::MatchToken(data->attributes.Get("encoding"), "base64")) {
 					size_t decoded_buffer_size = ((data_text->name.Length * 3) / 4) + 1;
 					char* decoded_buffer = (char*)Memory::Calloc(decoded_buffer_size, sizeof(char));
 
-					tile_buffer_len = base64_decode_block(data_text->name.Start,
-						(int)data_text->name.Length,
-						decoded_buffer);
+					tile_buffer_len = base64_decode_block(data_text->name.Start, (int)data_text->name.Length, decoded_buffer);
 
-					tile_buffer = (int*)Memory::Calloc(layer_size_in_bytes, sizeof(Uint8));
+					tile_buffer = (int*)Memory::Malloc(layer_size_in_bytes);
+
 					if (tile_buffer_len > layer_size_in_bytes) {
 						tile_buffer_len = layer_size_in_bytes;
 					}
+
 					memcpy(tile_buffer, decoded_buffer, tile_buffer_len);
 
 					Memory::Free(decoded_buffer);
 				}
-				else if (XMLParser::MatchToken(
-						 data->attributes.Get("encoding"), "csv")) {
-					Log::Print(Log::LOG_ERROR,
-						"Unsupported tile layer format \"CSV\"!");
+				else if (XMLParser::MatchToken(data->attributes.Get("encoding"), "csv")) {
+					Log::Print(Log::LOG_ERROR, "Unsupported tile layer format \"CSV\"!");
+					Memory::Free(tile_buffer);
 					return false;
 				}
 				else {
-					Log::Print(
-						Log::LOG_ERROR, "Unsupported tile layer format!");
+					Log::Print(Log::LOG_ERROR, "Unsupported tile layer format!");
+					Memory::Free(tile_buffer);
 					return false;
 				}
 			}
 			else {
-				Log::Print(
-					Log::LOG_ERROR, "Unsupported tile layer format \"XML\"!");
+				Log::Print(Log::LOG_ERROR, "Unsupported tile layer format \"XML\"!");
+				Memory::Free(tile_buffer);
 				return false;
 			}
 
 			if (data->attributes.Exists("compression")) {
-				if (XMLParser::MatchToken(
-					    data->attributes.Get("compression"), "zlib")) {
-					int* decomp_tile_buffer =
-						(int*)Memory::Malloc(layer_size_in_bytes);
-					ZLibStream::Decompress(decomp_tile_buffer,
-						layer_size_in_bytes,
-						tile_buffer,
-						tile_buffer_len);
-					Memory::Free(tile_buffer);
+				
+				if (XMLParser::MatchToken(data->attributes.Get("compression"), "zlib")) {
+					int* decomp_tile_buffer = (int*)Memory::Malloc(layer_size_in_bytes);
 
+					if (!ZLibStream::Decompress(decomp_tile_buffer, layer_size_in_bytes, tile_buffer, tile_buffer_len)) {
+						Memory::Free(decomp_tile_buffer);
+						Memory::Free(tile_buffer);
+						return false;
+					}
+
+					Memory::Free(tile_buffer);
 					tile_buffer = decomp_tile_buffer;
 				}
 				else {
-					Log::Print(Log::LOG_ERROR,
-						"Unsupported tile layer compression format!");
+					Log::Print(Log::LOG_ERROR, "Unsupported tile layer compression format!");
+					Memory::Free(tile_buffer);
 					return false;
 				}
 			}
 		}
+	}
+
+	if (!tile_buffer) {
+		Log::Print(Log::LOG_ERROR, "Tile layer contains no data!");
+		return false;
 	}
 
 	Token name = mapLayer->attributes.Get("name");
@@ -695,27 +699,24 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 	}
 
 #if HATCH_BIG_ENDIAN
-	// Compressed tmx layer data is an array of 32bit integers
-	// stored as little endian, so we need to convert them first.
 	for (size_t i = 0, iSz = layer_size_in_bytes / 4; i < iSz; i++) {
 		tile_buffer[i] = FROM_LE32(tile_buffer[i]);
 	}
 #endif
 
-	// NOTE: This makes all tiles Full Solid by default,
-	//   so that they can be altered by an object later.
 	int what_u_need = TILE_FLIPX_MASK | TILE_FLIPY_MASK | TILE_IDENT_MASK;
+
 	for (size_t i = 0, iSz = layer_size_in_bytes / 4; i < iSz; i++) {
 		tile_buffer[i] &= what_u_need;
 		tile_buffer[i] |= TILE_COLLA_MASK;
 		tile_buffer[i] |= TILE_COLLB_MASK;
 	}
 
-	// Fills the tiles from the buffer
 	for (int i = 0, iH = 0; i < layer_height; i++) {
 		memcpy(&layer->Tiles[iH], &tile_buffer[i * layer_width], layer_width * sizeof(int));
 		iH += layer->WidthData;
 	}
+
 	memcpy(layer->TilesBackup, layer->Tiles, layer->DataSize);
 
 	Scene::AddLayer(layer);
@@ -724,6 +725,7 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 
 	return true;
 }
+
 bool TiledMapReader::ParseImageLayer(XMLNode* mapLayer, LayerGroup* group, const char* parentFolder) {
 	int layer_width = 0;
 	int layer_height = 0;
