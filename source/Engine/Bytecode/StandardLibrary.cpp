@@ -17517,6 +17517,78 @@ VMValue Sprite_GetFrameID(int argCount, VMValue* args, Uint32 threadID) {
 	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].Advance);
 }
 /***
+ * Sprite.GetFrameSheetTexture
+ * \desc Gets the spritesheet of the specified sprite frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return <ref Texture> Returns the spritesheet texture of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetTexture(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+
+	size_t sheetNumber = sprite->Animations[animation].Frames[frame].SheetNumber;
+	if (sheetNumber >= sprite->Spritesheets.size()) {
+		return NULL_VAL;
+	}
+
+	Texture* texture = sprite->Spritesheets[sheetNumber];
+	ObjTexture* textureObj = TextureImpl::GetTextureObject((void*)texture, false);
+	if (textureObj == nullptr) {
+		return NULL_VAL;
+	}
+
+	return OBJECT_VAL(textureObj);
+}
+/***
+ * Sprite.GetFrameSheetX
+ * \desc Gets the X position in the spritesheet of the specified animation frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return integer Returns the X position in the spritesheet of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetX(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].X);
+}
+/***
+ * Sprite.GetFrameSheetY
+ * \desc Gets the Y position in the spritesheet of the specified animation frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return integer Returns the Y position in the spritesheet of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetY(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].Y);
+}
+/***
  * Sprite.GetFrameOffsetX
  * \desc Gets the X offset of the specified sprite frame.
  * \param sprite (integer): The sprite index to check.
@@ -23341,6 +23413,9 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Sprite, GetFrameWidth);
 	DEF_NATIVE(Sprite, GetFrameHeight);
 	DEF_NATIVE(Sprite, GetFrameID);
+	DEF_NATIVE(Sprite, GetFrameSheetTexture);
+	DEF_NATIVE(Sprite, GetFrameSheetX);
+	DEF_NATIVE(Sprite, GetFrameSheetY);
 	DEF_NATIVE(Sprite, GetFrameOffsetX);
 	DEF_NATIVE(Sprite, GetFrameOffsetY);
 	DEF_NATIVE(Sprite, GetHitboxName);
