@@ -11,6 +11,8 @@
 ObjClass* NativeFunctionImpl::Class = nullptr;
 
 void NativeFunctionImpl::Init() {
+	Class = nullptr;
+
 	Class = NewClass("NativeFunction");
 	Class->NewFn = Constructor;
 
