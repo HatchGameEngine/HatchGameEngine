@@ -73,7 +73,7 @@ jobs:
       if: startsWith(matrix.os, 'windows')
       uses: actions/upload-artifact@v4
       with:
-        name: HatchGameEngine-Windows-${{ matrix.build_type }}-${{ github.sha }}
+        name: HatchGameEngine-Windows-CMake-${{ matrix.build_type }}-${{ github.sha }}
         path: build/${{ matrix.build_type }}/HatchGameEngine-${{ matrix.build_type }}.exe
         retention-days: 7
 
