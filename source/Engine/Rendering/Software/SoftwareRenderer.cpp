@@ -3942,17 +3942,17 @@ void SoftwareRenderer::DrawTileLayer_HorizontalParallax(TileLayer* layer, View* 
 
 				bool flipY = !!(*tile & TILE_FLIPY_MASK);
 				bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
-				TileConfig* tile = (&baseTileCfg[tileID] + tileFlipOffset);
+				TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
 				for (int gg = c_pixelsOfTileRemaining; gg < Scene::TileWidth;
 					gg++) {
 					if ((flipY == isCeiling &&
 						    (srcY % Scene::TileHeight) >=
-							    tile->CollisionTop[gg] &&
-						    tile->CollisionTop[gg] < 0xF0) ||
+							    cfgTile->CollisionTop[gg] &&
+						    cfgTile->CollisionTop[gg] < 0xF0) ||
 						(flipY != isCeiling &&
 							(srcY % Scene::TileHeight) <=
-								tile->CollisionBottom[gg] &&
-							tile->CollisionBottom[gg] < 0xF0)) {
+								cfgTile->CollisionBottom[gg] &&
+							cfgTile->CollisionBottom[gg] < 0xF0)) {
 						PixelNoFiltSetOpaque(&DRAW_COLLISION,
 							&dstPxLine[c_dst_x],
 							CurrentBlendState,
@@ -4088,16 +4088,16 @@ void SoftwareRenderer::DrawTileLayer_HorizontalParallax(TileLayer* layer, View* 
 
 					bool flipY = !!(*tile & TILE_FLIPY_MASK);
 					bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
-					TileConfig* tile = (&baseTileCfg[tileID] + tileFlipOffset);
+					TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
 					for (int gg = 0; gg < Scene::TileWidth; gg++) {
 						if ((flipY == isCeiling &&
 							    (srcY % Scene::TileHeight) >=
-								    tile->CollisionTop[gg] &&
-							    tile->CollisionTop[gg] < 0xF0) ||
+								    cfgTile->CollisionTop[gg] &&
+							    cfgTile->CollisionTop[gg] < 0xF0) ||
 							(flipY != isCeiling &&
 								(srcY % Scene::TileHeight) <=
-									tile->CollisionBottom[gg] &&
-								tile->CollisionBottom[gg] < 0xF0)) {
+									cfgTile->CollisionBottom[gg] &&
+								cfgTile->CollisionBottom[gg] < 0xF0)) {
 							PixelNoFiltSetOpaque(&DRAW_COLLISION,
 								&dstPxLine[c_dst_x],
 								CurrentBlendState,
@@ -4243,17 +4243,17 @@ void SoftwareRenderer::DrawTileLayer_HorizontalParallax(TileLayer* layer, View* 
 
 				bool flipY = !!(*tile & TILE_FLIPY_MASK);
 				bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
-				TileConfig* tile = (&baseTileCfg[tileID] + tileFlipOffset);
+				TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
 				for (int gg = c_pixelsOfTileRemaining; gg < Scene::TileWidth;
 					gg++) {
 					if ((flipY == isCeiling &&
 						    (srcY % Scene::TileHeight) >=
-							    tile->CollisionTop[gg] &&
-						    tile->CollisionTop[gg] < 0xF0) ||
+							    cfgTile->CollisionTop[gg] &&
+						    cfgTile->CollisionTop[gg] < 0xF0) ||
 						(flipY != isCeiling &&
 							(srcY % Scene::TileHeight) <=
-								tile->CollisionBottom[gg] &&
-							tile->CollisionBottom[gg] < 0xF0)) {
+								cfgTile->CollisionBottom[gg] &&
+							cfgTile->CollisionBottom[gg] < 0xF0)) {
 						PixelNoFiltSetOpaque(&DRAW_COLLISION,
 							&dstPxLine[c_dst_x],
 							CurrentBlendState,
@@ -4285,8 +4285,6 @@ void SoftwareRenderer::DrawTileLayer_HorizontalParallax_16x16(TileLayer* layer,
 	int dst_y1 = 0;
 	int dst_x2 = (int)Graphics::CurrentRenderTarget->Width;
 	int dst_y2 = (int)Graphics::CurrentRenderTarget->Height;
-
-	Uint32 srcStride = 0;
 
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
