@@ -7,10 +7,6 @@
 #include <Engine/IO/FileStream.h>
 #include <Engine/IO/MemoryStream.h>
 
-#ifdef DO_GIF_PERF
-#include <Engine/Diagnostics/Clock.h>
-#endif
-
 struct Node {
 	Uint16 Key;
 	struct Node* Children[];
@@ -170,53 +166,11 @@ void GIF::FreeTree(void* root, int degree) {
 	Memory::Free(root);
 }
 
-#define MARK_PERF(line) \
-	{ \
-		float delta = Clock::End(); \
-		Log::Print(Log::LOG_VERBOSE, \
-			"- Mark at line %d took %.3f ms to reach from last mark.", \
-			line, \
-			delta); \
-		Clock::Start(); \
-	}
-#define MARK_PERF_LABEL(label) \
-	{ \
-		float delta = Clock::End(); \
-		Log::Print(Log::LOG_VERBOSE, "- Mark '%s' took %.3f ms to reach.", label, delta); \
-		Clock::Start(); \
-	}
-
 GIF* GIF::Load(Stream* stream) {
 	bool loadPalette = Graphics::UsePalettes;
 	Entry* codeTable = (Entry*)Memory::Malloc(0x1000 * sizeof(Entry));
 
 	GIF* gif = new GIF;
-
-	size_t fileSize;
-	void* fileBuffer = NULL;
-
-#ifdef DO_GIF_PERF
-	Clock::Start();
-
-	MARK_PERF_LABEL("stream open");
-#endif
-
-	fileSize = stream->Length();
-	fileBuffer = Memory::Malloc(fileSize);
-	stream->ReadBytes(fileBuffer, fileSize);
-
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("read to buffer");
-#endif
-
-	stream = MemoryStream::New(fileBuffer, fileSize);
-	if (!stream) {
-		goto GIF_Load_FAIL;
-	}
-
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("memorystream transfer");
-#endif
 
 	Uint8 magicGIF[4];
 	stream->ReadBytes(magicGIF, 3);
@@ -261,10 +215,6 @@ GIF* GIF::Load(Stream* stream) {
 		paletteTableSize = 0;
 	}
 
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("gif header read");
-#endif
-
 	// Prepare image data
 	gif->Data = (Uint8*)Memory::TrackedMalloc("GIF::Data", width * height * gif->BytesPerPixel);
 	// Load Palette Table
@@ -283,10 +233,6 @@ GIF* GIF::Load(Stream* stream) {
 		gif->Colors[p] = ColorUtils::Make(red, green, blue, alpha, Graphics::PreferredPixelFormat);
 	}
 
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("allocate image & palette buffer");
-#endif
-
 	gif->Paletted = loadPalette;
 	gif->NumPaletteColors = loadPalette ? 256 : 0;
 
@@ -296,10 +242,6 @@ GIF* GIF::Load(Stream* stream) {
 	eighthHeight = gif->Height >> 3;
 	quarterHeight = gif->Height >> 2;
 	halfHeight = gif->Height >> 1;
-
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("clear unused palette memory");
-#endif
 
 	// Get frame
 	Uint8 type, subtype, temp;
@@ -526,11 +468,6 @@ GIF_Load_FAIL:
 	gif = NULL;
 
 GIF_Load_Success:
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("decode gif data");
-	Clock::End();
-#endif
-	Memory::Free(fileBuffer);
 	Memory::Free(codeTable);
 	return gif;
 }
