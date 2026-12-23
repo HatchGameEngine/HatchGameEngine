@@ -322,7 +322,11 @@ bool TiledMapReader::GetRelativeResourcePath(Token source, const char* parentFol
 	return true;
 }
 
-Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, const char* parentFolder) {
+Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, int tileCount, const char* parentFolder) {
+	if (tileCount == 0) {
+		return nullptr;
+	}
+
 	char resourcePath[MAX_RESOURCE_PATH_LENGTH];
 
 	Token image_source = node->attributes.Get("source");
@@ -345,15 +349,16 @@ Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, const ch
 	tileSprite->AddAnimation("TileSprite", 0, 0, cols * rows);
 
 	size_t curTileCount = Scene::TileSpriteInfos.size();
-	size_t numEmptyTiles = firstgid - curTileCount;
+	int numEmptyTiles = std::max((int)(firstgid - curTileCount), 0);
 
-	if (firstgid == 1) {
-		numEmptyTiles = 0;
+	int realTileCount = cols * rows;
+	if (realTileCount > tileCount) {
+		tileCount = realTileCount;
 	}
 
-	// Add empty tile
+	// Add empty tiles
 	TileSpriteInfo info;
-	for (int i = (int)curTileCount; i < firstgid; i++) {
+	for (int i = 0; i < numEmptyTiles; i++) {
 		info.Sprite = tileSprite;
 		info.AnimationIndex = 0;
 		info.FrameIndex = (int)tileSprite->Animations[0].Frames.size();
@@ -364,7 +369,7 @@ Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, const ch
 	}
 
 	// Add tiles
-	for (int i = 0; i < cols * rows; i++) {
+	for (int i = 0; i < tileCount; i++) {
 		info.Sprite = tileSprite;
 		info.AnimationIndex = 0;
 		info.FrameIndex = (int)tileSprite->Animations[0].Frames.size();
@@ -387,7 +392,7 @@ Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, const ch
 		Scene::TileHeight,
 		firstgid,
 		curTileCount + numEmptyTiles,
-		(cols * rows) + 1,
+		tileCount,
 		resourcePath);
 	Scene::Tilesets.push_back(sceneTileset);
 
@@ -514,10 +519,12 @@ void TiledMapReader::LoadTileset(XMLNode* tileset, const char* parentFolder) {
 
 	Tileset* tilesetPtr = nullptr;
 
+	int tileCount = (int)XMLParser::TokenToNumber(tilesetNode->attributes.Get("tilecount"));
+
 	for (size_t e = 0; e < tilesetNode->children.size(); e++) {
 		if (XMLParser::MatchToken(tilesetNode->children[e]->name, "image")) {
 			tilesetPtr =
-				ParseTilesetImage(tilesetNode->children[e], firstgid, tilesetParentFolder);
+				ParseTilesetImage(tilesetNode->children[e], firstgid, tileCount, tilesetParentFolder);
 		}
 		else if (XMLParser::MatchToken(tilesetNode->children[e]->name, "tile")) {
 			ParseTile(tilesetPtr, tilesetNode->children[e]);
@@ -1015,10 +1022,27 @@ void TiledMapReader::Read(const char* sourceF, const char* parentFolder) {
 	}
 
 	Scene::SceneType = SCENETYPE_TILED;
-
 	Scene::EmptyTile = 0;
-	Scene::TileWidth = (int)XMLParser::TokenToNumber(map->attributes.Get("tilewidth"));
-	Scene::TileHeight = (int)XMLParser::TokenToNumber(map->attributes.Get("tileheight"));
+
+	int tileWidth = (int)XMLParser::TokenToNumber(map->attributes.Get("tilewidth"));
+	int tileHeight = (int)XMLParser::TokenToNumber(map->attributes.Get("tileheight"));
+
+	if (tileWidth < TILE_SIZE_MIN || tileWidth > TILE_SIZE_MAX || tileHeight < TILE_SIZE_MIN ||
+		tileHeight > TILE_SIZE_MAX) {
+		Log::Print(Log::LOG_ERROR,
+			"Unsupported tile size %dx%d! (Minimum is %dx%d, maximum is %dx%d)",
+			tileWidth,
+			tileHeight,
+			TILE_SIZE_MIN,
+			TILE_SIZE_MIN,
+			TILE_SIZE_MAX,
+			TILE_SIZE_MAX);
+		XMLParser::Free(tileMapXML);
+		return;
+	}
+
+	Scene::TileWidth = tileWidth;
+	Scene::TileHeight = tileHeight;
 
 	Scene::FreePriorityLists();
 	Scene::PriorityPerLayer = BASE_PRIORITY_PER_LAYER;
