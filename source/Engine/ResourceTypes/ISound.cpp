@@ -107,6 +107,7 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 
 	BytesPerSample = ((Format.format & 0xFF) >> 3) * Format.channels;
 	LoadFailed = false;
+	stream->Close();
 }
 
 AudioPlayback* ISound::CreatePlayer() {
