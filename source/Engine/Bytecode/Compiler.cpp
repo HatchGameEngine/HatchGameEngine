@@ -4389,7 +4389,7 @@ void Compiler::Init() {
 
 	Settings.PrintToLog = true;
 	Settings.PrintChunks = false;
-	Settings.ShowWarnings = false;
+	Settings.ShowWarnings = true;
 #if DEVELOPER_MODE
 	Settings.WriteDebugInfo = true;
 	Settings.WriteSourceFilename = true;
