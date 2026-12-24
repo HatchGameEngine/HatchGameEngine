@@ -34,6 +34,14 @@ bool ShouldEmitValue = false;
 
 #define RVALUE_CONTEXT(context) ((context) == EXPRCONTEXT_LOCATION ? EXPRCONTEXT_VALUE : (context))
 
+#define SHOULD_WARN (Compiler::DoLogging && CurrentSettings.ShowWarnings)
+
+#define WARN_UNREACHABLE(...) { \
+	if (SHOULD_WARN && CurrentSettings.WarnUnreachable) { \
+		WarningAt(__VA_ARGS__); \
+	} \
+}
+
 enum {
 	BRANCH_MAYBE_TAKEN,
 	BRANCH_ALWAYS_TAKEN,
@@ -44,7 +52,7 @@ struct VariableWarning {
 	int Line;
 	std::string VariableName;
 	bool IsUnused = false;
-	bool IsUnset = false;
+	bool CanBeConst = false;
 };
 
 // Order these by C/C++ precedence operators
@@ -757,7 +765,7 @@ void Compiler::ConsumeIdentifier(const char* message) {
 
 // Error handling
 bool Compiler::ReportError(int line, int pos, bool fatal, const char* string, ...) {
-	if (!fatal && !CurrentSettings.ShowWarnings) {
+	if (!fatal && !SHOULD_WARN) {
 		return true;
 	}
 
@@ -836,7 +844,7 @@ void Compiler::WarningAt(Token* token, const char* message) {
 	ErrorAt(token, message, false);
 }
 void Compiler::WarningInFunction(const char* format, ...) {
-	if (!CurrentSettings.ShowWarnings) {
+	if (!SHOULD_WARN) {
 		return;
 	}
 
@@ -985,7 +993,7 @@ void Compiler::WarnVariablesUnusedUnset() {
 	std::string message;
 	char temp[4096];
 
-	if (!CurrentSettings.ShowWarnings) {
+	if (!SHOULD_WARN) {
 		return;
 	}
 
@@ -1003,7 +1011,7 @@ void Compiler::WarnVariablesUnusedUnset() {
 		Local& local = (*UnsetVariables)[i];
 		warning.Line = local.Name.Line;
 		warning.VariableName = local.Name.ToString();
-		warning.IsUnset = true;
+		warning.CanBeConst = true;
 		warningList.push_back(warning);
 	}
 
@@ -1019,19 +1027,25 @@ void Compiler::WarnVariablesUnusedUnset() {
 	for (size_t i = 0; i < warningList.size(); i++) {
 		VariableWarning& warning = warningList[i];
 
-		if (warning.IsUnset) {
+		temp[0] = '\0';
+
+		if (warning.CanBeConst && CurrentSettings.WarnConstVariables) {
 			snprintf(temp,
 				sizeof(temp),
 				"Variable '%s' can be const. (Declared on line %d)",
 				warning.VariableName.c_str(),
 				warning.Line);
 		}
-		else if (warning.IsUnused) {
+		if (warning.IsUnused && CurrentSettings.WarnUnusedVariables) {
 			snprintf(temp,
 				sizeof(temp),
 				"Variable '%s' is unused. (Declared on line %d)",
 				warning.VariableName.c_str(),
 				warning.Line);
+		}
+
+		if (temp[0] == '\0') {
+			continue;
 		}
 
 		message += std::string(temp);
@@ -1443,7 +1457,7 @@ void Compiler::CheckLocalUnusedOrUnset(Local& local) {
 	if (!local.Resolved) {
 		UnusedVariables->push_back(local);
 	}
-	else if (local.ConstantVal.Type != VAL_ERROR && !local.WasSet) {
+	if (local.ConstantVal.Type != VAL_ERROR && !local.WasSet) {
 		UnsetVariables->push_back(local);
 	}
 }
@@ -2310,7 +2324,7 @@ void Compiler::GetDoWhileStatement() {
 	bool optimizedOut = false;
 	int prediction = DoBranchPrediction(codeLocation);
 	if (prediction == BRANCH_NEVER_TAKEN) {
-		WarningAt(&stmtLocation, "Condition is always false.");
+		WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
 
 		if (CurrentSettings.DoOptimizations) {
 			optimizedOut = true;
@@ -2376,7 +2390,7 @@ void Compiler::GetRepeatStatement() {
 	bool optimizedOut = false;
 	int prediction = DoBranchPrediction(codeLocation);
 	if (prediction == BRANCH_NEVER_TAKEN) {
-		WarningAt(&stmtLocation, "This will never execute.");
+		WARN_UNREACHABLE(&stmtLocation, "This will never execute.");
 
 		if (CurrentSettings.DoOptimizations) {
 			optimizedOut = true;
@@ -2492,7 +2506,7 @@ void Compiler::GetSwitchStatement() {
 	uint8_t* codePtr = CurrentChunk()->Code + codeLocation;
 	if (codeLocation + Bytecode::GetTotalOpcodeSize(codePtr) == CodePointer() &&
 		    CurrentChunk()->GetConstant(codeLocation, &switchValue)) {
-		WarningAt(&stmtLocation, "Expression in statement is constant; might only execute one clause.");
+		WARN_UNREACHABLE(&stmtLocation, "Expression in statement is constant; might only execute one clause.");
 		isConstant = true;
 	}
 
@@ -2541,7 +2555,7 @@ void Compiler::GetSwitchStatement() {
 		}
 
 		if (isConstant && case_info.IsConstant && Value::ExactlyEqual(case_info.ConstantVal, switchValue)) {
-			WarningAt(&case_info.CaseLocation, "Clause will always be executed.");
+			WARN_UNREACHABLE(&case_info.CaseLocation, "Clause will always be executed.");
 			didMatchConstantCase = true;
 		}
 
@@ -2567,15 +2581,15 @@ void Compiler::GetSwitchStatement() {
 
 	if (isConstant && allCasesConstant && !didMatchConstantCase) {
 		if (defaultCase) {
-			WarningAt(&defaultCase->CaseLocation, "Clause will always be executed.");
+			WARN_UNREACHABLE(&defaultCase->CaseLocation, "Clause will always be executed.");
 		}
 		else {
-			WarningAt(&stmtLocation, "No clauses will be executed.");
+			WARN_UNREACHABLE(&stmtLocation, "No clauses will be executed.");
 		}
 	}
 
 	if (onlyHasDefault) {
-		WarningAt(&stmtLocation, "Only has a default clause.");
+		WARN_UNREACHABLE(&stmtLocation, "Only has a default clause.");
 	}
 
 	EmitByte(OP_POP);
@@ -2629,7 +2643,7 @@ void Compiler::GetSwitchStatement() {
 	for (size_t i = 0; i < continueTop->size(); i++) {
 		ContinueStatement* stmt = &(*continueTop)[i];
 
-		WarningAt(&stmt->Location, "Statement has the same effect as 'break'.");
+		WARN_UNREACHABLE(&stmt->Location, "Statement has the same effect as 'break'.");
 
 		stmt->Position += code_offset;
 	}
@@ -2729,7 +2743,7 @@ void Compiler::GetWhileStatement() {
 	if (prediction == BRANCH_NEVER_TAKEN) {
 		// "while (true)" is most of the time intended.
 		// "while (false)" isn't as useful.
-		WarningAt(&stmtLocation, "Condition is always false.");
+		WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
 
 		if (CurrentSettings.DoOptimizations) {
 			optimizedOut = true;
@@ -2964,7 +2978,7 @@ void Compiler::GetForStatement() {
 
 		int prediction = DoBranchPrediction(codeLocation);
 		if (prediction == BRANCH_NEVER_TAKEN) {
-			WarningAt(&stmtLocation, "Condition is always false.");
+			WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
 
 			if (CurrentSettings.DoOptimizations) {
 				optimizedOut = true;
@@ -3134,10 +3148,10 @@ void Compiler::GetIfStatement() {
 
 	int prediction = DoBranchPrediction(codeLocation);
 	if (prediction == BRANCH_NEVER_TAKEN) {
-		WarningAt(&stmtLocation, "Condition is always false.");
+		WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
 	}
 	else if (prediction == BRANCH_ALWAYS_TAKEN) {
-		WarningAt(&stmtLocation, "Condition is always true.");
+		WARN_UNREACHABLE(&stmtLocation, "Condition is always true.");
 	}
 
 	int branchOptimization = BRANCH_MAYBE_TAKEN;
@@ -3179,10 +3193,10 @@ void Compiler::GetIfStatement() {
 		// Those are just for the warnings.
 		// It's already determined earlier whether the 'else' branch will always or never be taken.
 		if (prediction == BRANCH_ALWAYS_TAKEN) {
-			WarningAt(&parser.Previous, "Branch will never be taken.");
+			WARN_UNREACHABLE(&parser.Previous, "Branch will never be taken.");
 		}
 		else if (prediction == BRANCH_NEVER_TAKEN) {
-			WarningAt(&parser.Previous, "Branch will always be taken.");
+			WARN_UNREACHABLE(&parser.Previous, "Branch will always be taken.");
 		}
 
 		// Don't emit bytecode if this 'else' branch will never be taken
@@ -3313,7 +3327,7 @@ void Compiler::CompileFunction() {
 
 	while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
 		if (ReturnedAt != -1 && !foundUnreachableCode) {
-			WarningAt(&parser.Current, "Unreachable code.");
+			WARN_UNREACHABLE(&parser.Current, "Unreachable code.");
 
 			foundUnreachableCode = true;
 		}
@@ -3665,7 +3679,9 @@ void Compiler::GetEnumDeclaration(bool isLocal) {
 			else {
 				if (didStart) {
 					if (IS_NOT_NUMBER(current)) {
-						Warning("Current enumeration base is a non-number; this value will be null!");
+						if (CurrentSettings.WarnEnumerationTypeChange) {
+							WarningAt(&token, "Current enumeration base is a non-number; this value will be null!");
+						}
 						current = NULL_VAL;
 					}
 					else if (IS_DECIMAL(current)) {
@@ -4432,7 +4448,9 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
 
 				if (b_d == 0) {
-					WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
+					if (CurrentSettings.WarnDivideByZero) {
+						WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
+					}
 					return preConstant;
 				}
 				out = DECIMAL_VAL(a_d / b_d);
@@ -4441,7 +4459,9 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				int a_d = AS_INTEGER(a);
 				int b_d = AS_INTEGER(b);
 				if (b_d == 0) {
-					WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
+					if (CurrentSettings.WarnDivideByZero) {
+						WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
+					}
 					return preConstant;
 				}
 
@@ -4460,7 +4480,9 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
 
 				if (b_d == 0) {
-					WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
+					if (CurrentSettings.WarnModuloByZero) {
+						WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
+					}
 					return preConstant;
 				}
 				out = DECIMAL_VAL(fmod(a_d, b_d));
@@ -4469,7 +4491,9 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				int a_d = AS_INTEGER(a);
 				int b_d = AS_INTEGER(b);
 				if (b_d == 0) {
-					WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
+					if (CurrentSettings.WarnModuloByZero) {
+						WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
+					}
 					return preConstant;
 				}
 
@@ -4694,29 +4718,37 @@ void Compiler::AddBreakpoint(Token at) {
 void Compiler::Init() {
 	Compiler::MakeRules();
 
-	Compiler::DoLogging = false;
+	Compiler::DoLogging = true;
 
 	Settings.PrintToLog = true;
 	Settings.PrintChunks = false;
-	Settings.ShowWarnings = true;
+
 #if DEVELOPER_MODE
-	Settings.WriteDebugInfo = true;
-	Settings.WriteSourceFilename = true;
+	bool writeDebugInfo = true;
+	bool writeSourceFilename = true;
 #else
-	Settings.WriteDebugInfo = false;
-	Settings.WriteSourceFilename = false;
+	bool writeDebugInfo = false;
+	bool writeSourceFilename = false;
 #endif
-	Settings.DoOptimizations = true;
 
-	Application::Settings->GetBool("compiler", "log", &Compiler::DoLogging);
-	if (Compiler::DoLogging) {
-		Application::Settings->GetBool("compiler", "showWarnings", &Settings.ShowWarnings);
-	}
+#define GET_SETTING(name, var, def) \
+	var = def; \
+	Application::Settings->GetBool("compiler", name, &var)
 
-	Application::Settings->GetBool("compiler", "writeDebugInfo", &Settings.WriteDebugInfo);
-	Application::Settings->GetBool(
-		"compiler", "writeSourceFilename", &Settings.WriteSourceFilename);
-	Application::Settings->GetBool("compiler", "optimizations", &Settings.DoOptimizations);
+	GET_SETTING("log", Compiler::DoLogging, true);
+	GET_SETTING("showWarnings", Settings.ShowWarnings, true);
+	GET_SETTING("warnUnusedVariables", Settings.WarnUnusedVariables, true);
+	GET_SETTING("warnConstVariables", Settings.WarnConstVariables, true);
+	GET_SETTING("warnUnreachable", Settings.WarnUnreachable, true);
+	GET_SETTING("warnDivideByZero", Settings.WarnDivideByZero, true);
+	GET_SETTING("warnModuloByZero", Settings.WarnModuloByZero, true);
+	GET_SETTING("warnEnumerationTypeChange", Settings.WarnEnumerationTypeChange, true);
+
+	GET_SETTING("writeDebugInfo", Settings.WriteDebugInfo, writeDebugInfo);
+	GET_SETTING("writeSourceFilename", Settings.WriteSourceFilename, writeSourceFilename);
+	GET_SETTING("optimizations", Settings.DoOptimizations, true);
+
+#undef GET_SETTING
 
 	Application::Settings->GetBool("dev", "debugCompiler", &Settings.PrintChunks);
 }
