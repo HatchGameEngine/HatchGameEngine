@@ -10,6 +10,7 @@
 #include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/MapImpl.h>
 #include <Engine/Bytecode/TypeImpl/MaterialImpl.h>
+#include <Engine/Bytecode/TypeImpl/NativeFunctionImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
 #include <Engine/Bytecode/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/StringImpl.h>
@@ -57,6 +58,8 @@ static ObjString* AllocateString(char* chars, size_t length) {
 
 	ObjString* string = GetInternedString(view);
 	if (string) {
+		// This string was already interned, so we have to free chars
+		Memory::Free(chars);
 		return string;
 	}
 
@@ -144,11 +147,8 @@ static VMValue VM_SetField(int argCount, VMValue* args, Uint32 threadID) {
 ObjFunction* NewFunction() {
 	return (ObjFunction*)FunctionImpl::New();
 }
-ObjNative* NewNative(NativeFn function) {
-	ObjNative* native = ALLOCATE_OBJ(ObjNative, OBJ_NATIVE_FUNCTION);
-	Memory::Track(native, "NewNative");
-	native->Function = function;
-	return native;
+ObjNativeFunction* NewNative(NativeFn function) {
+	return (ObjNativeFunction*)NativeFunctionImpl::New(function);
 }
 ObjUpvalue* NewUpvalue(VMValue* slot) {
 	ObjUpvalue* upvalue = ALLOCATE_OBJ(ObjUpvalue, OBJ_UPVALUE);
@@ -200,7 +200,7 @@ ObjInstance* NewInstance(ObjClass* klass) {
 ObjEntity* NewEntity(ObjClass* klass) {
 	return (ObjEntity*)EntityImpl::New(klass);
 }
-ObjBoundMethod* NewBoundMethod(ObjFunction* method, VMValue* args, Uint8 argCount) {
+ObjBoundMethod* NewBoundMethod(Obj* method, VMValue* args, Uint8 argCount) {
 	ObjBoundMethod* bound = ALLOCATE_OBJ(ObjBoundMethod, OBJ_BOUND_METHOD);
 	Memory::Track(bound, "NewBoundMethod");
 	bound->Method = method;
@@ -395,7 +395,7 @@ void Chunk::DeleteLocals(vector<ChunkLocal>* locals) {
 void Chunk::SetupOpfuncs() {
 	if (!OpcodeCount) {
 		// try to get it manually thru iterating it (for version <= 2 bytecode)
-		for (int offset = 0; offset < Count;) {
+		for (size_t offset = 0; offset < Count;) {
 			offset += Bytecode::GetTotalOpcodeSize(Code + offset);
 			OpcodeCount++;
 		}
@@ -404,8 +404,8 @@ void Chunk::SetupOpfuncs() {
 	OpcodeFuncs = (OpcodeFunc*)Memory::TrackedMalloc(
 		"Chunk::OpcodeFuncs", sizeof(OpcodeFunc) * OpcodeCount);
 	IPToOpcode = (int*)Memory::TrackedMalloc("Chunk::IPToOpcode", sizeof(int) * Count);
-	int offset = 0;
-	for (int i = 0; i < OpcodeCount; i++) {
+	size_t offset = 0;
+	for (size_t i = 0; i < OpcodeCount; i++) {
 		Uint8 op = *(Code + offset);
 		IPToOpcode[offset] = i;
 		offset += Bytecode::GetTotalOpcodeSize(Code + offset);

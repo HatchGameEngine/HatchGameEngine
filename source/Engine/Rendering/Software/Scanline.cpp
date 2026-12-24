@@ -386,14 +386,16 @@ void Scanline::ProcessDepth(int color1,
 			int linePointX = linePointSubpxX / 0x10000;
 
 			if (linePointX <= minX) {
-				contour->MinX = contour->MapLeft = minX;
+				contour->MinX = minX;
+				contour->MapLeft = linePointX;
 				contour->MinZ = invZStart;
 				contour->MinR = colorBegRED;
 				contour->MinG = colorBegGREEN;
 				contour->MinB = colorBegBLUE;
 			}
 			else if (linePointX >= maxX) {
-				contour->MaxX = contour->MapRight = maxX;
+				contour->MaxX = maxX;
+				contour->MapRight = linePointX;
 				contour->MaxZ = invZStart;
 				contour->MaxR = colorBegRED;
 				contour->MaxG = colorBegGREEN;

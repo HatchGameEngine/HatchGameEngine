@@ -31,7 +31,7 @@ void EntityImpl::Init() {
 
 #define ENTITY_NATIVE_FN(name) \
 	{ \
-		ObjNative* native = NewNative(EntityImpl::VM_##name); \
+		ObjNativeFunction* native = NewNative(EntityImpl::VM_##name); \
 		Class->Methods->Put(#name, OBJECT_VAL(native)); \
 		ParentClass->Methods->Put(#name, OBJECT_VAL(native)); \
 	}
@@ -96,7 +96,7 @@ bool EntityImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint32 
 	Entity* entity = (Entity*)objEntity->EntityPtr;
 
 	if (hash == Hash_HitboxLeft) {
-		if (ScriptManager::DoDecimalConversion(value, threadID)) {
+		if (ScriptManager::DoDecimalConversion(value, hash, threadID)) {
 			if (entity) {
 				entity->Hitbox.SetLeft(AS_DECIMAL(value));
 			}
@@ -104,7 +104,7 @@ bool EntityImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint32 
 		return true;
 	}
 	else if (hash == Hash_HitboxTop) {
-		if (ScriptManager::DoDecimalConversion(value, threadID)) {
+		if (ScriptManager::DoDecimalConversion(value, hash, threadID)) {
 			if (entity) {
 				entity->Hitbox.SetTop(AS_DECIMAL(value));
 			}
@@ -112,7 +112,7 @@ bool EntityImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint32 
 		return true;
 	}
 	else if (hash == Hash_HitboxRight) {
-		if (ScriptManager::DoDecimalConversion(value, threadID)) {
+		if (ScriptManager::DoDecimalConversion(value, hash, threadID)) {
 			if (entity) {
 				entity->Hitbox.SetRight(AS_DECIMAL(value));
 			}
@@ -120,7 +120,7 @@ bool EntityImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint32 
 		return true;
 	}
 	else if (hash == Hash_HitboxBottom) {
-		if (ScriptManager::DoDecimalConversion(value, threadID)) {
+		if (ScriptManager::DoDecimalConversion(value, hash, threadID)) {
 			if (entity) {
 				entity->Hitbox.SetBottom(AS_DECIMAL(value));
 			}
@@ -323,7 +323,9 @@ VMValue EntityImpl::VM_AddToRegistry(int argCount, VMValue* args, Uint32 threadI
 		objectRegistry = Scene::ObjectRegistries->Get(registry);
 	}
 
-	objectRegistry->Add(self);
+	if (!objectRegistry->Contains(self)) {
+		objectRegistry->Add(self);
+	}
 
 	return NULL_VAL;
 }
@@ -651,7 +653,7 @@ VMValue EntityImpl::VM_ReturnHitbox(int argCount, VMValue* args, Uint32 threadID
 			animationID);
 		return NULL_VAL;
 	}
-	else if (!(hitboxID > -1 && hitboxID < frame.Boxes.size())) {
+	else if (!(hitboxID > -1 && (size_t)hitboxID < frame.Boxes.size())) {
 		ScriptManager::Threads[threadID].ThrowRuntimeError(false,
 			"Hitbox %d is not in bounds of frame %d of animation %d.",
 			hitboxID,
@@ -755,6 +757,34 @@ VMValue EntityImpl::VM_PropertyGet(int argCount, VMValue* args, Uint32 threadID)
 		return Value::FromProperty(self->Properties->Get(property));
 	}
 	return NULL_VAL;
+}
+/***
+ * \method GetPropertyNames
+ * \desc Gets the names of all properties in the entity.
+ * \return array Returns an array value.
+ * \ns Entity
+ */
+VMValue EntityImpl::VM_GetPropertyNames(int argCount, VMValue* args, Uint32 threadID) {
+	StandardLibrary::CheckArgCount(argCount, 1);
+	ScriptEntity* self = GET_ENTITY(0);
+
+	if (!ScriptManager::Lock()) {
+		return NULL_VAL;
+	}
+
+	ObjArray* array = NewArray();
+	if (self && self->Properties) {
+		self->Properties->WithAll([array](char* key, Property) -> void {
+			// Ignore "filter"
+			if (strcmp(key, ENTITY_FILTER_PROPERTY_NAME) == 0) {
+				return;
+			}
+
+			array->Values->push_back(OBJECT_VAL(CopyString(key)));
+		});
+	}
+	ScriptManager::Unlock();
+	return OBJECT_VAL(array);
 }
 
 /***

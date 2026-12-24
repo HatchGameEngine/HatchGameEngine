@@ -12,12 +12,15 @@ class ObjectList;
 #include <Engine/Scene/SceneEnums.h>
 #include <Engine/Types/EntityTypes.h>
 #include <Engine/Types/Property.h>
+#include <Engine/Types/PropertyMap.h>
 
 #ifdef SCRIPTABLE_ENTITY
 #define ENTITY_PARENT_CLASS ScriptEntity
 #else
 #define ENTITY_PARENT_CLASS Entity
 #endif
+
+#define ENTITY_FILTER_PROPERTY_NAME "filter"
 
 typedef Entity* (*EntitySpawnFunction)();
 typedef Entity* (*NamedEntitySpawnFunction)(const char*);
@@ -62,6 +65,9 @@ typedef Entity* (*NamedEntitySpawnFunction)(const char*);
 #define REGISTER_ENTITY_GETTER(name, entity)
 #define REGISTER_ENTITY_SETTER(name, entity)
 #endif
+
+#define ALL_REGISTRY "ALL"
+#define ONSCREEN_REGISTRY "ONSCREEN"
 
 class Entity {
 public:
@@ -150,7 +156,7 @@ public:
 	Entity* PrevSceneEntity = NULL;
 	Entity* NextSceneEntity = NULL;
 
-	HashMap<Property>* Properties = NULL;
+	PropertyMap* Properties = NULL;
 
 	static HashMap<EntitySpawnFunction>* SpawnFunctions;
 	static bool DisableAutoAnimate;
@@ -177,6 +183,7 @@ public:
 	virtual void SetUpdatePriority(int priority);
 	virtual bool BasicCollideWithObject(Entity* other);
 	virtual bool CollideWithObject(Entity* other);
+	int CheckSolidCollision(Entity* other, int flag);
 	virtual int SolidCollideWithObject(Entity* other, int flag);
 	virtual bool TopSolidCollideWithObject(Entity* other, int flag);
 	virtual void ApplyPhysics();

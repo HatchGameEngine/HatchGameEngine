@@ -87,7 +87,7 @@ void ISprite::AddAnimation(const char* name, int animationSpeed, int frameToLoop
 	size_t strl = strlen(name);
 
 	Animation an;
-	an.Name = (char*)Memory::Malloc(strl + 1);
+	an.Name = (char*)Memory::TrackedMalloc("ISprite::AddAnimation.an.Name", strl + 1);
 	strcpy(an.Name, name);
 	an.Name[strl] = 0;
 	an.AnimationSpeed = animationSpeed;
@@ -164,7 +164,7 @@ void ISprite::RefreshGraphicsID() {
 }
 
 void ISprite::ConvertToNonIndexed(Uint32* palColors, unsigned numPaletteColors) {
-	for (int a = 0; a < Spritesheets.size(); a++) {
+	for (size_t a = 0; a < Spritesheets.size(); a++) {
 		Uint32* palette = palColors;
 		if (!palette) {
 			if (Spritesheets[a]->PaletteColors) {
@@ -190,7 +190,7 @@ void ISprite::ConvertToIndexed(Uint32* palColors, unsigned numPaletteColors) {
 		}
 	}
 
-	for (int a = 0; a < Spritesheets.size(); a++) {
+	for (size_t a = 0; a < Spritesheets.size(); a++) {
 		Graphics::ConvertTextureToFormat(Spritesheets[a],
 			TextureFormat_INDEXED,
 			palColors,
@@ -226,10 +226,10 @@ bool ISprite::LoadAnimation(const char* filename) {
 	reader->ReadUInt32();
 
 	// Get texture count
-	unsigned spritesheetCount = reader->ReadByte();
+	Uint8 spritesheetCount = reader->ReadByte();
 
 	// Load textures
-	for (int i = 0; i < spritesheetCount; i++) {
+	for (Uint8 i = 0; i < spritesheetCount; i++) {
 		char fullPath[MAX_RESOURCE_PATH_LENGTH];
 
 		str = reader->ReadHeaderedString();
@@ -292,7 +292,7 @@ bool ISprite::LoadAnimation(const char* filename) {
 	Animations.resize(previousAnimationCount + animationCount);
 
 	// Load animations
-	int frameID = 0;
+	int frameID = FrameCount;
 	for (int a = 0; a < animationCount; a++) {
 		Animation an;
 		an.Name = reader->ReadHeaderedString();
@@ -344,6 +344,30 @@ bool ISprite::LoadAnimation(const char* filename) {
 			anfrm.Height = reader->ReadUInt16();
 			anfrm.OffsetX = reader->ReadInt16();
 			anfrm.OffsetY = reader->ReadInt16();
+
+			if (anfrm.SheetNumber < Spritesheets.size() && Spritesheets[anfrm.SheetNumber] != nullptr) {
+				Texture* sheet = Spritesheets[anfrm.SheetNumber];
+				int sheetWidth = (int)sheet->Width;
+				int sheetHeight = (int)sheet->Height;
+
+				if (anfrm.X >= sheetWidth || anfrm.Y >= sheetHeight) {
+					Log::Print(Log::LOG_WARN,
+						"Frame out of sheet bounds! (X:%d, Y:%d vs sheet size: %d, %d) in Animation '%s', Frame %d",
+						anfrm.X, anfrm.Y, sheetWidth, sheetHeight, an.Name, i);
+					anfrm.X = 0;
+					anfrm.Y = 0;
+					anfrm.Width = 0;
+					anfrm.Height = 0;
+				}
+				else {
+					if (anfrm.X + anfrm.Width > sheetWidth) {
+						anfrm.Width = sheetWidth - anfrm.X;
+					}
+					if (anfrm.Y + anfrm.Height > sheetHeight) {
+						anfrm.Height = sheetHeight - anfrm.Y;
+					}
+				}
+			}
 
 			for (int h = 0; h < hitboxCount; h++) {
 				CollisionBox box;
@@ -402,7 +426,7 @@ bool ISprite::SaveAnimation(const char* filename) {
 		return false;
 	}
 
-	// Check MAGIC
+	// Write MAGIC
 	stream->WriteUInt32(RSDK_SPRITE_MAGIC);
 
 	// Total frame count
@@ -412,15 +436,15 @@ bool ISprite::SaveAnimation(const char* filename) {
 	}
 	stream->WriteUInt32(totalFrameCount);
 
-	// Get texture count
+	// Write texture count
 	stream->WriteByte(this->Spritesheets.size());
 
-	// Load textures
-	for (int i = 0; i < this->Spritesheets.size(); i++) {
+	// Writetextures
+	for (size_t i = 0; i < this->Spritesheets.size(); i++) {
 		stream->WriteHeaderedString(SpritesheetFilenames[i].c_str());
 	}
 
-	// Get collision group count
+	// Write collision group count
 	// In Hatch, the hitboxes are stored per frame. In RSDK's sprite format, the list of hitboxes
 	// is shared for all frames. So we look through all sprite frames and build a list of unique
 	// hitbox names. Frames hitboxes with a matching entry in boxNames are saved in that order.
@@ -453,7 +477,7 @@ bool ISprite::SaveAnimation(const char* filename) {
 		stream->WriteHeaderedString(boxNames[i].c_str());
 	}
 
-	// Get animation count
+	// Write animation count
 	stream->WriteUInt16(Animations.size());
 
 	// Write animations

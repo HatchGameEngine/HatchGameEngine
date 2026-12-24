@@ -20,7 +20,8 @@ Uint32 HatchSceneReader::Magic = 0x4E435348; // HSCN
 #define HSCN_COLLB_MASK 0x00030000U
 #define HSCN_FLIPX_MASK 0x00001000U
 #define HSCN_FLIPY_MASK 0x00002000U
-#define HSCN_FXYID_MASK 0x00003FFFU // Max. 4096 tiles
+#define HSCN_IDENT_MASK 0x00000FFFU // Max. 4096 tiles
+#define HSCN_FXYID_MASK (HSCN_FLIPY_MASK | HSCN_FLIPY_MASK | HSCN_IDENT_MASK)
 
 bool HatchSceneReader::Read(const char* filename, const char* parentFolder) {
 	Stream* r = ResourceStream::New(filename);
@@ -131,7 +132,8 @@ TileLayer* HatchSceneReader::ReadLayer(Stream* r) {
 	layer->ScrollInfoCount = r->ReadUInt16();
 
 	if (layer->ScrollInfoCount > 0) {
-		layer->ScrollInfos = (ScrollingInfo*)Memory::Malloc(
+		layer->ScrollInfos = (ScrollingInfo*)Memory::TrackedMalloc(
+		    "HatchSceneReader::ReadLayer.layer.ScrollInfos",
 			layer->ScrollInfoCount * sizeof(ScrollingInfo));
 
 		if (!layer->ScrollInfos) {
@@ -177,14 +179,14 @@ void HatchSceneReader::ReadTileData(Stream* r, TileLayer* layer) {
 }
 
 void HatchSceneReader::ConvertTileData(TileLayer* layer) {
-	for (size_t i = 0; i < (size_t)layer->Width * layer->Height; i++) {
+	for (size_t i = 0; i < (size_t)layer->WidthData * layer->HeightData; i++) {
 		if (layer->Tiles[i] == HSCN_EMPTY_TILE) {
 			layer->Tiles[i] = Scene::EmptyTile;
 			continue;
 		}
 
 		Uint32 tileID = (layer->Tiles[i] & HSCN_FXYID_MASK);
-		Uint32 tile = (tileID & TILE_IDENT_MASK);
+		Uint32 tile = tileID & 0xFFF;
 		if (tile >= Scene::TileSpriteInfos.size()) {
 			layer->Tiles[i] = Scene::EmptyTile;
 			continue;
@@ -218,6 +220,8 @@ void HatchSceneReader::ReadScrollData(Stream* r, TileLayer* layer) {
 		info->ConstantParallax = (float)constantParallax / 0x100;
 		info->CanDeform = (bool)r->ReadByte();
 
+		info->Offset = 0.0f;
+
 		r->ReadByte(); // ?
 	}
 
@@ -236,7 +240,7 @@ void HatchSceneReader::ReadScrollData(Stream* r, TileLayer* layer) {
 			dataSize);
 	}
 
-	layer->ScrollIndexes = (Uint8*)Memory::Malloc(dataSize);
+	layer->ScrollIndexes = (Uint8*)Memory::TrackedMalloc("HatchSceneReader::ReadScrollData.layer.ScrollIndexes", dataSize);
 	r->ReadCompressed(layer->ScrollIndexes, dataSize);
 }
 
@@ -424,8 +428,8 @@ void HatchSceneReader::ReadEntities(Stream* r) {
 		classHash.C = r->ReadUInt32();
 		classHash.D = r->ReadUInt32();
 
-		float posX = r->ReadUInt32() / 65536.0;
-		float posY = r->ReadUInt32() / 65536.0;
+		float posX = r->ReadInt32() / 65536.0;
+		float posY = r->ReadInt32() / 65536.0;
 		Uint8 filter = r->ReadByte();
 		Uint8 numProps = r->ReadByte();
 
@@ -454,7 +458,6 @@ void HatchSceneReader::ReadEntities(Stream* r) {
 		}
 
 		// Get the correct object list from the class name
-		Uint32 objectHash = CRC32::EncryptData(&classHash.A, 16);
 		char* objectName = scnClass->Name;
 
 		if (!filter) {
@@ -491,7 +494,7 @@ void HatchSceneReader::ReadEntities(Stream* r) {
 
 		// Add "filter" property
 		obj->Filter = filter;
-		obj->Properties->Put("filter", Property::MakeInteger(filter));
+		obj->Properties->Put(ENTITY_FILTER_PROPERTY_NAME, Property::MakeInteger(filter));
 
 		// Add all properties
 		for (Uint8 j = 0; j < numProps; j++) {
@@ -574,8 +577,8 @@ void HatchSceneReader::ReadEntities(Stream* r) {
 						"Out of memory in HatchSceneReader::ReadEntities!");
 				}
 
-				for (size_t i = 0; i < strLength; i++) {
-					strVar[i] = r->ReadInt16();
+				for (size_t k = 0; k < strLength; k++) {
+					strVar[k] = r->ReadInt16();
 				}
 
 				val = Property::MakeString(strVar, strLength);

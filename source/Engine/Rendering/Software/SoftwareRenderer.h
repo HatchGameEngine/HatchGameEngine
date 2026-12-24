@@ -51,7 +51,6 @@ private:
 
 public:
 	static GraphicsFunctions BackendFunctions;
-	static Uint32 CompareColor;
 	static Sint32 SpriteDeformBuffer[MAX_FRAMEBUFFER_HEIGHT];
 	static bool UseSpriteDeform;
 	static Contour ContourBuffer[MAX_FRAMEBUFFER_HEIGHT];
@@ -65,9 +64,9 @@ public:
 	static void Dispose();
 	static void RenderStart(int viewIndex);
 	static void RenderEnd(int viewIndex);
-	static Texture* CreateTexture(Uint32 format, Uint32 access, Uint32 width, Uint32 height);
+	static Texture* CreateTexture(int format, int access, Uint32 width, Uint32 height);
 	static bool
-	ReinitializeTexture(Texture*, Uint32 format, Uint32 access, Uint32 width, Uint32 height);
+	ReinitializeTexture(Texture*, int format, int access, Uint32 width, Uint32 height);
 	static int LockTexture(Texture* texture, void** pixels, int* pitch);
 	static int UpdateTexture(Texture* texture, SDL_Rect* src, void* pixels, int pitch);
 	static void UnlockTexture(Texture* texture);
@@ -175,22 +174,17 @@ public:
 		BlendState& state,
 		int* multTableAt,
 		int* multSubTableAt);
-	static void SetDotMask(int mask);
-	static void SetDotMaskH(int mask);
-	static void SetDotMaskV(int mask);
-	static void SetDotMaskOffsetH(int offset);
-	static void SetDotMaskOffsetV(int offset);
-	static void PixelDotMaskH(Uint32* src,
+	static void PixelDotPatternX(Uint32* src,
 		Uint32* dst,
 		BlendState& state,
 		int* multTableAt,
 		int* multSubTableAt);
-	static void PixelDotMaskV(Uint32* src,
+	static void PixelDotPatternY(Uint32* src,
 		Uint32* dst,
 		BlendState& state,
 		int* multTableAt,
 		int* multSubTableAt);
-	static void PixelDotMaskHV(Uint32* src,
+	static void PixelDotPatternXY(Uint32* src,
 		Uint32* dst,
 		BlendState& state,
 		int* multTableAt,
@@ -277,11 +271,12 @@ public:
 		float rotation,
 		int paletteID);
 	static void DrawTileLayer_HorizontalParallax(TileLayer* layer, View* currentView);
+	static void DrawTileLayer_HorizontalParallax_16x16(TileLayer* layer, View* currentView);
 	static void DrawTileLayer_VerticalParallax(TileLayer* layer, View* currentView);
 	static void DrawTileLayer_CustomTileScanLines(TileLayer* layer, View* currentView);
-	static void DrawTileLayer_CustomTileScanLines_Opaque(TileLayer* layer, View* currentView);
-	static void DrawTileLayer_CustomTileScanLines_16x16(TileLayer* layer, View* currentView);
-	static void DrawTileLayer_CustomTileScanLines_Opaque_16x16(TileLayer* layer, View* currentView);
+	static void DrawTileLayer_CustomTileScanLines_Opaque(TileLayer* layer);
+	static void DrawTileLayer_CustomTileScanLines_16x16(TileLayer* layer);
+	static void DrawTileLayer_CustomTileScanLines_Opaque_16x16(TileLayer* layer);
 	static void DrawTileLayer(TileLayer* layer, int layerIndex, View* currentView);
 	static void DrawSceneLayer(SceneLayer* layer,
 		View* currentView,

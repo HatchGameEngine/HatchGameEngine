@@ -55,7 +55,7 @@ bool ArchiveVFS::ReadFile(const char* filename, Uint8** out, size_t* size) {
 		return false;
 	}
 
-	Uint8* memory = (Uint8*)Memory::Malloc(entry->Size);
+	Uint8* memory = (Uint8*)Memory::TrackedMalloc("ArchiveVFS::ReadFile.memory", entry->Size);
 	if (!memory) {
 		return false;
 	}
@@ -206,7 +206,7 @@ Stream* ArchiveVFS::OpenWriteStream(const char* filename) {
 	// If the entry does not exist, create one
 	if (entry == nullptr) {
 		entry = new VFSEntry();
-		entry->CachedData = (Uint8*)Memory::Calloc(1, sizeof(Uint8));
+		entry->CachedData = (Uint8*)Memory::TrackedCalloc("ArchiveVFS.entry.CachedData", 1, sizeof(Uint8));
 		PutFile(filename, entry);
 	}
 
@@ -242,7 +242,7 @@ bool ArchiveVFS::CloseStream(Stream* stream) {
 				size_t newSize = stream->Length();
 				Uint8* newMemory = nullptr;
 				if (newSize != 0) {
-					newMemory = (Uint8*)Memory::Calloc(newSize, sizeof(Uint8));
+					newMemory = (Uint8*)Memory::TrackedCalloc("ArchiveVFS::CloseStream.newMemory", newSize, sizeof(Uint8));
 				}
 				else {
 					Memory::Free(entry->CachedData);

@@ -38,7 +38,13 @@ private:
 	static Sint64 CalcHorizontalParallaxPosition(TileLayer* layer,
 		float viewX,
 		float constant,
-		float relative);
+		float relative,
+		float lineOffset);
+	static Sint64 CalcVerticalParallaxPosition(TileLayer* layer,
+		float viewY,
+		float constant,
+		float relative,
+		float rowOffset);
 	static void CalcScanlineDeforms(TileLayer* layer,
 		int start,
 		int end,
@@ -63,8 +69,8 @@ public:
 	static bool LayerTileBufferingEnabled;
 	static bool TextureBlend;
 	static bool TextureInterpolate;
-	static Uint32 PreferredPixelFormat;
-	static Uint32 TextureFormat;
+	static int PreferredPixelFormat;
+	static int TextureFormat;
 	static Uint32 MaxTextureWidth;
 	static Uint32 MaxTextureHeight;
 	static Uint32 MaxTextureUnits;
@@ -86,11 +92,16 @@ public:
 	static float BlendColors[4];
 	static float TintColors[4];
 	static int BlendMode;
+	static Uint32 CompareColor;
 	static int TintMode;
 	static bool StencilEnabled;
 	static int StencilTest;
 	static int StencilOpPass;
 	static int StencilOpFail;
+	static Uint16 DotPatternX;
+	static Uint16 DotPatternY;
+	static int DotPatternOffsetX;
+	static int DotPatternOffsetY;
 	static Texture* FramebufferTexture;
 	static int FramebufferWidth;
 	static int FramebufferHeight;
@@ -130,14 +141,14 @@ public:
 	static void Reset();
 	static void Dispose();
 	static Point ProjectToScreen(float x, float y, float z);
-	static Texture* CreateTexture(Uint32 format, Uint32 access, Uint32 width, Uint32 height);
-	static Texture* CreateTextureFromPixels(Uint32 format,
+	static Texture* CreateTexture(int format, int access, Uint32 width, Uint32 height);
+	static Texture* CreateTextureFromPixels(int format,
 		Uint32 width,
 		Uint32 height,
 		void* pixels,
 		int pitch);
 	static bool
-	ReinitializeTexture(Texture*, Uint32 format, Uint32 access, Uint32 width, Uint32 height);
+	ReinitializeTexture(Texture*, int format, int access, Uint32 width, Uint32 height);
 	static int LockTexture(Texture* texture, void** pixels, int* pitch);
 	static int UpdateTexture(Texture* texture, SDL_Rect* src, void* pixels, int pitch);
 	static int UpdateYUVTexture(Texture* texture,
@@ -236,6 +247,7 @@ public:
 	static void SetBlendColor(float r, float g, float b, float a);
 	static void SetBlendMode(int blendMode);
 	static void SetBlendMode(int srcC, int dstC, int srcA, int dstA);
+	static void SetBlendEquation(int equ);
 	static void SetTintColor(float r, float g, float b, float a);
 	static void SetTintMode(int mode);
 	static void SetTintEnabled(bool enabled);
@@ -428,8 +440,9 @@ public:
 		bool flipY,
 		bool usePaletteIndexLines);
 	static void DrawTileLayer_InitTileScanLines(TileLayer* layer, View* currentView);
-	static void DrawTileLayer_HorizontalParallax(TileLayer* layer, View* currentView, bool onlyAnimated = false, int drawTileCollision = 0);
+	static void DrawTileLayer_Normal(TileLayer* layer, View* currentView, bool onlyAnimated = false, int drawTileCollision = 0);
 	static void DrawTileLayer_HorizontalScrollIndexes(TileLayer* layer, View* currentView);
+	static void DrawTileLayer_VerticalScrollIndexes(TileLayer* layer, View* currentView);
 	static void DrawBufferedTileLayer(TileLayer* layer, View* currentView);
 	static void DrawSceneLayer(SceneLayer* layer,
 		View* currentView,
@@ -490,7 +503,7 @@ public:
 	static void BindScene3D(Uint32 sceneIndex);
 	static void ClearScene3D(Uint32 sceneIndex);
 	static void DrawScene3D(Uint32 sceneIndex, Uint32 drawMode);
-	static Uint32 CreateScene3D(int unloadPolicy);
+	static int CreateScene3D(int unloadPolicy);
 	static void DeleteScene3D(Uint32 sceneIndex);
 	static void InitScene3D(Uint32 sceneIndex, Uint32 numVertices);
 	static void MakeSpritePolygon(VertexAttribute data[4],
@@ -533,6 +546,11 @@ public:
 	static void SetStencilValue(int value);
 	static void SetStencilMask(int mask);
 	static void ClearStencil();
+	static void SetDotPattern(int mask);
+	static void SetDotPatternX(int mask);
+	static void SetDotPatternY(int mask);
+	static void SetDotPatternOffsetX(int offset);
+	static void SetDotPatternOffsetY(int offset);
 };
 
 #endif /* ENGINE_GRAPHICS_H */

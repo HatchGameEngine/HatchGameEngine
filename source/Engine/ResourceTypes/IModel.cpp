@@ -107,7 +107,7 @@ bool IModel::Load(Stream* stream, const char* filename) {
 	return true;
 }
 
-size_t IModel::FindMaterial(const char* name) {
+int IModel::FindMaterial(const char* name) {
 	if (name == nullptr) {
 		return -1;
 	}
@@ -122,7 +122,7 @@ size_t IModel::FindMaterial(const char* name) {
 }
 
 size_t IModel::AddMaterial(Material* material) {
-	size_t existing = FindMaterial(material->Name);
+	int existing = FindMaterial(material->Name);
 	if (existing != -1) {
 		Materials[existing] = material;
 		return existing;
@@ -333,11 +333,11 @@ void IModel::DoVertexFrameInterpolation(Mesh* mesh,
 	else {
 		if (mesh->InbetweenPositions == nullptr) {
 			mesh->InbetweenPositions =
-				(Vector3*)Memory::Malloc(mesh->VertexCount * sizeof(Vector3));
+				(Vector3*)Memory::TrackedMalloc("IModel::DoVertexFrameInterpolation.mesh.InbetweenPositions", mesh->VertexCount * sizeof(Vector3));
 		}
 		if (mesh->InbetweenNormals == nullptr) {
 			mesh->InbetweenNormals =
-				(Vector3*)Memory::Malloc(mesh->VertexCount * sizeof(Vector3));
+				(Vector3*)Memory::TrackedMalloc("IModel::DoVertexFrameInterpolation.mesh.InbetweenNormals", mesh->VertexCount * sizeof(Vector3));
 		}
 
 		Vector3* outPos = mesh->InbetweenPositions;

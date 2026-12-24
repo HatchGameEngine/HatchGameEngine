@@ -9,6 +9,7 @@
 #include <Engine/Error.h>
 #include <Engine/Rendering/3D.h>
 #include <Engine/Rendering/ModelRenderer.h>
+#include <Engine/Rendering/PolygonRenderer.h>
 #include <Engine/Rendering/Scene3D.h>
 #include <Engine/Rendering/Texture.h>
 #include <Engine/Rendering/VertexBuffer.h>
@@ -34,6 +35,9 @@ GLuint GLRenderer::BufferCircleFill;
 GLuint GLRenderer::BufferCircleStroke;
 GLuint GLRenderer::BufferSquareFill;
 
+GL_Vec2 GL_CircleUnit[361];
+GL_Vec2 GL_ThickCircleVertices[361 * 2];
+
 Texture* GL_LastTexture = nullptr;
 
 GL_TextureData* GL_PaletteTexture = nullptr;
@@ -43,7 +47,8 @@ unsigned GL_ScreenTextureWidth = 0;
 unsigned GL_ScreenTextureHeight = 0;
 
 Texture* GL_ScreenTexture = nullptr;
-Uint32* GL_ReadPixelsResult = nullptr;
+bool GL_ScreenTextureDirty = true;
+bool GL_MatchDraw = false;
 
 GLenum GL_StencilOpFail = GL_KEEP;
 GLenum GL_StencilOpPass = GL_KEEP;
@@ -144,7 +149,7 @@ int GL_CurrentTextureUnit = 0;
 bool GL_TextureBatchingEnabled = false;
 GL_TextureBatchState GL_CurrentTextureBatch;
 
-void GL_PrepareScreenTexture();
+void GL_PrepareScreenTexture(bool onlyIfDirty);
 void GL_MakeYUVShader();
 
 #ifdef HAVE_GL_PERFSTATS
@@ -239,6 +244,7 @@ void GL_MakeShapeBuffers() {
 	for (int i = 0; i < 361; i++) {
 		verticesCircleStroke[i] =
 			GL_Vec3{(float)cos(i * M_PI / 180.0f), (float)sin(i * M_PI / 180.0f), 0.0f};
+		GL_CircleUnit[i] = GL_Vec2{verticesCircleStroke[i].x, verticesCircleStroke[i].y};
 	}
 	glGenBuffers(1, &GLRenderer::BufferCircleStroke);
 	glBindBuffer(GL_ARRAY_BUFFER, GLRenderer::BufferCircleStroke);
@@ -413,6 +419,7 @@ void GL_SetShapeShader(Uint32 features) {
 		GL_SetShader(GLRenderer::ShaderShape->Get(features));
 	}
 }
+static bool GL_InvertDestBlend = false;
 void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors = false) {
 	Uint32 features = 0;
 
@@ -421,8 +428,8 @@ void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors 
 #endif
 
 	if (texture) {
-		GL_TextureData* textureData = (GL_TextureData*)texture->DriverData;
 #ifdef GL_HAVE_YUV
+		GL_TextureData* textureData = (GL_TextureData*)texture->DriverData;
 		if (textureData && textureData->YUV) {
 			GLShader* shader = GLRenderer::ShaderYUV;
 			if (shader) {
@@ -471,6 +478,12 @@ void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors 
 		}
 	}
 
+#ifdef GL_HAVE_YUV
+	if (isYUV) {
+		return;
+	}
+#endif
+
 	if (Graphics::TextureBlend || !texture) {
 		features |= SHADER_FEATURE_BLENDING;
 	}
@@ -479,13 +492,25 @@ void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors 
 		features |= SHADER_FEATURE_VERTEXCOLORS;
 	}
 
+	bool invertDest = CurrentFilter == Filter_INVERT && (Graphics::TintMode == TintMode_DST_NORMAL || Graphics::TintMode == TintMode_DST_BLEND);
+	if (invertDest) {
+		glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE);
+		GL_InvertDestBlend = true;
+	}
+	else if (GL_InvertDestBlend) {
+		Graphics::SetBlendMode(Graphics::BlendMode);
+		GL_InvertDestBlend = false;
+	}
+
 	if (CurrentFilter != Filter_NONE) {
 		switch (CurrentFilter) {
 		case Filter_BLACK_AND_WHITE:
 			features |= SHADER_FEATURE_FILTER_BW;
 			break;
 		case Filter_INVERT:
-			features |= SHADER_FEATURE_FILTER_INVERT;
+			if (!invertDest) {
+				features |= SHADER_FEATURE_FILTER_INVERT;
+			}
 			break;
 		}
 	}
@@ -502,16 +527,68 @@ void GL_PrepareShader(Texture* texture, int paletteID = 0, bool useVertexColors 
 		}
 	}
 
-#ifdef GL_HAVE_YUV
-	if (isYUV) {
-		return;
+	if (Graphics::DotPatternX) {
+		features |= SHADER_FEATURE_DOT_PATTERN_X;
 	}
-#endif
+	if (Graphics::DotPatternY) {
+		features |= SHADER_FEATURE_DOT_PATTERN_Y;
+	}
+
+	GL_MatchDraw = false;
+	if (!GL_UserShaderActive()) {
+		if (Graphics::BlendMode == BlendMode_MATCH_EQUAL) {
+			features |= SHADER_FEATURE_MATCH_EQUAL;
+			GL_MatchDraw = true;
+		}
+		else if (Graphics::BlendMode == BlendMode_MATCH_NOT_EQUAL) {
+			features |= SHADER_FEATURE_MATCH_NOT_EQUAL;
+			GL_MatchDraw = true;
+		}
+	}
+	if (!GL_MatchDraw) {
+		GL_ScreenTextureDirty = true;
+	}
 
 	GL_SetShapeShader(features);
 
+	GLShader* shader = GLRenderer::CurrentShader;
+
+	if (shader->LocCompareColor != -1) {
+		Uint32 compare = Graphics::CompareColor;
+		glUniform3f(shader->LocCompareColor, ((compare >> 16) & 0xFF) / 255.f, ((compare >> 8) & 0xFF) / 255.f, (compare & 0xFF) / 255.f);
+	}
+
 	if (Graphics::UsePalettes) {
-		GL_PreparePaletteShader(GLRenderer::CurrentShader, texture, paletteID);
+		GL_PreparePaletteShader(shader, texture, paletteID);
+	}
+
+	if (Graphics::UseTinting && shader->LocTintMode != -1) {
+		glUniform1i(shader->LocTintMode, Graphics::TintMode);
+	}
+
+	if (shader->LocDotPatternX != -1) {
+		if (shader->CachedDotPatternX != Graphics::DotPatternX) {
+			glUniform1i(shader->LocDotPatternX, Graphics::DotPatternX);
+			shader->CachedDotPatternX = Graphics::DotPatternX;
+		}
+	}
+	if (shader->LocDotPatternOffsetX != -1) {
+		if (shader->CachedDotPatternOffsetX != Graphics::DotPatternOffsetX) {
+			glUniform1i(shader->LocDotPatternOffsetX, Graphics::DotPatternOffsetX);
+			shader->CachedDotPatternOffsetX = Graphics::DotPatternOffsetX;
+		}
+	}
+	if (shader->LocDotPatternY != -1) {
+		if (shader->CachedDotPatternY != Graphics::DotPatternY) {
+			glUniform1i(shader->LocDotPatternY, Graphics::DotPatternY);
+			shader->CachedDotPatternY = Graphics::DotPatternY;
+		}
+	}
+	if (shader->LocDotPatternOffsetY != -1) {
+		if (shader->CachedDotPatternOffsetY != Graphics::DotPatternOffsetY) {
+			glUniform1i(shader->LocDotPatternOffsetY, Graphics::DotPatternOffsetY);
+			shader->CachedDotPatternOffsetY = Graphics::DotPatternOffsetY;
+		}
 	}
 }
 void GL_SetTexture(Texture* texture, int paletteID = 0, bool useVertexColors = false) {
@@ -639,15 +716,15 @@ void GL_Predraw(Texture* texture, int paletteID = 0, bool useVertexColors = fals
 	if (shader->LocScreenTexture != -1) {
 		GLRenderer::SetTextureUnit(shader->GetTextureUnit(shader->LocScreenTexture));
 
-		GL_PrepareScreenTexture();
+		GL_PrepareScreenTexture(GL_MatchDraw);
+
+		GL_LastTexture = nullptr;
+
+		GLRenderer::SetTextureUnit(shader->GetTextureUnit(shader->LocTexture));
 	}
 
 	if (shader->LocScreenTextureSize != -1) {
-		int screenWidth, screenHeight;
-
-		Graphics::GetScreenSize(screenWidth, screenHeight);
-
-		glUniform2f(shader->LocScreenTextureSize, screenWidth, screenHeight);
+		glUniform2f(shader->LocScreenTextureSize, GL_ScreenTextureWidth, GL_ScreenTextureHeight);
 	}
 }
 void GL_SetSpriteData(Texture* texture, float sx, float sy, float sw, float sh) {
@@ -680,6 +757,8 @@ void GL_DrawTextureBuffered(GLuint buffer, int offset, int flip) {
 	glDrawArrays(GL_TRIANGLE_STRIP, flip << 2, 4);
 	CHECK_GL();
 }
+#define GL_SPRITE_UV_INSET 0.25f
+
 void GL_DrawTexture(Texture* texture,
 	float sx,
 	float sy,
@@ -689,7 +768,8 @@ void GL_DrawTexture(Texture* texture,
 	float y,
 	float w,
 	float h,
-	int paletteID = 0) {
+	int paletteID = 0,
+	float inset = 0.0f) {
 	GL_Predraw(texture, paletteID);
 
 	GL_Vec2 v[4];
@@ -704,10 +784,14 @@ void GL_DrawTexture(Texture* texture,
 
 	GL_Vec2 v2[4];
 	if (sx >= 0.0) {
-		v2[0] = GL_Vec2{(sx) / texture->Width, (sy) / texture->Height};
-		v2[1] = GL_Vec2{(sx + sw) / texture->Width, (sy) / texture->Height};
-		v2[2] = GL_Vec2{(sx) / texture->Width, (sy + sh) / texture->Height};
-		v2[3] = GL_Vec2{(sx + sw) / texture->Width, (sy + sh) / texture->Height};
+		float u0 = (sx + inset) / texture->Width;
+		float v0 = (sy + inset) / texture->Height;
+		float u1 = (sx + sw - inset) / texture->Width;
+		float v1 = (sy + sh - inset) / texture->Height;
+		v2[0] = GL_Vec2{u0, v0};
+		v2[1] = GL_Vec2{u1, v0};
+		v2[2] = GL_Vec2{u0, v1};
+		v2[3] = GL_Vec2{u1, v1};
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 		glVertexAttribPointer(
 			GLRenderer::CurrentShader->LocTexCoord, 2, GL_FLOAT, GL_FALSE, 0, v2);
@@ -721,6 +805,12 @@ void GL_DrawTexture(Texture* texture,
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	CHECK_GL();
 }
+
+GLenum GL_GetBlendEquFromHatchEnum(int equ) {
+	GLenum f[] = { GL_FUNC_ADD, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT, GL_MIN, GL_MAX};
+	return f[equ];
+}
+
 GLenum GL_GetBlendFactorFromHatchEnum(int factor) {
 	switch (factor) {
 	case BlendFactor_ZERO:
@@ -926,7 +1016,17 @@ void GL_UpdateVertexBuffer(Scene3D* scene,
 		float rgba[4] = {1.0, 1.0, 1.0, opacity / 255.0f};
 
 		if ((faceDrawMode & DrawMode_SMOOTH_LIGHTING) == 0) {
-			ColorUtils::SeparateRGB(vertex->Color, rgba);
+			Uint32 color = vertex->Color;
+			if (faceDrawMode & DrawMode_FLAT_LIGHTING) {
+				int averageNormalY = 0;
+				for (Uint32 v = 0; v < vertexCount; v++) {
+					averageNormalY += vertex[v].Normal.Y;
+				}
+				averageNormalY /= (int)vertexCount;
+
+				color = PolygonRenderer::CalcLightingColor(scene, color, averageNormalY >> 8);
+			}
+			ColorUtils::SeparateRGB(color, rgba);
 		}
 
 		if (useBatching) {
@@ -970,7 +1070,7 @@ void GL_UpdateVertexBuffer(Scene3D* scene,
 			entry->TextureV = FP16_FROM(vertex->UV.Y);
 
 			if (faceDrawMode & DrawMode_SMOOTH_LIGHTING) {
-				ColorUtils::SeparateRGB(vertex->Color, rgba);
+				ColorUtils::SeparateRGB(PolygonRenderer::CalcLightingColor(scene, vertex->Color, vertex->Normal.Y >> 8), rgba);
 			}
 
 			entry->ColorR = rgba[0];
@@ -1139,6 +1239,8 @@ void GL_SetState(GL_State& state,
 	Matrix4x4* viewMat,
 	Matrix4x4* modelMat,
 	GL_State* lastState = NULL) {
+	GL_ScreenTextureDirty = true;
+
 	bool changeShader = false;
 	if (GLRenderer::CurrentShader != state.Shader) {
 		GL_SetShader(state.Shader);
@@ -1157,7 +1259,8 @@ void GL_SetState(GL_State& state,
 	GL_BindTexture(state.TexturePtr, GL_REPEAT);
 
 	if (state.UsePalette) {
-		GL_PreparePaletteShader(GLRenderer::CurrentShader, state.TexturePtr, 0);
+		GL_CheckPaletteUpdate();
+		GL_PreparePaletteShader(GLRenderer::CurrentShader, state.TexturePtr, Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0);
 	}
 
 	if (shader->LocColor != -1 && changeShader) {
@@ -1346,7 +1449,7 @@ void GL_DrawBatchedScene3D(GL_VertexBuffer* driverData,
 
 	size_t capacity = numIndices * GL_VertexIndexBufferStride;
 	if (driverData->VertexIndexBuffer == nullptr) {
-		driverData->VertexIndexBuffer = (void*)Memory::Malloc(capacity);
+		driverData->VertexIndexBuffer = (void*)Memory::TrackedMalloc("GL_DrawBatchedScene3D.driverData.VertexIndexBuffer", capacity);
 		driverData->VertexIndexBufferCapacity = capacity;
 		remakeVtxIdxBuf = true;
 	}
@@ -1391,8 +1494,12 @@ PolygonRenderer* GL_GetPolygonRenderer() {
 	}
 
 	polyRenderer.DrawMode = polyRenderer.ScenePtr ? polyRenderer.ScenePtr->DrawMode : 0;
-	polyRenderer.FaceCullMode =
-		polyRenderer.ScenePtr ? polyRenderer.ScenePtr->FaceCullMode : FaceCull_None;
+	if (polyRenderer.ScenePtr != nullptr) {
+		polyRenderer.FaceCullMode = polyRenderer.ScenePtr->FaceCullMode;
+	}
+	else {
+		polyRenderer.FaceCullMode = FaceCull_None;
+	}
 	polyRenderer.CurrentColor = ColorUtils::ToRGBA(Graphics::BlendColors);
 
 	GL_VertexBuffer* driverData = (GL_VertexBuffer*)polyRenderer.VertexBuf->DriverData;
@@ -1609,6 +1716,7 @@ void GLRenderer::SetGraphicsFunctions() {
 	// Draw mode setting functions
 	Graphics::Internal.SetBlendColor = GLRenderer::SetBlendColor;
 	Graphics::Internal.SetBlendMode = GLRenderer::SetBlendMode;
+	Graphics::Internal.SetBlendEquation = GLRenderer::SetBlendEquation;
 	Graphics::Internal.SetTintColor = GLRenderer::SetTintColor;
 	Graphics::Internal.SetTintMode = GLRenderer::SetTintMode;
 	Graphics::Internal.SetTintEnabled = GLRenderer::SetTintEnabled;
@@ -1684,11 +1792,6 @@ void GLRenderer::Dispose() {
 	glDeleteBuffers(1, &BufferSquareFill);
 
 	GL_ScreenTexture = nullptr;
-
-	if (GL_ReadPixelsResult) {
-		Memory::Free(GL_ReadPixelsResult);
-		GL_ReadPixelsResult = nullptr;
-	}
 
 	delete ShaderShape;
 #ifdef GL_HAVE_YUV
@@ -1814,7 +1917,7 @@ bool GL_CreateTexture(Texture* texture) {
 		size_t bpp = Texture::GetFormatBytesPerPixel(texture->DriverFormat);
 		size_t size = texture->Width * texture->Height * bpp;
 
-		texture->DriverPixelData = Memory::Calloc(size, sizeof(Uint8));
+		texture->DriverPixelData = Memory::TrackedCalloc("GL_CreateTexture.texture.DriverPixelData", size, sizeof(Uint8));
 	}
 
 	// Get appropriate texture filter
@@ -2010,7 +2113,7 @@ bool GL_CreateTexture(Texture* texture) {
 
 	return true;
 }
-Texture* GLRenderer::CreateTexture(Uint32 format, Uint32 access, Uint32 width, Uint32 height) {
+Texture* GLRenderer::CreateTexture(int format, int access, Uint32 width, Uint32 height) {
 	Texture* texture = Texture::New(format, access, width, height);
 
 	GL_CreateTexture(texture);
@@ -2020,8 +2123,8 @@ Texture* GLRenderer::CreateTexture(Uint32 format, Uint32 access, Uint32 width, U
 	return texture;
 }
 bool GLRenderer::ReinitializeTexture(Texture* texture,
-	Uint32 format,
-	Uint32 access,
+	int format,
+	int access,
 	Uint32 width,
 	Uint32 height) {
 	if (texture->DriverData != nullptr) {
@@ -2311,6 +2414,8 @@ void GLRenderer::DisposeTexture(Texture* texture) {
 
 // Viewport and view-related functions
 bool GLRenderer::SetRenderTarget(Texture* texture) {
+	GL_ScreenTextureDirty = true;
+
 	if (texture == NULL) {
 		glBindFramebuffer(GL_FRAMEBUFFER, DefaultFramebuffer);
 
@@ -2342,7 +2447,7 @@ void GLRenderer::ReadFramebuffer(void* pixels, int x, int y, int width, int heig
 	}
 
 	Uint32* data = (Uint32*)pixels;
-	Uint32* row = (Uint32*)Memory::Malloc(width * sizeof(Uint32));
+	Uint32* row = (Uint32*)Memory::TrackedMalloc("GLRenderer::ReadFramebuffer.row", width * sizeof(Uint32));
 	if (!row) {
 		return;
 	}
@@ -2355,59 +2460,34 @@ void GLRenderer::ReadFramebuffer(void* pixels, int x, int y, int width, int heig
 
 	Memory::Free(row);
 }
-void GL_PrepareScreenTexture() {
-	int maxWidth, maxHeight;
-	Graphics::GetScreenSize(maxWidth, maxHeight);
+void GL_PrepareScreenTexture(bool onlyIfDirty) {
+	int width, height;
+	Graphics::GetScreenSize(width, height);
+	width *= RetinaScale;
+	height *= RetinaScale;
 
-	bool allocTexture = false;
-
-	if (GL_ScreenTexture == nullptr) {
-		allocTexture = true;
-
-		GL_ScreenTextureWidth = maxWidth;
-		GL_ScreenTextureHeight = maxHeight;
-	}
-	else if (maxWidth > GL_ScreenTextureWidth || maxHeight > GL_ScreenTextureHeight) {
+	if (GL_ScreenTexture == nullptr || (unsigned)width > GL_ScreenTextureWidth || (unsigned)height > GL_ScreenTextureHeight) {
 		if (GL_ScreenTexture != nullptr) {
 			GLRenderer::DisposeTexture(GL_ScreenTexture);
 		}
 
-		allocTexture = true;
-
-		GL_ScreenTextureWidth = maxWidth;
-		GL_ScreenTextureHeight = maxHeight;
+		GL_ScreenTextureWidth = std::max(GL_ScreenTextureWidth, (unsigned)width);
+		GL_ScreenTextureHeight = std::max(GL_ScreenTextureHeight, (unsigned)height);
+		GL_ScreenTexture = Graphics::CreateTexture(TextureFormat_RGBA8888, TextureAccess_STATIC, GL_ScreenTextureWidth, GL_ScreenTextureHeight);
+		GL_ScreenTextureDirty = true;
 	}
 
-	if (allocTexture) {
-		size_t size = GL_ScreenTextureWidth * GL_ScreenTextureHeight;
+	GL_TextureData* textureData = (GL_TextureData*)GL_ScreenTexture->DriverData;
+	glBindTexture(GL_TEXTURE_2D, textureData->TextureID);
 
-		if (GL_ReadPixelsResult) {
-			GL_ReadPixelsResult = (Uint32*)Memory::Realloc(
-				GL_ReadPixelsResult, size * sizeof(Uint32));
-		}
-		else {
-			GL_ReadPixelsResult = (Uint32*)Memory::Calloc(size, sizeof(Uint32));
-		}
+	if (onlyIfDirty && !GL_ScreenTextureDirty) {
+		return;
 	}
 
-	GLRenderer::ReadFramebuffer(GL_ReadPixelsResult, 0, 0, maxWidth, maxHeight);
+	glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+	CHECK_GL();
 
-	if (allocTexture) {
-		GL_ScreenTexture = Graphics::CreateTexture(TextureFormat_RGBA8888,
-			TextureAccess_STREAMING,
-			GL_ScreenTextureWidth,
-			GL_ScreenTextureHeight);
-	}
-
-	Uint32* pixels = (Uint32*)GL_ScreenTexture->Pixels;
-	for (size_t i = 0; i < GL_ScreenTextureHeight; i++) {
-		memcpy(&pixels[GL_ScreenTextureWidth * i],
-			&GL_ReadPixelsResult[maxWidth * i],
-			maxWidth * sizeof(Uint32));
-	}
-
-	Graphics::UpdateTexture(
-		GL_ScreenTexture, nullptr, pixels, GL_ScreenTextureWidth * sizeof(Uint32));
+	GL_ScreenTextureDirty = false;
 }
 void GLRenderer::UpdateWindowSize(int width, int height) {
 	GLRenderer::UpdateViewport();
@@ -2612,6 +2692,8 @@ void GLRenderer::UpdatePaletteIndexTable(Texture* texture) {
 
 // These guys
 void GLRenderer::Clear() {
+	GL_ScreenTextureDirty = true;
+
 	GLenum bits = GL_COLOR_BUFFER_BIT;
 
 	if (Graphics::StencilEnabled) {
@@ -2643,6 +2725,12 @@ void GLRenderer::SetBlendMode(int srcC, int dstC, int srcA, int dstA) {
 		GL_GetBlendFactorFromHatchEnum(srcA),
 		GL_GetBlendFactorFromHatchEnum(dstA));
 }
+
+void GLRenderer::SetBlendEquation(int equ)
+{
+	glBlendEquationSeparate(GL_GetBlendEquFromHatchEnum(equ), GL_FUNC_ADD);
+}
+
 void GLRenderer::SetTintColor(float r, float g, float b, float a) {}
 void GLRenderer::SetTintMode(int mode) {}
 void GLRenderer::SetTintEnabled(bool enabled) {}
@@ -2756,7 +2844,15 @@ void GLRenderer::ClearStencil() {
 }
 
 // Primitive drawing functions
-void GL_StrokeLine(float x1, float y1, float x2, float y2) {
+void GLRenderer::StrokeLine(float x1, float y1, float x2, float y2) {
+#ifdef GL_SUPPORTS_SMOOTHING
+	if (Graphics::SmoothStroke) {
+		glEnable(GL_LINE_SMOOTH);
+	}
+#endif
+
+	GL_Predraw(NULL);
+
 	float v[6];
 	v[0] = x1;
 	v[1] = y1;
@@ -2769,17 +2865,6 @@ void GL_StrokeLine(float x1, float y1, float x2, float y2) {
 	glVertexAttribPointer(GLRenderer::CurrentShader->LocPosition, 3, GL_FLOAT, GL_FALSE, 0, v);
 	glDrawArrays(GL_LINES, 0, 2);
 	CHECK_GL();
-}
-void GLRenderer::StrokeLine(float x1, float y1, float x2, float y2) {
-#ifdef GL_SUPPORTS_SMOOTHING
-	if (Graphics::SmoothStroke) {
-		glEnable(GL_LINE_SMOOTH);
-	}
-#endif
-
-	GL_Predraw(NULL);
-
-	GL_StrokeLine(x1, y1, x2, y2);
 
 #ifdef GL_SUPPORTS_SMOOTHING
 	if (Graphics::SmoothStroke) {
@@ -2788,6 +2873,28 @@ void GLRenderer::StrokeLine(float x1, float y1, float x2, float y2) {
 #endif
 }
 void GLRenderer::StrokeCircle(float x, float y, float rad, float thickness) {
+	if (thickness > 1.0f) {
+		float outer = rad + thickness * 0.5f;
+		float inner = outer - thickness;
+		if (inner <= 0.0f) {
+			GLRenderer::FillCircle(x, y, rad);
+			return;
+		}
+
+		for (int i = 0; i < 361; i++) {
+			GL_ThickCircleVertices[i * 2] = GL_Vec2{x + GL_CircleUnit[i].x * outer, y + GL_CircleUnit[i].y * outer};
+			GL_ThickCircleVertices[i * 2 + 1] = GL_Vec2{x + GL_CircleUnit[i].x * inner, y + GL_CircleUnit[i].y * inner};
+		}
+
+		GL_Predraw(NULL);
+
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		glVertexAttribPointer(CurrentShader->LocPosition, 2, GL_FLOAT, GL_FALSE, 0, GL_ThickCircleVertices);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 361 * 2);
+		CHECK_GL();
+		return;
+	}
+
 #ifdef GL_SUPPORTS_SMOOTHING
 	if (Graphics::SmoothStroke) {
 		glEnable(GL_LINE_SMOOTH);
@@ -2830,25 +2937,37 @@ void GLRenderer::StrokeEllipse(float x, float y, float w, float h) {
 #endif
 }
 void GLRenderer::StrokeRectangle(float x, float y, float w, float h) {
-#ifdef GL_SUPPORTS_SMOOTHING
-	if (Graphics::SmoothStroke) {
-		glEnable(GL_LINE_SMOOTH);
+	w--;
+	h--;
+
+	if (w <= 0.0 || h <= 0.0) {
+		return;
 	}
-#endif
 
 	GL_Predraw(NULL);
 
-	GL_StrokeLine(x, y, x + w, y);
-	GL_StrokeLine(x, y + h, x + w, y + h);
+#define MAKE_QUAD_SHAPE_WITH_TRIS(v, x1, y1, x2, y2) { \
+	(v)[0] = GL_Vec2{x1, y1}; \
+	(v)[1] = GL_Vec2{x2, y1}; \
+	(v)[2] = GL_Vec2{x1, y2}; \
+	(v)[3] = GL_Vec2{x2, y1}; \
+	(v)[4] = GL_Vec2{x1, y2}; \
+	(v)[5] = GL_Vec2{x2, y2}; \
+}
 
-	GL_StrokeLine(x, y, x, y + h);
-	GL_StrokeLine(x + w, y, x + w, y + h);
+	GL_Vec2 v[24];
 
-#ifdef GL_SUPPORTS_SMOOTHING
-	if (Graphics::SmoothStroke) {
-		glDisable(GL_LINE_SMOOTH);
-	}
-#endif
+	MAKE_QUAD_SHAPE_WITH_TRIS(v, x, y, x + w, y + 1);
+	MAKE_QUAD_SHAPE_WITH_TRIS(v + 6, x + w, y, x + w + 1, y + h + 1); // +1 in the last arg is intentional
+	MAKE_QUAD_SHAPE_WITH_TRIS(v + 12, x, y + h, x + w, y + h + 1);
+	MAKE_QUAD_SHAPE_WITH_TRIS(v + 18, x, y + 1, x + 1, y + h); // +1 in the third arg is intentional
+
+#undef MAKE_QUAD_SHAPE_WITH_TRIS
+
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glVertexAttribPointer(GLRenderer::CurrentShader->LocPosition, 2, GL_FLOAT, GL_FALSE, 0, v);
+	glDrawArrays(GL_TRIANGLES, 0, 24);
+	CHECK_GL();
 }
 void GLRenderer::FillCircle(float x, float y, float rad) {
 #ifdef GL_SUPPORTS_SMOOTHING
@@ -3062,7 +3181,7 @@ void GLRenderer::DrawTriangle(Texture* texture,
 	}
 #endif
 
-	GL_Predraw(texture, 0, true);
+	GL_Predraw(texture, Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0, true);
 
 	GLShader* shader = GLRenderer::CurrentShader;
 
@@ -3112,7 +3231,7 @@ void GLRenderer::DrawQuad(Texture* texture,
 	}
 #endif
 
-	GL_Predraw(texture, 0, true);
+	GL_Predraw(texture, Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0, true);
 
 	GLShader* shader = GLRenderer::CurrentShader;
 
@@ -3274,16 +3393,7 @@ void GLRenderer::DrawSpritePart(ISprite* sprite,
 	Graphics::Rotate(0.0f, 0.0f, rotation);
 	Graphics::Scale(scaleW, scaleH, 0.0f);
 
-	GLRenderer::DrawTexture(sprite->Spritesheets[animframe.SheetNumber],
-		animframe.X + sx,
-		animframe.Y + sy,
-		sw,
-		sh,
-		fX * (sx + animframe.OffsetX),
-		fY * (sy + animframe.OffsetY),
-		fX * sw,
-		fY * sh,
-		paletteID);
+	GL_DrawTexture(sprite->Spritesheets[animframe.SheetNumber], animframe.X + sx, animframe.Y + sy, sw, sh, fX * (sx + animframe.OffsetX) * RetinaScale, fY * (sy + animframe.OffsetY) * RetinaScale, fX * sw * RetinaScale, fY * sh * RetinaScale, paletteID, GL_SPRITE_UV_INSET);
 
 	Graphics::Restore();
 }
@@ -3343,10 +3453,10 @@ void GL_BatchTexture(Texture* texture,
 		batch->PaletteID = paletteID;
 	}
 
-	float ffU0 = sx / (float)texture->Width;
-	float ffV0 = sy / (float)texture->Height;
-	float ffU1 = (sx + sw) / (float)texture->Width;
-	float ffV1 = (sy + sh) / (float)texture->Height;
+	float ffU0 = (sx + GL_SPRITE_UV_INSET) / (float)texture->Width;
+	float ffV0 = (sy + GL_SPRITE_UV_INSET) / (float)texture->Height;
+	float ffU1 = (sx + sw - GL_SPRITE_UV_INSET) / (float)texture->Width;
+	float ffV1 = (sy + sh - GL_SPRITE_UV_INSET) / (float)texture->Height;
 
 	batch->Data.push_back(GL_AnimFrameVert{x, y, ffU0, ffV0});
 	batch->Data.push_back(GL_AnimFrameVert{x + w, y, ffU1, ffV0});
@@ -3522,8 +3632,7 @@ void GLRenderer::DrawModelSkinned(void* inModel,
 void GLRenderer::DrawVertexBuffer(Uint32 vertexBufferIndex,
 	Matrix4x4* modelMatrix,
 	Matrix4x4* normalMatrix) {
-	if (Graphics::CurrentScene3D < 0 || vertexBufferIndex < 0 ||
-		vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
+	if (Graphics::CurrentScene3D < 0 || vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
 		return;
 	}
 
@@ -3562,7 +3671,7 @@ void GLRenderer::ClearScene3D(Uint32 sceneIndex) {
 	driverData->Changed = true;
 }
 void GLRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
-	if (sceneIndex < 0 || sceneIndex >= MAX_3D_SCENES) {
+	if (sceneIndex >= MAX_3D_SCENES) {
 		return;
 	}
 
@@ -3579,7 +3688,7 @@ void GLRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	VertexBuffer* vertexBuffer = scene->Buffer;
 	GL_VertexBuffer* driverData = (GL_VertexBuffer*)vertexBuffer->DriverData;
 
-	bool useBatching = true;
+	bool useBatching = ((scene->DrawMode | drawMode) & DrawMode_PrimitiveMask) != DrawMode_LINES;
 	bool remakeVtxIdxBuf = false;
 	bool driverDataChanged = driverData->Changed;
 	if (driverDataChanged) {
@@ -3616,11 +3725,22 @@ void GLRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	Matrix4x4::Identity(&identity);
 	modelMat = identity;
 
-	Matrix4x4::Translate(&identity, &identity, cx, cy, 0.0f);
-	if (currentView->UseDrawTarget) {
-		Matrix4x4::Scale(&identity, &identity, 1.0f, -1.0f, 1.0f);
+	if ((scene->DrawMode | drawMode) & DrawMode_ORTHOGRAPHIC) {
+		float flipY = currentView->UseDrawTarget ? 1.0f : -1.0f;
+		Matrix4x4::Identity(&projMat);
+		projMat.Values[0] = 2.0f / currentView->Width;
+		projMat.Values[5] = -flipY * 2.0f / currentView->Height;
+		projMat.Values[10] = -1.0f / 32768.0f;
+		projMat.Values[12] = -std::floor(currentView->X) * 2.0f / currentView->Width - 1.0f;
+		projMat.Values[13] = -flipY * (std::floor(currentView->Y) * 2.0f / currentView->Height + 1.0f);
 	}
-	Matrix4x4::Multiply(&projMat, &identity, &projMat);
+	else {
+		Matrix4x4::Translate(&identity, &identity, cx, cy, 0.0f);
+		if (currentView->UseDrawTarget) {
+			Matrix4x4::Scale(&identity, &identity, 1.0f, -1.0f, 1.0f);
+		}
+		Matrix4x4::Multiply(&projMat, &identity, &projMat);
+	}
 
 	// should transpose this
 	Matrix4x4::Transpose(&viewMat);
@@ -3901,10 +4021,10 @@ void GLRenderer::MakeFrameBufferID(ISprite* sprite) {
 				float texWidth = sprite->Spritesheets[frame->SheetNumber]->Width;
 				float texHeight = sprite->Spritesheets[frame->SheetNumber]->Height;
 
-				ffU0 = frame->X / texWidth;
-				ffV0 = frame->Y / texHeight;
-				ffU1 = (frame->X + frame->Width) / texWidth;
-				ffV1 = (frame->Y + frame->Height) / texHeight;
+				ffU0 = (frame->X + GL_SPRITE_UV_INSET) / texWidth;
+				ffV0 = (frame->Y + GL_SPRITE_UV_INSET) / texHeight;
+				ffU1 = (frame->X + frame->Width - GL_SPRITE_UV_INSET) / texWidth;
+				ffV1 = (frame->Y + frame->Height - GL_SPRITE_UV_INSET) / texHeight;
 			}
 
 			float _fX, _fY, ffX0, ffY0, ffX1, ffY1;
@@ -4005,7 +4125,7 @@ static void GL_MakeBatchedTileData(GL_AnimFrameVert* vert, AnimFrame* frame, flo
 void GLRenderer::MakeLayerTileBuffers(TileLayer* layer) {
 	DeleteLayerTileBuffers(layer);
 
-	layer->TileBufferIndexes = (size_t*)Memory::Malloc(layer->WidthData * layer->HeightData * sizeof(size_t));
+	layer->TileBufferIndexes = (size_t*)Memory::TrackedMalloc("GLRenderer::MakeTileLayerBuffers.layer.TileBufferIndexes", layer->WidthData * layer->HeightData * sizeof(size_t));
 	if (!layer->TileBufferIndexes) {
 		return;
 	}
@@ -4018,7 +4138,7 @@ void GLRenderer::MakeLayerTileBuffers(TileLayer* layer) {
 		for (int xx = 0; xx < layer->Width; xx++) {
 			size_t tileIndex = xx + (yy << layer->WidthInBits);
 			int tileID = layer->Tiles[tileIndex] & TILE_IDENT_MASK;
-			if (tileID == Scene::EmptyTile) {
+			if (tileID == Scene::EmptyTile || (size_t)tileID >= Scene::TileSpriteInfos.size()) {
 				layer->TileBufferIndexes[tileIndex] = SIZE_MAX;
 				continue;
 			}
@@ -4055,7 +4175,8 @@ void GLRenderer::MakeLayerTileBuffers(TileLayer* layer) {
 		for (std::unordered_map<Texture*, LayerTextureBatch>::iterator it = batch->TextureBatches.begin();
 			it != batch->TextureBatches.end();
 			it++) {
-			GL_AnimFrameVert* data = (GL_AnimFrameVert*)Memory::Malloc(VERT_BUF_SIZE(it->second.NumTiles));
+			GL_AnimFrameVert* data = (GL_AnimFrameVert*)Memory::TrackedMalloc("GLRenderer::MakeTileLayerBuffer.data",
+			    VERT_BUF_SIZE(it->second.NumTiles));
 			if (!data) {
 				DeleteLayerTileBuffers(layer);
 				return;
@@ -4072,7 +4193,7 @@ void GLRenderer::MakeLayerTileBuffers(TileLayer* layer) {
 		for (int xx = 0; xx < layer->Width; xx++) {
 			int tile = layer->Tiles[xx + (yy << layer->WidthInBits)];
 			int tileID = tile & TILE_IDENT_MASK;
-			if (tileID == Scene::EmptyTile) {
+			if (tileID == Scene::EmptyTile || (size_t)tileID >= Scene::TileSpriteInfos.size()) {
 				continue;
 			}
 
@@ -4178,7 +4299,7 @@ void GLRenderer::RefreshTileBuffersForTileset(TileLayer* layer, size_t tilesetIn
 		for (int xx = 0; xx < layer->Width; xx++) {
 			size_t tileIndex = xx + (yy << layer->WidthInBits);
 			int tileID = layer->Tiles[tileIndex] & TILE_IDENT_MASK;
-			if (tileID == Scene::EmptyTile) {
+			if (tileID == Scene::EmptyTile || (size_t)tileID >= Scene::TileSpriteInfos.size()) {
 				layer->TileBufferIndexes[tileIndex] = SIZE_MAX;
 				continue;
 			}
@@ -4221,7 +4342,7 @@ void GLRenderer::RefreshTileBuffersForTileset(TileLayer* layer, size_t tilesetIn
 		for (int xx = 0; xx < layer->Width; xx++) {
 			int tile = layer->Tiles[xx + (yy << layer->WidthInBits)];
 			int tileID = tile & TILE_IDENT_MASK;
-			if (tileID == Scene::EmptyTile) {
+			if (tileID == Scene::EmptyTile || (size_t)tileID >= Scene::TileSpriteInfos.size()) {
 				continue;
 			}
 
@@ -4284,11 +4405,22 @@ void GLRenderer::UpdateBufferedLayerTile(TileLayer* layer, int x, int y) {
 
 	size_t tileIndex = x + (y << layer->WidthInBits);
 	int tile = layer->Tiles[tileIndex];
+	if ((size_t)tile >= Scene::TileSpriteInfos.size()) {
+		return;
+	}
+
 	TileSpriteInfo info = Scene::TileSpriteInfos[tile & TILE_IDENT_MASK];
 	if (info.IsAnimated) {
 		return;
 	}
 
+	// If replacing a tile with EmptyTile, remake the tile buffers
+	if (tile == Scene::EmptyTile) {
+		layer->RemakeTileBuffers = true;
+		return;
+	}
+
+	// If there is currently no tile in this position, remake the tile buffers
 	size_t tileBufferIndex = layer->TileBufferIndexes[tileIndex];
 	if (tileBufferIndex == SIZE_MAX) {
 		layer->RemakeTileBuffers = true;

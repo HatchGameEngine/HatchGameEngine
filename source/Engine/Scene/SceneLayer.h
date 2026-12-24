@@ -5,6 +5,7 @@
 #include <Engine/Includes/Standard.h>
 #include <Engine/Rendering/Enums.h>
 #include <Engine/Types/Property.h>
+#include <Engine/Types/PropertyMap.h>
 
 class SceneLayer {
 public:
@@ -37,7 +38,11 @@ public:
 	int DrawGroup = 0;
 	Uint8 DrawBehavior = 0;
 
-	HashMap<Property>* Properties = NULL;
+	// Per-view overrides; -1 uses the layer's own value
+	int ViewVisible[MAX_SCENE_VIEWS];
+	int ViewDrawGroup[MAX_SCENE_VIEWS];
+
+	PropertyMap* Properties = NULL;
 
 	bool UseBlending = false;
 	Uint8 BlendMode = BlendMode_NORMAL;
@@ -49,8 +54,11 @@ public:
 	bool UsingCustomRenderFunction = false;
 	ObjFunction CustomRenderFunction;
 
+	SceneLayer();
 	bool PropertyExists(char* property);
 	Property PropertyGet(char* property);
+	bool IsVisibleInView(int viewIndex);
+	int GetDrawGroupInView(int viewIndex);
 	~SceneLayer();
 };
 

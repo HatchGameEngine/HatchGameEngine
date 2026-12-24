@@ -70,9 +70,9 @@ public:
 	static void SetVSync(bool enabled);
 	static void SetGraphicsFunctions();
 	static void Dispose();
-	static Texture* CreateTexture(Uint32 format, Uint32 access, Uint32 width, Uint32 height);
+	static Texture* CreateTexture(int format, int access, Uint32 width, Uint32 height);
 	static bool
-	ReinitializeTexture(Texture*, Uint32 format, Uint32 access, Uint32 width, Uint32 height);
+	ReinitializeTexture(Texture*, int format, int access, Uint32 width, Uint32 height);
 	static int LockTexture(Texture* texture, void** pixels, int* pitch);
 	static int UpdateTexture(Texture* texture, SDL_Rect* src, void* pixels, int pitch);
 	static int UpdateTextureYUV(Texture* texture,
@@ -121,6 +121,7 @@ public:
 	static void Present();
 	static void SetBlendColor(float r, float g, float b, float a);
 	static void SetBlendMode(int srcC, int dstC, int srcA, int dstA);
+	static void SetBlendEquation(int equ);
 	static void SetTintColor(float r, float g, float b, float a);
 	static void SetTintMode(int mode);
 	static void SetTintEnabled(bool enabled);

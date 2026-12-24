@@ -1,0 +1,35 @@
+name: MSBuild
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    strategy:
+      fail-fast: false
+
+      matrix:
+        build_type: [Release, Debug]
+        platform: [x86, x64]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: microsoft/setup-msbuild@v3
+
+    - name: Build solution
+      run: msbuild VisualC/HatchGameEngine.sln /p:Configuration=${{ matrix.build_type }} /p:Platform=${{ matrix.platform }} /m
+
+    - name: Upload build
+      uses: actions/upload-artifact@v4
+      with:
+        name: HatchGameEngine-Windows-${{ matrix.build_type }}-${{ matrix.platform }}-${{ github.sha }}
+        path: build/${{ matrix.build_type }}/HatchGameEngine-${{ matrix.build_type }}.exe
+        retention-days: 7

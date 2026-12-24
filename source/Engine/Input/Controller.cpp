@@ -98,9 +98,9 @@ bool Controller::Open(int index) {
 		Rumble = new ControllerRumble(Device);
 	}
 
-	ButtonsPressed = (bool*)Memory::Calloc((int)ControllerButton::Max, sizeof(bool));
-	ButtonsHeld = (bool*)Memory::Calloc((int)ControllerButton::Max, sizeof(bool));
-	AxisValues = (float*)Memory::Calloc((int)ControllerAxis::Max, sizeof(float));
+	ButtonsPressed = (bool*)Memory::TrackedCalloc("Controller::ButtonsPressed", (int)ControllerButton::Max, sizeof(bool));
+	ButtonsHeld = (bool*)Memory::TrackedCalloc("Controller::ButtonsHeld", (int)ControllerButton::Max, sizeof(bool));
+	AxisValues = (float*)Memory::TrackedCalloc("Controller::AxisValues", (int)ControllerAxis::Max, sizeof(float));
 
 	return true;
 }

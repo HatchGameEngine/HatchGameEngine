@@ -1,5 +1,5 @@
 #include <Engine/Application.h>
-#include <Engine/Filesystem/File.h>
+#include <Engine/IO/FileStream.h>
 #include <Engine/Utilities/Screenshot.h>
 
 std::vector<ScreenshotOperation> Queue;
@@ -13,7 +13,7 @@ std::string Screenshot::GetFilename() {
 	time_t timeInfo;
 	time(&timeInfo);
 
-	char timeString[256];
+	char timeString[32];
 	strftime(timeString, sizeof(timeString), "%Y-%m-%d-%H-%M-%S", localtime(&timeInfo));
 
 	char filenameBuffer[MAX_FILENAME_LENGTH];
@@ -73,7 +73,7 @@ bool Screenshot::Exists(std::string path) {
 		}
 	}
 
-	return File::ProtectedExists(path.c_str(), true);
+	return FileStream::Exists(path.c_str(), true);
 }
 
 void Screenshot::QueueOperation(ScreenshotOperation operation) {

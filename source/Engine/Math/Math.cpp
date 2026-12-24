@@ -126,9 +126,9 @@ void Math::CalculateTrigAngles() {
 	Sin512LookupTable[0x180] = -0x200;
 
 	for (int i = 0; i < 0x100; i++) {
-		Sin256LookupTable[i] = (int)((Sin512LookupTable[i * 2] >> 1));
-		Cos256LookupTable[i] = (int)((Cos512LookupTable[i * 2] >> 1));
-		Tan256LookupTable[i] = (int)((Tan512LookupTable[i * 2] >> 1));
+		Sin256LookupTable[i] = Sin512LookupTable[i * 2] >> 1;
+		Cos256LookupTable[i] = Cos512LookupTable[i * 2] >> 1;
+		Tan256LookupTable[i] = Tan512LookupTable[i * 2] >> 1;
 		ASin256LookupTable[i] = (int)((asinf(i / 255.0) * 128.0) / RSDK_PI);
 		ACos256LookupTable[i] = (int)((acosf(i / 255.0) * 128.0) / RSDK_PI);
 	}
@@ -248,7 +248,7 @@ unsigned int Math::ArcTanLookup(int X, int Y) {
 		}
 	}
 	else if (Y <= 0) {
-		return -ArcTan256LookupTable[(x << 8) + y];
+		return (0x100 - ArcTan256LookupTable[(x << 8) + y]) & 0xFF;
 	}
 	else {
 		return ArcTan256LookupTable[(x << 8) + y];
@@ -265,6 +265,14 @@ int Math::CeilPOT(int n) {
 	n |= n >> 16;
 	n++;
 	return n;
+}
+
+int Math::RoundDown(int x, int y) {
+	int n = x % y;
+	if (n < 0) {
+		n += y;
+	}
+	return x - n;
 }
 
 // Deterministic functions

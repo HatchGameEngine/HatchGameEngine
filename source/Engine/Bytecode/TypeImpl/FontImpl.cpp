@@ -2,7 +2,6 @@
 #include <Engine/Bytecode/StandardLibrary.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
 #include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
-#include <Engine/Bytecode/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Bytecode/Value.h>
 #include <Engine/Data/DefaultFonts.h>
@@ -47,89 +46,6 @@ void FontImpl::Init() {
 
 #define GET_ARG(argIndex, argFunction) (StandardLibrary::argFunction(args, argIndex, threadID))
 
-Stream* GetFontStream(VMValue value, bool& closeStream, Uint32 threadID) {
-	closeStream = false;
-
-	if (IS_STREAM(value)) {
-		ObjStream* objStream = AS_STREAM(value);
-		if (!objStream || !objStream->StreamPtr) {
-			return nullptr;
-		}
-
-		if (objStream->Closed) {
-			throw ScriptException("Cannot read closed stream!");
-		}
-		if (objStream->Writable) {
-			throw ScriptException("Stream is not readable!");
-		}
-
-		return objStream->StreamPtr;
-	}
-	else {
-		char* filename = nullptr;
-
-		if (ScriptManager::Lock()) {
-			if (IS_STRING(value)) {
-				filename = AS_CSTRING(value);
-			}
-			else {
-				ScriptManager::Threads[threadID].ThrowRuntimeError(false,
-					"Expected argument to be of type %s instead of %s.",
-					GetObjectTypeString(OBJ_STRING),
-					GetValueTypeString(value));
-			}
-			ScriptManager::Unlock();
-		}
-
-		if (!filename) {
-			return nullptr;
-		}
-
-		Stream* stream = ResourceStream::New(filename);
-		if (!stream) {
-			throw ScriptException(
-				"Resource \"" + std::string(filename) + "\" does not exist!");
-		}
-
-		closeStream = true;
-
-		return stream;
-	}
-}
-
-void GetDefaultFonts(std::vector<Stream*>& streamList, std::vector<bool>& closeStream) {
-	if (Application::DefaultFontList.size() > 0) {
-		for (size_t i = 0; i < Application::DefaultFontList.size(); i++) {
-			std::string filename = Application::DefaultFontList[i];
-			Stream* stream = ResourceStream::New(filename.c_str());
-			if (stream) {
-				streamList.push_back(stream);
-				closeStream.push_back(true);
-			}
-			else {
-				throw ScriptException(
-					"Resource \"" + filename + "\" does not exist!");
-			}
-		}
-		return;
-	}
-
-	// If no default font list was set
-	void* data = GetDefaultFontData();
-	if (data == nullptr) {
-		throw ScriptException("No default font present in this build!");
-	}
-
-	MemoryStream* stream = MemoryStream::New(data, GetDefaultFontDataLength());
-	if (stream) {
-		streamList.push_back(stream);
-		closeStream.push_back(true);
-	}
-	else {
-		throw ScriptException("Could not load default font!");
-	}
-}
-
 /***
  * \constructor
  * \desc Loads a font from the given resource path.
@@ -138,13 +54,7 @@ void GetDefaultFonts(std::vector<Stream*>& streamList, std::vector<bool>& closeS
  */
 /***
  * \constructor
- * \desc Loads a font from the given stream.
- * \paramOpt font (stream): The font. If this argument is not given, it will use font the application was built with, if one is present.
- * \ns Font
- */
-/***
- * \constructor
- * \desc Loads a font from the given array containing resource paths or streams.
+ * \desc Loads a font from the given array containing resource paths.
  * \paramOpt font (array): The list of fonts. If this argument is not given, it will use font the application was built with, if one is present.
  * \ns Font
  */
@@ -168,41 +78,83 @@ VMValue FontImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadID) {
 	StandardLibrary::CheckAtLeastArgCount(argCount, 1);
 
 	std::vector<Stream*> streamList;
-	std::vector<bool> closeStream;
 
 #define FREE_STREAM_LIST \
-	for (size_t i = 0; i < streamList.size(); i++) { \
-		if (closeStream[i]) { \
-			streamList[i]->Close(); \
-		} \
-	}
-
-#define GET_STREAM(value) \
-	try { \
-		bool close; \
-		Stream* stream = GetFontStream(value, close, threadID); \
-		streamList.push_back(stream); \
-		closeStream.push_back(close); \
-	} catch (const std::runtime_error& error) { \
-		FREE_STREAM_LIST \
-		throw; \
+	for (size_t s = 0; s < streamList.size(); s++) { \
+		streamList[s]->Close(); \
 	}
 
 	// No argument was passed, so this constructs the Font using the default font.
 	if (argCount == 1) {
-		GetDefaultFonts(streamList, closeStream);
+		if (Application::DefaultFontList.size() > 0) {
+			for (size_t i = 0; i < Application::DefaultFontList.size(); i++) {
+				std::string filename = Application::DefaultFontList[i];
+				Stream* stream = ResourceStream::New(filename.c_str());
+				if (!stream) {
+					FREE_STREAM_LIST
+					throw ScriptException("Resource \"" + filename + "\" does not exist!");
+				}
+
+				streamList.push_back(stream);
+			}
+		}
+		else {
+			// If no default font list was set
+			void* data = GetDefaultFontData();
+			if (data == nullptr) {
+				FREE_STREAM_LIST
+				throw ScriptException("No default font present in this build!");
+			}
+
+			MemoryStream* stream = MemoryStream::New(data, GetDefaultFontDataLength());
+			if (!stream) {
+				FREE_STREAM_LIST
+				throw ScriptException("Could not load default font!");
+			}
+
+			streamList.push_back(stream);
+		}
 	}
 	else if (IS_ARRAY(args[1])) {
 		ObjArray* array = AS_ARRAY(args[1]);
 		for (size_t i = 0; i < array->Values->size(); i++) {
-			GET_STREAM((*array->Values)[i]);
+			VMValue value = (*array->Values)[i];
+
+			if (!IS_STRING(value)) {
+				char error[2048];
+
+				snprintf(error,
+					sizeof error,
+					"Expected array value at index %d to be of type %s instead of %s.",
+					(int)i,
+					GetObjectTypeString(OBJ_STRING),
+					GetValueTypeString(value));
+
+				FREE_STREAM_LIST
+
+				throw ScriptException(error);
+			}
+
+			const char* filename = AS_CSTRING(value);
+			Stream* stream = ResourceStream::New(filename);
+			if (!stream) {
+				FREE_STREAM_LIST
+				throw ScriptException("Resource \"" + std::string(filename) + "\" does not exist!");
+			}
+
+			streamList.push_back(stream);
 		}
 	}
 	else {
-		GET_STREAM(args[1]);
-	}
+		const char* filename = GET_ARG(1, GetString);
 
-#undef GET_STREAM
+		Stream* stream = ResourceStream::New(filename);
+		if (!stream) {
+			throw ScriptException("Resource \"" + std::string(filename) + "\" does not exist!");
+		}
+
+		streamList.push_back(stream);
+	}
 
 	if (streamList.size() == 0) {
 		throw ScriptException("No fonts to load!");
@@ -213,6 +165,8 @@ VMValue FontImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	FREE_STREAM_LIST
+
+#undef FREE_STREAM_LIST
 
 	if (font->LoadFailed) {
 		throw ScriptException("Could not load font!");
