@@ -143,6 +143,8 @@ SoundFormat* OGG::Load(Stream* stream) {
 		void* fileData = malloc(fileLength);
 		stream->ReadBytes(fileData, fileLength);
 
+		ogg->StreamPtr = stream;
+
 		vorbis->FileBlock = fileData;
 
 		int error;

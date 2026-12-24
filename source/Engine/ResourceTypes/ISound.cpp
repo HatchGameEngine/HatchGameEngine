@@ -43,10 +43,10 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 	double ticks = Clock::GetTicks();
 
 	Uint8 format = AUDIO_FORMAT_UNKNOWN;
-	AudioStream = ResourceStream::New(Filename);
-	if (AudioStream) {
-		format = DetectFormat(AudioStream);
-		AudioStream->Seek(0);
+	Stream* stream = ResourceStream::New(Filename);
+	if (stream) {
+		format = DetectFormat(stream);
+		stream->Seek(0);
 	}
 	else {
 		return;
@@ -56,7 +56,7 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 	if (format == AUDIO_FORMAT_OGG) {
 		ticks = Clock::GetTicks();
 
-		SoundData = OGG::Load(AudioStream);
+		SoundData = OGG::Load(stream);
 		if (!SoundData) {
 			return;
 		}
@@ -71,7 +71,7 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 	else if (format == AUDIO_FORMAT_WAV) {
 		ticks = Clock::GetTicks();
 
-		SoundData = WAV::Load(AudioStream);
+		SoundData = WAV::Load(stream);
 		if (!SoundData) {
 			return;
 		}
@@ -82,7 +82,7 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 	}
 	// Unsupported format
 	else {
-		AudioStream->Close();
+		stream->Close();
 		Log::Print(Log::LOG_ERROR, "Unsupported audio format for file \"%s\"!", Filename);
 		return;
 	}
@@ -122,6 +122,4 @@ void ISound::Dispose() {
 		Memory::Free(Filename);
 		Filename = nullptr;
 	}
-
-	AudioStream->Close();
 }
