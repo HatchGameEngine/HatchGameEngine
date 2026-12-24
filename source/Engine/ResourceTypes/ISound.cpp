@@ -43,10 +43,10 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 	double ticks = Clock::GetTicks();
 
 	Uint8 format = AUDIO_FORMAT_UNKNOWN;
-	Stream* stream = ResourceStream::New(Filename);
-	if (stream) {
-		format = DetectFormat(stream);
-		stream->Seek(0);
+	AudioStream = ResourceStream::New(Filename);
+	if (AudioStream) {
+		format = DetectFormat(AudioStream);
+		AudioStream->Seek(0);
 	}
 	else {
 		return;
@@ -56,7 +56,7 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 	if (format == AUDIO_FORMAT_OGG) {
 		ticks = Clock::GetTicks();
 
-		SoundData = OGG::Load(stream);
+		SoundData = OGG::Load(AudioStream);
 		if (!SoundData) {
 			return;
 		}
@@ -65,30 +65,24 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 
 		LoopPoint = SoundData->LoopPoint;
 
-		Log::Print(Log::LOG_VERBOSE,
-			"OGG load took %.3f ms (%s)",
-			Clock::GetTicks() - ticks,
-			Filename);
+		Log::Print(Log::LOG_VERBOSE, "OGG load took %.3f ms (%s)", Clock::GetTicks() - ticks, Filename);
 	}
 	// .WAV format
 	else if (format == AUDIO_FORMAT_WAV) {
 		ticks = Clock::GetTicks();
 
-		SoundData = WAV::Load(stream);
+		SoundData = WAV::Load(AudioStream);
 		if (!SoundData) {
 			return;
 		}
 
 		Format = SoundData->InputFormat;
 
-		Log::Print(Log::LOG_VERBOSE,
-			"WAV load took %.3f ms (%s)",
-			Clock::GetTicks() - ticks,
-			Filename);
+		Log::Print(Log::LOG_VERBOSE, "WAV load took %.3f ms (%s)", Clock::GetTicks() - ticks, Filename);
 	}
 	// Unsupported format
 	else {
-		stream->Close();
+		AudioStream->Close();
 		Log::Print(Log::LOG_ERROR, "Unsupported audio format for file \"%s\"!", Filename);
 		return;
 	}
@@ -100,21 +94,17 @@ void ISound::Load(const char* filename, bool streamFromFile) {
 		SoundData->LoadSamples(SoundData->TotalPossibleSamples);
 		SoundData->Close();
 
-		Log::Print(Log::LOG_VERBOSE,
-			"Full sample load took %.3f ms",
-			Clock::GetTicks() - ticks);
+		Log::Print(Log::LOG_VERBOSE, "Full sample load took %.3f ms", Clock::GetTicks() - ticks);
 	}
 
 	BytesPerSample = ((Format.format & 0xFF) >> 3) * Format.channels;
 	LoadFailed = false;
-	stream->Close();
 }
 
 AudioPlayback* ISound::CreatePlayer() {
 	int requiredSamples = AudioManager::DeviceFormat.samples * AUDIO_FIRST_LOAD_SAMPLE_BOOST;
 
-	AudioPlayback* playback = new AudioPlayback(
-		Format, requiredSamples, BytesPerSample, AudioManager::BytesPerSample);
+	AudioPlayback* playback = new AudioPlayback(Format, requiredSamples, BytesPerSample, AudioManager::BytesPerSample);
 	playback->SoundData = SoundData;
 	playback->OwnsSoundData = false;
 
@@ -132,4 +122,6 @@ void ISound::Dispose() {
 		Memory::Free(Filename);
 		Filename = nullptr;
 	}
+
+	AudioStream->Close();
 }
