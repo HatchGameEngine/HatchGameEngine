@@ -13,6 +13,7 @@ struct CompilerSettings {
 	bool ShowWarnings;
 	bool WarnUnusedVariables;
 	bool WarnConstVariables;
+	bool WarnShadowedVariables;
 	bool WarnUnreachable;
 	bool WarnDivideByZero;
 	bool WarnModuloByZero;

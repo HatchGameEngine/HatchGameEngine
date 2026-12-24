@@ -904,10 +904,13 @@ int Compiler::DeclareVariable(Token* name, bool constant) {
 		return -1;
 	}
 
+	Local* shadowed = nullptr;
+
 	for (int i = LocalCount - 1; i >= 0; i--) {
 		Local* local = &Locals[i];
 
 		if (local->Depth != -1 && local->Depth < ScopeDepth) {
+			shadowed = GetShadowedLocalVariable(name, i);
 			break;
 		}
 
@@ -928,11 +931,55 @@ int Compiler::DeclareVariable(Token* name, bool constant) {
 		}
 	}
 
+	if (shadowed == nullptr) {
+		shadowed = GetShadowedModuleVariable(name, Compiler::ModuleLocals.size() - 1);
+	}
+
+	if (shadowed != nullptr) {
+		char temp[1024];
+		snprintf(temp,
+			sizeof(temp),
+			"Variable '%s' (declared on line %d) shadows a previous variable (declared on line %d).",
+			name->ToString().c_str(),
+			name->Line,
+			shadowed->Name.Line);
+		WarningInFunction(&shadowed->Name, false, temp);
+	}
+
 	if (!constant) {
 		return AddLocal(*name);
 	}
 	Constants.push_back({*name, VARTYPE_LOCAL, -1, ScopeDepth, false, false, true});
 	return ((int)Constants.size()) - 1;
+}
+Local* Compiler::GetShadowedLocalVariable(Token* name, int start) {
+	if (!CurrentSettings.WarnShadowedVariables) {
+		return nullptr;
+	}
+
+	for (int i = start; i >= 0; i--) {
+		Local* local = &Locals[i];
+
+		if (IdentifiersEqual(name, &local->Name)) {
+			return local;
+		}
+	}
+
+	return nullptr;
+}
+Local* Compiler::GetShadowedModuleVariable(Token* name, int start) {
+	if (!CurrentSettings.WarnShadowedVariables) {
+		return nullptr;
+	}
+
+	for (int i = start; i >= 0; i--) {
+		Local* local = &Compiler::ModuleLocals[i];
+		if (IdentifiersEqual(name, &local->Name)) {
+			return local;
+		}
+	}
+
+	return nullptr;
 }
 int Compiler::ParseModuleVariable(const char* errorMessage, bool constant) {
 	ConsumeIdentifier(errorMessage);
@@ -947,7 +994,7 @@ int Compiler::DeclareModuleVariable(Token* name, bool constant) {
 		Local& local = Compiler::ModuleLocals[i];
 
 		if (IdentifiersEqual(name, &local.Name)) {
-			Error("Local with this name already declared in this module.");
+			Error("Local with this name already declared in this file.");
 		}
 	}
 
@@ -955,7 +1002,7 @@ int Compiler::DeclareModuleVariable(Token* name, bool constant) {
 		Local& local = Compiler::ModuleConstants[i];
 
 		if (IdentifiersEqual(name, &local.Name)) {
-			Error("Local with this name already declared in this module.");
+			Error("Local with this name already declared in this file.");
 		}
 	}
 
@@ -4801,6 +4848,7 @@ void Compiler::Init() {
 	GET_SETTING("showWarnings", Settings.ShowWarnings, true);
 	GET_SETTING("warnUnusedVariables", Settings.WarnUnusedVariables, true);
 	GET_SETTING("warnConstVariables", Settings.WarnConstVariables, true);
+	GET_SETTING("warnShadowedVariables", Settings.WarnShadowedVariables, true);
 	GET_SETTING("warnUnreachable", Settings.WarnUnreachable, true);
 	GET_SETTING("warnDivideByZero", Settings.WarnDivideByZero, true);
 	GET_SETTING("warnModuloByZero", Settings.WarnModuloByZero, true);

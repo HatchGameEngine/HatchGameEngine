@@ -249,6 +249,7 @@ Configures the script compiler.
 | `showWarnings` | boolean | Whether to log compile warnings. | `true` |
 | `warnUnusedVariables` | boolean | Whether to warn about unused variables. | `true` |
 | `warnConstVariables` | boolean | Whether to warn that certain variables can be constant. | `true` |
+| `warnShadowedVariables` | boolean | Whether to warn about variable shadowing. | `true` |
 | `warnUnreachable` | boolean | Whether to warn about unreachable code paths. | `true` |
 | `warnDivideByZero` | boolean | Whether to warn about code that divides by zero. | `true` |
 | `warnModuloByZero` | boolean | Whether to warn about code that performs modulo by zero. | `true` |
