@@ -242,11 +242,17 @@ Configures the script compiler.
 
 | Name             | Type             | Description        | Default         |
 | ---------------- | ---------------- | ------------------ | --------------- |
-| `log` | boolean | Toggles logging. | `false` |
+| `log` | boolean | Toggles logging. | `true` |
 | `optimizations` | boolean | Enables code optimizations. | `true` |
-| `showWarnings` | boolean | Whether to log compile warnings. | `false` |
 | `writeDebugInfo` | boolean | When enabled, the compiler writes debug information into the bytecode, like line numbers and variable names. | `false` on non-dev builds, `true` on dev builds |
 | `writeSourceFilename` | boolean | When enables, preserves the path of the script file the bytecode was compiled from. | `false` on non-dev builds, `true` on dev builds |
+| `showWarnings` | boolean | Whether to log compile warnings. | `true` |
+| `warnUnusedVariables` | boolean | Whether to warn about unused variables. | `true` |
+| `warnConstVariables` | boolean | Whether to warn that certain variables can be constant. | `true` |
+| `warnUnreachable` | boolean | Whether to warn about unreachable code paths. | `true` |
+| `warnDivideByZero` | boolean | Whether to warn about code that divides by zero. | `true` |
+| `warnModuloByZero` | boolean | Whether to warn about code that performs modulo by zero. | `true` |
+| `warnEnumerationTypeChange` | boolean | Whether to warn about the type of an enumeration changing from a number to a non-number. | `true` |
 
 ## Development related settings
 
