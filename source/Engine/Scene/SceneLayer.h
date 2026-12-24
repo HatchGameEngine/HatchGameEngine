@@ -59,7 +59,7 @@ public:
 	Property PropertyGet(char* property);
 	bool IsVisibleInView(int viewIndex);
 	int GetDrawGroupInView(int viewIndex);
-	~SceneLayer();
+	virtual ~SceneLayer();
 };
 
 #endif /* ENGINE_SCENE_SCENELAYER_H */
