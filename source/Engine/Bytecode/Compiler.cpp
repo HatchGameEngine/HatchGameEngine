@@ -1001,18 +1001,20 @@ void Compiler::WarnVariablesUnusedUnset() {
 
 		temp[0] = '\0';
 
+		std::string token = warning.Location.ToString();
+
 		if (warning.CanBeConst && CurrentSettings.WarnConstVariables) {
 			snprintf(temp,
 				sizeof(temp),
 				"Variable '%s' can be const. (Declared on line %d)",
-				warning.Location.ToCString(),
+				token.c_str(),
 				warning.Location.Line);
 		}
 		if (warning.IsUnused && CurrentSettings.WarnUnusedVariables) {
 			snprintf(temp,
 				sizeof(temp),
 				"Variable '%s' is unused. (Declared on line %d)",
-				warning.Location.ToCString(),
+				token.c_str(),
 				warning.Location.Line);
 		}
 
