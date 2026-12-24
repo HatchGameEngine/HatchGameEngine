@@ -8,6 +8,8 @@ class Compiler {
 private:
 	int DoBranchPrediction(int codeLocation);
 	void WarnVariablesUnusedUnset();
+	Local* GetShadowedLocalVariable(Token* name, int start);
+	Local* GetShadowedModuleVariable(Token* name, int start);
 	void WriteBytecode(Stream* stream, const char* filename);
 	Compiler* Enclosing = nullptr;
 
