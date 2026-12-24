@@ -8,7 +8,13 @@ struct Token {
 	int Line;
 	size_t Pos;
 
-	std::string ToString() { return std::string(Start, Length); }
+	std::string ToString() {
+		return std::string(Start, Length);
+	}
+	const char* ToCString() {
+		std::string string = ToString();
+		return string.c_str();
+	}
 };
 
 #endif
