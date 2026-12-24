@@ -5035,7 +5035,7 @@ void Compiler::RebuildConstantsList() {
 
 	std::map<Uint32*, VMValue> constantToValue;
 
-	for (int offset = 0; offset < chunk->Count;) {
+	for (size_t offset = 0; offset < chunk->Count;) {
 		Uint8* opcode = chunk->Code + offset;
 		if (Bytecode::IsConstantIndexOpcode(*opcode)) {
 			Uint32* index = (Uint32*)(opcode + 1);
