@@ -123,5 +123,6 @@ void ISound::Dispose() {
 		Filename = nullptr;
 	}
 
-	AudioStream->Close();
+	if(AudioStream)
+		AudioStream->Close();
 }
