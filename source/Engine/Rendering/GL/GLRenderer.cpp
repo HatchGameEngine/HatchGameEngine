@@ -1449,7 +1449,7 @@ void GL_DrawBatchedScene3D(GL_VertexBuffer* driverData,
 
 	size_t capacity = numIndices * GL_VertexIndexBufferStride;
 	if (driverData->VertexIndexBuffer == nullptr) {
-		driverData->VertexIndexBuffer = (void*)Memory::Malloc(capacity);
+		driverData->VertexIndexBuffer = (void*)Memory::TrackedMalloc("GL_DrawBatchedScene3D.driverData.VertexIndexBuffer", capacity);
 		driverData->VertexIndexBufferCapacity = capacity;
 		remakeVtxIdxBuf = true;
 	}
@@ -1917,7 +1917,7 @@ bool GL_CreateTexture(Texture* texture) {
 		size_t bpp = Texture::GetFormatBytesPerPixel(texture->DriverFormat);
 		size_t size = texture->Width * texture->Height * bpp;
 
-		texture->DriverPixelData = Memory::Calloc(size, sizeof(Uint8));
+		texture->DriverPixelData = Memory::TrackedCalloc("GL_CreateTexture.texture.DriverPixelData", size, sizeof(Uint8));
 	}
 
 	// Get appropriate texture filter
@@ -2447,7 +2447,7 @@ void GLRenderer::ReadFramebuffer(void* pixels, int x, int y, int width, int heig
 	}
 
 	Uint32* data = (Uint32*)pixels;
-	Uint32* row = (Uint32*)Memory::Malloc(width * sizeof(Uint32));
+	Uint32* row = (Uint32*)Memory::TrackedMalloc("GLRenderer::ReadFramebuffer.row", width * sizeof(Uint32));
 	if (!row) {
 		return;
 	}
@@ -4125,7 +4125,7 @@ static void GL_MakeBatchedTileData(GL_AnimFrameVert* vert, AnimFrame* frame, flo
 void GLRenderer::MakeLayerTileBuffers(TileLayer* layer) {
 	DeleteLayerTileBuffers(layer);
 
-	layer->TileBufferIndexes = (size_t*)Memory::Malloc(layer->WidthData * layer->HeightData * sizeof(size_t));
+	layer->TileBufferIndexes = (size_t*)Memory::TrackedMalloc("GLRenderer::MakeTileLayerBuffers.layer.TileBufferIndexes", layer->WidthData * layer->HeightData * sizeof(size_t));
 	if (!layer->TileBufferIndexes) {
 		return;
 	}
@@ -4175,7 +4175,8 @@ void GLRenderer::MakeLayerTileBuffers(TileLayer* layer) {
 		for (std::unordered_map<Texture*, LayerTextureBatch>::iterator it = batch->TextureBatches.begin();
 			it != batch->TextureBatches.end();
 			it++) {
-			GL_AnimFrameVert* data = (GL_AnimFrameVert*)Memory::Malloc(VERT_BUF_SIZE(it->second.NumTiles));
+			GL_AnimFrameVert* data = (GL_AnimFrameVert*)Memory::TrackedMalloc("GLRenderer::MakeTileLayerBuffer.data",
+			    VERT_BUF_SIZE(it->second.NumTiles));
 			if (!data) {
 				DeleteLayerTileBuffers(layer);
 				return;

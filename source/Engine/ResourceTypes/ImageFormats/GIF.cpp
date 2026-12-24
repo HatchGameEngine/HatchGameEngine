@@ -142,7 +142,7 @@ void GIF::WriteFrame(Stream* stream, Uint8* data) {
 }
 
 void* GIF::NewNode(Uint16 key, int degree) {
-	Node* node = (Node*)Memory::Calloc(1, sizeof(*node) + degree * sizeof(Node*));
+	Node* node = (Node*)Memory::TrackedCalloc("GIF::NewNode.node", 1, sizeof(*node) + degree * sizeof(Node*));
 	if (node) {
 		node->Key = key;
 	}
@@ -168,7 +168,7 @@ void GIF::FreeTree(void* root, int degree) {
 
 GIF* GIF::Load(Stream* stream) {
 	bool loadPalette = Graphics::UsePalettes;
-	Entry* codeTable = (Entry*)Memory::Malloc(0x1000 * sizeof(Entry));
+	Entry* codeTable = (Entry*)Memory::TrackedMalloc("GIF::Load.codeTable", 0x1000 * sizeof(Entry));
 
 	GIF* gif = new GIF;
 

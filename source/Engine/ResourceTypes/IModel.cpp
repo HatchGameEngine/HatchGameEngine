@@ -333,11 +333,11 @@ void IModel::DoVertexFrameInterpolation(Mesh* mesh,
 	else {
 		if (mesh->InbetweenPositions == nullptr) {
 			mesh->InbetweenPositions =
-				(Vector3*)Memory::Malloc(mesh->VertexCount * sizeof(Vector3));
+				(Vector3*)Memory::TrackedMalloc("IModel::DoVertexFrameInterpolation.mesh.InbetweenPositions", mesh->VertexCount * sizeof(Vector3));
 		}
 		if (mesh->InbetweenNormals == nullptr) {
 			mesh->InbetweenNormals =
-				(Vector3*)Memory::Malloc(mesh->VertexCount * sizeof(Vector3));
+				(Vector3*)Memory::TrackedMalloc("IModel::DoVertexFrameInterpolation.mesh.InbetweenNormals", mesh->VertexCount * sizeof(Vector3));
 		}
 
 		Vector3* outPos = mesh->InbetweenPositions;

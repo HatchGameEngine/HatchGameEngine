@@ -40,21 +40,21 @@ bool RSDKModel::Convert(IModel* model, Stream* stream) {
 
 	mesh->VertexFlag = vertexFlag;
 	mesh->PositionBuffer =
-		(Vector3*)Memory::Malloc(mesh->VertexCount * frameCount * sizeof(Vector3));
+		(Vector3*)Memory::TrackedMalloc("RSDKModel::Convert.mesh.PositionBuffer", mesh->VertexCount * frameCount * sizeof(Vector3));
 
 	if (vertexFlag & VertexType_Normal) {
 		mesh->NormalBuffer =
-			(Vector3*)Memory::Malloc(mesh->VertexCount * frameCount * sizeof(Vector3));
+			(Vector3*)Memory::TrackedMalloc("RSDKModel::Convert.mesh.NormalBuffer", mesh->VertexCount * frameCount * sizeof(Vector3));
 	}
 
 	if (vertexFlag & VertexType_UV) {
 		mesh->UVBuffer =
-			(Vector2*)Memory::Malloc(mesh->VertexCount * frameCount * sizeof(Vector2));
+			(Vector2*)Memory::TrackedMalloc("RSDKModel::Convert.mesh.UVBuffer", mesh->VertexCount * frameCount * sizeof(Vector2));
 	}
 
 	if (vertexFlag & VertexType_Color) {
 		mesh->ColorBuffer =
-			(Uint32*)Memory::Malloc(mesh->VertexCount * frameCount * sizeof(Uint32));
+			(Uint32*)Memory::TrackedMalloc("RSDKModel::Convert.mesh.ColorBuffer", mesh->VertexCount * frameCount * sizeof(Uint32));
 	}
 
 	// Read UVs
@@ -99,7 +99,7 @@ bool RSDKModel::Convert(IModel* model, Stream* stream) {
 	model->VertexIndexCount = stream->ReadInt16();
 	mesh->VertexIndexCount = model->VertexIndexCount;
 	mesh->VertexIndexBuffer =
-		(Sint32*)Memory::Malloc((model->VertexIndexCount + 1) * sizeof(Sint32));
+		(Sint32*)Memory::TrackedMalloc("RSDKModel::Convert.mesh.VertexIndexBuffer", (model->VertexIndexCount + 1) * sizeof(Sint32));
 
 	for (size_t i = 0; i < model->VertexIndexCount; i++) {
 		mesh->VertexIndexBuffer[i] = stream->ReadInt16();

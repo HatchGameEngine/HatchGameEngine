@@ -118,7 +118,7 @@ float AudioManager::ProcessSampleFloat(float inSample, int channel) {
 void AudioManager::Init() {
 	CalculateCoeffs();
 
-	SoundArray = (AudioChannel*)Memory::Calloc(SoundArrayLength, sizeof(AudioChannel));
+	SoundArray = (AudioChannel*)Memory::TrackedCalloc("AudioManager::SoundArray", SoundArrayLength, sizeof(AudioChannel));
 	for (int i = 0; i < SoundArrayLength; i++) {
 		SoundArray[i].Paused = true;
 	}
@@ -184,12 +184,12 @@ void AudioManager::Init() {
 
 	if (DeviceFormat.channels == 2) {
 		MixBufferSize = DeviceFormat.samples;
-		MixBuffer = (Uint8*)Memory::Malloc(MixBufferSize * BytesPerSample);
+		MixBuffer = (Uint8*)Memory::TrackedMalloc("AudioManager::MixBuffer", MixBufferSize * BytesPerSample);
 	}
 
 	AudioQueueMaxSize = 0x1000;
 	AudioQueueSize = 0;
-	AudioQueue = (Uint8*)Memory::Calloc(8, AudioQueueMaxSize);
+	AudioQueue = (Uint8*)Memory::TrackedCalloc("AudioManager::AudioQueue", 8, AudioQueueMaxSize);
 }
 
 void AudioManager::ClampParams(float& pan, float& speed, float& volume) {

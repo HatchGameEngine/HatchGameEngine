@@ -670,7 +670,7 @@ char* Application::GenerateIdentifier(const char* string) {
 		return nullptr;
 	}
 
-	char* buf = (char*)Memory::Malloc(strlen(string) + 1);
+	char* buf = (char*)Memory::TrackedMalloc("Application::GenerateIdentifier.buf", strlen(string) + 1);
 	size_t i = 0;
 
 	const char* ptr = string;

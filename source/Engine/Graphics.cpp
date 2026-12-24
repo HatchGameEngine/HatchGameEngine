@@ -412,7 +412,7 @@ int Graphics::UpdateTexture(Texture* texture, SDL_Rect* src, void* pixels, int p
 
 		if (texture->DriverPixelData == nullptr) {
 			texture->DriverPixelData =
-				Memory::Calloc(texture->Width * texture->Height, bpp);
+				Memory::TrackedCalloc("Graphics::UpdateTexture.texture.DriverPixelData", texture->Width * texture->Height, bpp);
 		}
 
 		Texture::Convert(pixels,
@@ -522,7 +522,7 @@ bool Graphics::ConvertTextureToFormat(Texture* texture,
 	else {
 		int destBytesPerPixel = Texture::GetFormatBytesPerPixel(destFormat);
 
-		pixels = Memory::Malloc(texture->Width * texture->Height * destBytesPerPixel);
+		pixels = Memory::TrackedMalloc("Graphics::ConvertTextureToFormat.pixels", texture->Width * texture->Height * destBytesPerPixel);
 		if (!pixels) {
 			return false;
 		}
@@ -551,7 +551,7 @@ bool Graphics::ConvertTextureToFormat(Texture* texture,
 	UpdateTexture(texture, NULL, pixels, texture->Pitch);
 
 	if (destFormat == TextureFormat_INDEXED) {
-		Uint32* palette = (Uint32*)Memory::Malloc(numPaletteColors * sizeof(Uint32));
+		Uint32* palette = (Uint32*)Memory::TrackedMalloc("Graphics::ConvertTextureFormat.palette", numPaletteColors * sizeof(Uint32));
 		memcpy(palette, palColors, numPaletteColors * sizeof(Uint32));
 		texture->SetPalette(palette, numPaletteColors);
 	}
@@ -785,7 +785,7 @@ void Graphics::UpdatePaletteIndexTable() {
 	}
 
 	if (Graphics::PaletteIndexTextureData == nullptr) {
-		Graphics::PaletteIndexTextureData = (Uint32*)Memory::Calloc(
+		Graphics::PaletteIndexTextureData = (Uint32*)Memory::TrackedCalloc("Graphics::PaletteIndexTextureData",
 			PALETTE_INDEX_TEXTURE_SIZE * PALETTE_INDEX_TEXTURE_SIZE, sizeof(Uint32));
 	}
 
@@ -2123,7 +2123,7 @@ void Graphics::DrawTextLegacy(ISprite* sprite,
 		}
 	}
 	line++;
-	lineWidths = (float*)Memory::Malloc(line * sizeof(float));
+	lineWidths = (float*)Memory::TrackedMalloc("Graphics::DrawTextLegacy.lineWidths", line * sizeof(float));
 	if (!lineWidths) {
 		return;
 	}

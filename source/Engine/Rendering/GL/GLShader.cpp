@@ -117,7 +117,7 @@ void GLShader::AddVertexShader(Stream* stream) {
 		throw std::runtime_error("No vertex shader text!");
 	}
 
-	char* source = (char*)Memory::Malloc(length + 1);
+	char* source = (char*)Memory::TrackedMalloc("GLShader::AddVertexShader.source", length + 1);
 	if (source == nullptr) {
 		throw std::runtime_error("No free memory to allocate vertex shader text!");
 	}
@@ -276,7 +276,7 @@ void GLShader::AddFragmentShader(Stream* stream) {
 		throw std::runtime_error("No fragment shader text!");
 	}
 
-	char* source = (char*)Memory::Malloc(length + 1);
+	char* source = (char*)Memory::TrackedMalloc("GLShader::AddFragmentShader.source", length + 1);
 	if (source == nullptr) {
 		throw std::runtime_error("No free memory to allocate fragment shader text!");
 	}
@@ -812,7 +812,7 @@ void GLShader::InitUniforms() {
 			"GL_ACTIVE_UNIFORM_MAX_LENGTH returned an invalid length!");
 	}
 
-	GLchar* uniformName = (GLchar*)Memory::Calloc(maxUniformNameLength, sizeof(GLchar));
+	GLchar* uniformName = (GLchar*)Memory::TrackedCalloc("GLShader::InitUniforms.uniformName", maxUniformNameLength, sizeof(GLchar));
 	GLsizei nameLength;
 	GLint size;
 	GLenum type;

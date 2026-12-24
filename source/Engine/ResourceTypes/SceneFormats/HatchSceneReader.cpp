@@ -132,7 +132,8 @@ TileLayer* HatchSceneReader::ReadLayer(Stream* r) {
 	layer->ScrollInfoCount = r->ReadUInt16();
 
 	if (layer->ScrollInfoCount > 0) {
-		layer->ScrollInfos = (ScrollingInfo*)Memory::Malloc(
+		layer->ScrollInfos = (ScrollingInfo*)Memory::TrackedMalloc(
+		    "HatchSceneReader::ReadLayer.layer.ScrollInfos",
 			layer->ScrollInfoCount * sizeof(ScrollingInfo));
 
 		if (!layer->ScrollInfos) {
@@ -239,7 +240,7 @@ void HatchSceneReader::ReadScrollData(Stream* r, TileLayer* layer) {
 			dataSize);
 	}
 
-	layer->ScrollIndexes = (Uint8*)Memory::Malloc(dataSize);
+	layer->ScrollIndexes = (Uint8*)Memory::TrackedMalloc("HatchSceneReader::ReadScrollData.layer.ScrollIndexes", dataSize);
 	r->ReadCompressed(layer->ScrollIndexes, dataSize);
 }
 
