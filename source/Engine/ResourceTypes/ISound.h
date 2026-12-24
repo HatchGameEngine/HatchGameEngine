@@ -22,6 +22,7 @@ public:
 	char* Filename = NULL;
 	bool LoadFailed = false;
 	bool StreamFromFile = false;
+	Stream* AudioStream = NULL;
 
 	ISound(const char* filename);
 	ISound(const char* filename, bool streamFromFile);
