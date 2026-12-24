@@ -96,4 +96,13 @@ enum FunctionType {
 	FUNCTIONTYPE_METHOD
 };
 
+struct CompilerWarning {
+	Token Location;
+	std::string Text;
+	std::string FunctionName;
+	std::string ClassName;
+	bool ShowLocation;
+	bool ShowToken;
+};
+
 #endif /* ENGINE_COMPILER_ENUMS */
