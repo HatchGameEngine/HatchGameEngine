@@ -1037,12 +1037,12 @@ void Compiler::WarnVariablesUnusedUnset() {
 	WarningInFunction("%s", message.c_str());
 }
 
-void Compiler::EmitSetOperation(Uint8 setOp, int arg, Token name) {
+void Compiler::EmitSetOperation(Uint8 setOp, int arg) {
 	switch (setOp) {
 	case OP_SET_GLOBAL:
 	case OP_SET_PROPERTY:
 		EmitByte(setOp);
-		EmitStringHash(name);
+		EmitUint32(arg);
 		break;
 	case OP_SET_LOCAL:
 		EmitBytes(setOp, (Uint8)arg);
@@ -1154,24 +1154,21 @@ void Compiler::EmitCallOpcode(int argCount, bool isSuper) {
 }
 
 void Compiler::EmitDirectOrIndirectLoad() {
-	if (!CurrentSettings.DoOptimizations) {
+	if (!CurrentSettings.DoOptimizations || !MakeIndirectLoadsDirect()) {
 		EmitByte(OP_LOAD_INDIRECT);
-		return;
 	}
-
+}
+bool Compiler::MakeIndirectLoadsDirect() {
 	Chunk* chunk = CurrentChunk();
 	Uint8* op = GetLastOpcodePtr(chunk, 0);
 	if (*op == OP_LOCATION_PROPERTY) {
-		if (!MakeIndirectPropertyChainDirect(chunk, op, 0)) {
-			EmitByte(OP_LOAD_INDIRECT);
-		}
+		return MakeIndirectPropertyChainDirect(chunk, op, 0);
 	}
 	else if (*op == OP_LOCATION_SUPER_PROPERTY) {
 		Uint8* last = GetLastOpcodePtr(chunk, 1);
 		Uint8 direct = IndirectLoadOpcodeToDirect(*last);
 		if (direct == OP_NOP) {
-			EmitByte(OP_LOAD_INDIRECT);
-			return;
+			return false;
 		}
 
 		Uint32 hash = *(Uint32*)(op + 1);
@@ -1184,12 +1181,13 @@ void Compiler::EmitDirectOrIndirectLoad() {
 	else {
 		Uint8 direct = IndirectLoadOpcodeToDirect(*op);
 		if (direct == OP_NOP) {
-			EmitByte(OP_LOAD_INDIRECT);
+			return false;
 		}
-		else {
-			*op = direct;
-		}
+
+		*op = direct;
 	}
+
+	return true;
 }
 bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int index) {
 	std::vector<size_t> propOp;
@@ -2145,6 +2143,39 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		EmitCopyAndLoadIndirect();
 	}
 
+	Uint8 setOp;
+	int arg = -1;
+
+	if (CurrentSettings.DoOptimizations && assignmentToken.Type == TOKEN_ASSIGNMENT) {
+		Uint8* op = GetLastOpcodePtr(CurrentChunk(), 0);
+
+		if (*op == OP_LOCATION_STACK) {
+			setOp = OP_SET_LOCAL;
+			arg = *(op + 1);
+		}
+		else if (*op == OP_LOCATION_MODULE_LOCAL) {
+			setOp = OP_SET_MODULE_LOCAL;
+			arg = *((Uint16*)(op + 1));
+		}
+		else if (*op == OP_GET_GLOBAL) {
+			setOp = OP_SET_GLOBAL;
+			arg = *((Uint32*)(op + 1));
+		}
+		else if (MakeIndirectLoadsDirect()) {
+			op = GetLastOpcodePtr(CurrentChunk(), 0);
+
+			if (*op == OP_GET_PROPERTY) {
+				setOp = OP_SET_PROPERTY;
+				arg = *((Uint32*)(op + 1));
+			}
+		}
+
+		// Erase the OP_LOCATION_* opcode
+		if (arg != -1) {
+			CurrentChunk()->Count = op - CurrentChunk()->Code;
+		}
+	}
+
 	bool incOrDec = false;
 
 	if (assignmentToken.Type == TOKEN_INCREMENT || assignmentToken.Type == TOKEN_DECREMENT) {
@@ -2156,8 +2187,13 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		GetExpression();
 	}
 
-	EmitAssignmentToken(assignmentToken);
-	EmitByte(OP_STORE_INDIRECT);
+	if (arg != -1) {
+		EmitSetOperation(setOp, arg);
+	}
+	else {
+		EmitAssignmentToken(assignmentToken);
+		EmitByte(OP_STORE_INDIRECT);
+	}
 
 	if (incOrDec) {
 		EmitByte(OP_POP);
@@ -3269,7 +3305,8 @@ void Compiler::GetPropertyDeclaration(Token propertyName) {
 			EmitByte(OP_NULL);
 		}
 
-		EmitSetOperation(OP_SET_PROPERTY, -1, token);
+		EmitByte(OP_SET_PROPERTY);
+		EmitStringHash(token);
 
 		EmitByte(OP_POP);
 	} while (MatchToken(TOKEN_COMMA));
