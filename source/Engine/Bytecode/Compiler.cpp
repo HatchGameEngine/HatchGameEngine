@@ -2300,7 +2300,18 @@ void Compiler::GetReturnStatement() {
 			Error("Cannot return a value from an initializer.");
 		}
 
+		int pre = CodePointer();
+
 		GetExpression();
+
+		// Don't emit OP_GET_LOCAL to get the same value already on top of the stack
+		if (CurrentSettings.DoOptimizations) {
+			Uint8* op = CurrentChunk()->Code + pre;
+			if ((CodePointer() - pre) == 2 && *op == OP_GET_LOCAL && *(op + 1) == LocalCount - 1) {
+				CurrentChunk()->Count = pre;
+			}
+		}
+
 		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after return value.");
 		EmitByte(OP_RETURN);
 	}
