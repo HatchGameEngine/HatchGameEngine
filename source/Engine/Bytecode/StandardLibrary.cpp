@@ -21642,7 +21642,7 @@ They require the Game SDK library to be present.
 		CONST_AXIS(TRIGGERRIGHT, TriggerRight);
 	}
 #undef CONST_AXIS
-#define CONST_CONTROLLER(type) DEF_CONST_INT("Axis_" #type, (int)ControllerType::type)
+#define CONST_CONTROLLER(type) DEF_CONST_INT("Controller_" #type, (int)ControllerType::type)
 	{
 		/***
         * \enum Controller_Xbox360
