@@ -22012,7 +22012,7 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	*/
 	DEF_CONST_INT("TEXTUREFORMAT_ARGB8888", TextureFormat_ARGB8888);
 	/***
-	* \enum TEXTUREFORMAT_RGA888
+	* \enum TEXTUREFORMAT_RGB888
 	* \desc RGB888 texture format.
 	*/
 	DEF_CONST_INT("TEXTUREFORMAT_RGB888", TextureFormat_RGB888);
