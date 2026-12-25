@@ -4692,7 +4692,12 @@ void Compiler::Finish() {
 		}
 	}
 
-	EmitReturn();
+	// Don't emit a return again if the last opcode was a return
+	Uint8* op = GetLastOpcodePtr(CurrentChunk(), 0);
+	if (op == nullptr || *op != OP_RETURN) {
+		EmitReturn();
+	}
+
 	EndBreakpointList();
 	AddBreakpointsToChunk(chunk);
 }
