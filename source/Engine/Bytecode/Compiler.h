@@ -84,7 +84,7 @@ public:
 	int ParseModuleVariable(const char* errorMessage, bool constant);
 	void DefineModuleVariable(int local);
 	int DeclareModuleVariable(Token* name, bool constant);
-	void EmitSetOperation(Uint8 setOp, int arg, Token name);
+	void EmitSetOperation(Uint8 setOp, int arg);
 	void EmitGetOperation(Uint8 getOp, int arg, Token name);
 	void EmitAssignmentToken(Token assignmentToken);
 	void EmitCopy(Uint8 count);
@@ -93,8 +93,10 @@ public:
 	void EmitCall(Token name, int argCount, bool isSuper);
 	void EmitCallOpcode(int argCount, bool isSuper);
 	void EmitDirectOrIndirectLoad();
-	bool MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int index);
+	bool MakeIndirectLoadsDirect();
+	bool MakeIndirectAccessChainDirect(Chunk* chunk, Uint8* op, int index);
 	Uint8 IndirectLoadOpcodeToDirect(Uint8 op);
+	Uint8* GetExpressionStart(Chunk* chunk, int& index);
 	ExprContext NamedVariable(Token name, Local& local, ExprContext context);
 	void ScopeBegin();
 	void ScopeEnd();
@@ -184,6 +186,7 @@ public:
 	Chunk* CurrentChunk();
 	int CodePointer();
 	Uint8* GetLastOpcodePtr(Chunk* chunk, int index);
+	bool HasJumpToEnd(Chunk* chunk);
 	void EmitByte(Uint8 byte);
 	void EmitBytes(Uint8 byte1, Uint8 byte2);
 	void EmitUint16(Uint16 value);

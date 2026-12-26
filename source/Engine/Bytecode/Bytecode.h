@@ -25,6 +25,10 @@ public:
 	static Uint32 LatestVersion;
 	static vector<const char*> FunctionNames;
 	static const char* OpcodeNames[OP_LAST];
+	static OpCodeInfo* OpcodeInfo;
+
+	static void MakeOpcodeInfo();
+	static void FreeOpcodeInfo();
 
 	vector<ObjFunction*> Functions;
 	Uint8 Version;

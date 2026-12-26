@@ -99,6 +99,134 @@ const char* Bytecode::OpcodeNames[OP_LAST] = {"OP_NOP",
 	"OP_LOAD_INDIRECT",
 	"OP_STORE_INDIRECT"};
 
+OpCodeInfo* Bytecode::OpcodeInfo = NULL;
+
+#define OPERAND_I32 sizeof(Uint32)
+#define OPERAND_I16 sizeof(Uint16)
+#define OPERAND_I8 sizeof(Uint8)
+
+void Bytecode::MakeOpcodeInfo() {
+	OpcodeInfo = (OpCodeInfo*)Memory::TrackedCalloc("Bytecode::OpcodeInfo", OP_LAST, sizeof(OpCodeInfo));
+
+#define OP(op, operandSize, stackOperation, stackEffect) OpcodeInfo[op] = OpCodeInfo{operandSize, stackOperation, stackEffect}
+
+	// OperandSize is how many bytes must be read after the opcode. This value plus one this gets the total size of the opcode
+	// StackOp is whether the opcode does something to the stack.
+	// StackEffect is the amount of values added or removed from the stack when this opcode executes.
+
+    //                              OperandSize                         StackOp StackEffect
+    OP(OP_CONSTANT,                 OPERAND_I32,                        true,   1);
+
+    OP(OP_DEFINE_GLOBAL,            OPERAND_I32,                        false,  0);
+    OP(OP_GET_PROPERTY,             OPERAND_I32,                        true,   0);
+    OP(OP_SET_PROPERTY,             OPERAND_I32,                        false,  0);
+    OP(OP_GET_GLOBAL,               OPERAND_I32,                        true,   1);
+    OP(OP_SET_GLOBAL,               OPERAND_I32,                        false,  0);
+    OP(OP_GET_LOCAL,                OPERAND_I8,                         true,   1);
+    OP(OP_SET_LOCAL,                OPERAND_I8,                         false,  0);
+
+    OP(OP_PRINT_STACK,              0,                                  false,  0);
+
+    OP(OP_INHERIT,                  OPERAND_I32,                        false,  0);
+    OP(OP_RETURN,                   0,                                  false,  0);
+    OP(OP_METHOD_V4,                OPERAND_I8 + OPERAND_I32,           false,  0);
+    OP(OP_CLASS,                    OPERAND_I32 + OPERAND_I8,           false,  0);
+
+    OP(OP_CALL,                     OPERAND_I8,                         false,  0);
+
+    OP(OP_INVOKE_V3,                (OPERAND_I8 * 2) + OPERAND_I32,     false,  0);
+
+    OP(OP_JUMP,                     OPERAND_I16,                        false,  0);
+    OP(OP_JUMP_IF_FALSE,            OPERAND_I16,                        false,  0);
+    OP(OP_JUMP_BACK,                OPERAND_I16,                        false,  0);
+
+    OP(OP_POP,                      0,                                  true,   -1);
+    OP(OP_COPY,                     OPERAND_I8,                         false,  0);
+
+    OP(OP_ADD,                      0,                                  true,   -1);
+    OP(OP_SUBTRACT,                 0,                                  true,   -1);
+    OP(OP_MULTIPLY,                 0,                                  true,   -1);
+    OP(OP_DIVIDE,                   0,                                  true,   -1);
+    OP(OP_MODULO,                   0,                                  true,   -1);
+    OP(OP_NEGATE,                   0,                                  true,   0);
+    OP(OP_INCREMENT,                0,                                  true,   0);
+    OP(OP_DECREMENT,                0,                                  true,   0);
+
+    OP(OP_BITSHIFT_LEFT,            0,                                  true,   -1);
+    OP(OP_BITSHIFT_RIGHT,           0,                                  true,   -1);
+
+    OP(OP_NULL,                     0,                                  true,   1);
+    OP(OP_TRUE,                     0,                                  true,   1);
+    OP(OP_FALSE,                    0,                                  true,   1);
+
+    OP(OP_BW_NOT,                   0,                                  true,   0);
+    OP(OP_BW_AND,                   0,                                  true,   -1);
+    OP(OP_BW_OR,                    0,                                  true,   -1);
+    OP(OP_BW_XOR,                   0,                                  true,   -1);
+
+    OP(OP_LG_NOT,                   0,                                  true,   0);
+    OP(OP_LG_AND,                   0,                                  true,   -1);
+    OP(OP_LG_OR,                    0,                                  true,   -1);
+
+    OP(OP_EQUAL,                    0,                                  true,   -1);
+    OP(OP_EQUAL_NOT,                0,                                  true,   -1);
+    OP(OP_GREATER,                  0,                                  true,   -1);
+    OP(OP_GREATER_EQUAL,            0,                                  true,   -1);
+    OP(OP_LESS,                     0,                                  true,   -1);
+    OP(OP_LESS_EQUAL,               0,                                  true,   -1);
+
+    OP(OP_PRINT,                    0,                                  false,  0);
+    OP(OP_ENUM_NEXT,                0,                                  false,  0);
+    OP(OP_SAVE_VALUE,               0,                                  false,  0);
+    OP(OP_LOAD_VALUE,               0,                                  false,  0);
+    OP(OP_WITH,                     OPERAND_I8 + OPERAND_I16,           false,  0); // NOTE: This one is variable sized
+    OP(OP_GET_ELEMENT,              0,                                  true,   -1);
+    OP(OP_SET_ELEMENT,              0,                                  false,  0);
+    OP(OP_NEW_ARRAY,                OPERAND_I32,                        false,  0);
+    OP(OP_NEW_MAP,                  OPERAND_I32,                        false,  0);
+
+    OP(OP_SWITCH_TABLE,             0,                                  false,  0); // NOTE: This too is variable sized
+    OP(OP_SET_ARGUMENT_SLOT,        OPERAND_I8,                         false,  0);
+    OP(OP_EVENT_V4,                 OPERAND_I8,                         false,  0);
+    OP(OP_TYPEOF,                   0,                                  true,   0);
+    OP(OP_NEW,                      OPERAND_I8,                         false,  0);
+    OP(OP_IMPORT,                   OPERAND_I32,                        false,  0);
+    OP(OP_SWITCH,                   OPERAND_I16 * 2,                    false,  0); // NOTE: This too is variable sized
+    OP(OP_POPN,                     OPERAND_I8,                         false,  0);
+    OP(OP_HAS_PROPERTY,             OPERAND_I32,                        true,   0);
+    OP(OP_IMPORT_MODULE,            OPERAND_I32,                        false,  0);
+    OP(OP_ADD_ENUM,                 OPERAND_I32,                        false,  0);
+    OP(OP_NEW_ENUM,                 OPERAND_I32,                        false,  0);
+    OP(OP_GET_SUPERCLASS,           0,                                  true,   0);
+    OP(OP_GET_MODULE_LOCAL,         OPERAND_I16,                        true,   1);
+    OP(OP_SET_MODULE_LOCAL,         OPERAND_I16,                        false,  0);
+    OP(OP_DEFINE_MODULE_LOCAL,      0,                                  false,  0);
+    OP(OP_USE_NAMESPACE,            OPERAND_I32,                        false,  0);
+    OP(OP_DEFINE_CONSTANT,          OPERAND_I32,                        false,  0);
+    OP(OP_INTEGER,                  OPERAND_I32,                        true,   1);
+    OP(OP_DECIMAL,                  OPERAND_I32,                        true,   1);
+    OP(OP_INVOKE,                   OPERAND_I8 + OPERAND_I32,           false,  0);
+    OP(OP_SUPER_INVOKE,             OPERAND_I8 + OPERAND_I32,           false,  0);
+    OP(OP_EVENT,                    OPERAND_I16,                        false,  0);
+    OP(OP_METHOD,                   OPERAND_I16 + OPERAND_I32,          false,  0);
+    OP(OP_NEW_HITBOX,               0,                                  true,   -3);
+
+    OP(OP_LOCATION_STACK,           OPERAND_I8,                         true,   1);
+    OP(OP_LOCATION_MODULE_LOCAL,    OPERAND_I16,                        true,   1);
+    OP(OP_LOCATION_GLOBAL,          OPERAND_I32,                        true,   1);
+    OP(OP_LOCATION_PROPERTY,        OPERAND_I32,                        false,  0);
+    OP(OP_LOCATION_SUPER_PROPERTY,  OPERAND_I32,                        false,  0);
+    OP(OP_LOCATION_ELEMENT,         0,                                  false,  0);
+    OP(OP_LOAD_INDIRECT,            0,                                  false,  0);
+    OP(OP_STORE_INDIRECT,           0,                                  false,  0);
+
+#undef OP
+}
+void Bytecode::FreeOpcodeInfo() {
+	Memory::Free(OpcodeInfo);
+	OpcodeInfo = nullptr;
+}
+
 Bytecode::Bytecode() {
 	Version = LatestVersion;
 }
@@ -457,117 +585,15 @@ void Bytecode::WriteLocals(Stream* stream, vector<ChunkLocal>* locals, int numLo
 
 int Bytecode::GetTotalOpcodeSize(uint8_t* op) {
 	switch (*op) {
-		// ConstantInstruction
-	case OP_CONSTANT:
-	case OP_INTEGER:
-	case OP_DECIMAL:
-	case OP_IMPORT:
-	case OP_IMPORT_MODULE:
-		return 5;
-	case OP_NULL:
-	case OP_TRUE:
-	case OP_FALSE:
-	case OP_POP:
-	case OP_INCREMENT:
-	case OP_DECREMENT:
-	case OP_BITSHIFT_LEFT:
-	case OP_BITSHIFT_RIGHT:
-	case OP_EQUAL:
-	case OP_EQUAL_NOT:
-	case OP_LESS:
-	case OP_LESS_EQUAL:
-	case OP_GREATER:
-	case OP_GREATER_EQUAL:
-	case OP_ADD:
-	case OP_SUBTRACT:
-	case OP_MULTIPLY:
-	case OP_MODULO:
-	case OP_DIVIDE:
-	case OP_BW_NOT:
-	case OP_BW_AND:
-	case OP_BW_OR:
-	case OP_BW_XOR:
-	case OP_LG_NOT:
-	case OP_LG_AND:
-	case OP_LG_OR:
-	case OP_GET_ELEMENT:
-	case OP_SET_ELEMENT:
-	case OP_NEGATE:
-	case OP_PRINT:
-	case OP_TYPEOF:
-	case OP_RETURN:
-	case OP_SAVE_VALUE:
-	case OP_LOAD_VALUE:
-	case OP_GET_SUPERCLASS:
-	case OP_DEFINE_MODULE_LOCAL:
-	case OP_ENUM_NEXT:
-	case OP_NEW_HITBOX:
-		return 1;
-	case OP_COPY:
-	case OP_CALL:
-	case OP_NEW:
-	case OP_EVENT_V4:
-	case OP_POPN:
-		return 2;
-	case OP_EVENT:
-		return 3;
-	case OP_GET_LOCAL:
-	case OP_SET_LOCAL:
-		return 2;
-	case OP_GET_GLOBAL:
-	case OP_DEFINE_GLOBAL:
-	case OP_DEFINE_CONSTANT:
-	case OP_SET_GLOBAL:
-	case OP_GET_PROPERTY:
-	case OP_SET_PROPERTY:
-	case OP_HAS_PROPERTY:
-	case OP_USE_NAMESPACE:
-	case OP_INHERIT:
-		return 5;
-	case OP_SET_MODULE_LOCAL:
-	case OP_GET_MODULE_LOCAL:
-		return 3;
-	case OP_NEW_ARRAY:
-	case OP_NEW_MAP:
-		return 5;
-	case OP_JUMP:
-	case OP_JUMP_IF_FALSE:
-	case OP_JUMP_BACK:
-		return 3;
-	case OP_INVOKE:
-	case OP_SUPER_INVOKE:
-		return 6;
-	case OP_INVOKE_V3:
-		return 7;
 	case OP_WITH:
+		// This opcode is variable sized...
 		if (*(op + 1) == 3) {
 			return 5;
 		}
-		return 4;
-	case OP_CLASS:
-		return 6;
-	case OP_ADD_ENUM:
-	case OP_NEW_ENUM:
-		return 5;
-	case OP_METHOD:
-		return 7;
-	case OP_METHOD_V4:
-		return 6;
-	case OP_LOCATION_STACK:
-		return 2;
-	case OP_LOCATION_MODULE_LOCAL:
-		return 3;
-	case OP_LOCATION_GLOBAL:
-	case OP_LOCATION_PROPERTY:
-	case OP_LOCATION_SUPER_PROPERTY:
-		return 5;
-	case OP_LOCATION_ELEMENT:
-		return 1;
-	case OP_LOAD_INDIRECT:
-	case OP_STORE_INDIRECT:
-		return 1;
-	case OP_SET_ARGUMENT_SLOT:
-		return 2;
+		break;
+		// OP_SWITCH_TABLE and OP_SWITCH aren't handled because they're very old opcodes (pre-v1)
+		// that the compiler will never emit.
 	}
-	return 1;
+
+	return OpcodeInfo[*op].OperandSize + 1;
 }

@@ -1,6 +1,7 @@
 #include <Engine/Application.h>
 #include <Engine/Graphics.h>
 
+#include <Engine/Bytecode/Bytecode.h>
 #include <Engine/Bytecode/GarbageCollector.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
@@ -411,6 +412,8 @@ size_t Application::ProcessCommandLineOption(std::string arg, size_t i) {
 }
 
 void Application::InitScripting() {
+	Bytecode::MakeOpcodeInfo();
+
 	SourceFileMap::Init();
 	GarbageCollector::Init();
 
@@ -2285,10 +2288,13 @@ void Application::TerminateScripting() {
 	GarbageCollector::Dispose();
 #ifdef VM_DEBUG
 	VMThreadDebugger::Dispose();
-	ScriptManager::BreakpointsEnabled = false;
 #endif
+	Bytecode::FreeOpcodeInfo();
 
 	ScriptManager::LoadAllClasses = false;
+#ifdef VM_DEBUG
+	ScriptManager::BreakpointsEnabled = false;
+#endif
 }
 
 static char* ParseGameConfigText(XMLNode* parent, const char* option) {
