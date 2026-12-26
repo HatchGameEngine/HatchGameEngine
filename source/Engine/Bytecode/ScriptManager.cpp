@@ -219,7 +219,7 @@ ScriptManager::~ScriptManager() {
 	TempModuleList.clear();
 
 	if (ThreadCount) {
-		for (Uint32 i = 0; i < ThreadCount; i++) {
+		for (Uint32 i = 0; i < MAX_VM_THREADS; i++) {
 			if (!Threads[i].Active) {
 				continue;
 			}
@@ -404,7 +404,7 @@ void ScriptManager::RemoveTemporaryModules() {
 		ObjModule* module = TempModuleList[i];
 
 #ifdef VM_DEBUG
-		for (Uint32 j = 0; j < ThreadCount; j++) {
+		for (Uint32 j = 0; j < MAX_VM_THREADS; j++) {
 			Threads[j].RemoveBreakpointsForModule(module);
 		}
 #endif
@@ -443,6 +443,7 @@ VMThread* ScriptManager::NewThread() {
 		if (!thread->Active) {
 			InitThread(thread);
 			thread->Active = true;
+			ThreadCount++;
 			return thread;
 		}
 	}
@@ -450,7 +451,10 @@ VMThread* ScriptManager::NewThread() {
 }
 void ScriptManager::DisposeThread(VMThread* thread) {
 	thread->ResetStack();
-	thread->Active = false;
+	if (thread->Active) {
+		thread->Active = false;
+		ThreadCount--;
+	}
 }
 #endif
 // #endregion
