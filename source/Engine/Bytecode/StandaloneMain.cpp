@@ -348,7 +348,7 @@ bool CompilerMain(const char* inputFilename, const char* outputFilename) {
 		return false;
 	}
 
-	Compiler* compiler = new Compiler(nullptr);
+	Compiler* compiler = new Compiler(GlobalScriptManager);
 	compiler->InREPL = false;
 	compiler->CurrentSettings = Compiler::Settings;
 	compiler->Type = FUNCTIONTYPE_TOPLEVEL;
