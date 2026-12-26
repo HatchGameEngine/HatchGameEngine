@@ -186,6 +186,7 @@ public:
 	Chunk* CurrentChunk();
 	int CodePointer();
 	Uint8* GetLastOpcodePtr(Chunk* chunk, int index);
+	bool HasJumpToEnd(Chunk* chunk);
 	void EmitByte(Uint8 byte);
 	void EmitBytes(Uint8 byte1, Uint8 byte2);
 	void EmitUint16(Uint16 value);

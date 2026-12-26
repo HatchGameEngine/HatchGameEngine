@@ -3796,6 +3796,22 @@ Uint8* Compiler::GetLastOpcodePtr(Chunk* chunk, int n) {
 
 	return ptr;
 }
+bool Compiler::HasJumpToEnd(Chunk* chunk) {
+	for (size_t offset = 0; offset < chunk->Count;) {
+		Uint8* op = chunk->Code + offset;
+
+		offset += Bytecode::GetTotalOpcodeSize(op);
+
+		if (*op == OP_JUMP || *op == OP_JUMP_IF_FALSE) {
+			int jump = op[1] | (op[2] << 8);
+			if (offset + jump == chunk->Count) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
 void Compiler::EmitByte(Uint8 byte) {
 	CurrentChunk()->Write(byte,
 		(int)((parser.Previous.Pos & 0xFFFF) << 16 | (parser.Previous.Line & 0xFFFF)));
@@ -4801,9 +4817,9 @@ void Compiler::Finish() {
 		}
 	}
 
-	// Don't emit a return again if the last opcode was a return
-	Uint8* op = GetLastOpcodePtr(CurrentChunk(), 0);
-	if (op == nullptr || *op != OP_RETURN) {
+	// Don't emit a return again if the last opcode was a return, unless something jumps past it
+	Uint8* op = GetLastOpcodePtr(chunk, 0);
+	if (op == nullptr || *op != OP_RETURN || HasJumpToEnd(chunk)) {
 		EmitReturn();
 	}
 
