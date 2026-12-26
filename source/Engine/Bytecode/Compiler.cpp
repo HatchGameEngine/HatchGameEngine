@@ -1161,8 +1161,8 @@ void Compiler::EmitDirectOrIndirectLoad() {
 bool Compiler::MakeIndirectLoadsDirect() {
 	Chunk* chunk = CurrentChunk();
 	Uint8* op = GetLastOpcodePtr(chunk, 0);
-	if (*op == OP_LOCATION_PROPERTY) {
-		return MakeIndirectPropertyChainDirect(chunk, op, 0);
+	if (*op == OP_LOCATION_PROPERTY || *op == OP_LOCATION_ELEMENT) {
+		return MakeIndirectAccessChainDirect(chunk, op, 0);
 	}
 	else if (*op == OP_LOCATION_SUPER_PROPERTY) {
 		Uint8* last = GetLastOpcodePtr(chunk, 1);
@@ -1189,11 +1189,23 @@ bool Compiler::MakeIndirectLoadsDirect() {
 
 	return true;
 }
-bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int index) {
+bool Compiler::MakeIndirectAccessChainDirect(Chunk* chunk, Uint8* op, int index) {
+	std::vector<size_t> propOpLocation;
 	std::vector<size_t> propOp;
-	propOp.push_back(op - chunk->Code);
 
 	index++;
+
+	propOpLocation.push_back(op - chunk->Code);
+	if (*op == OP_LOCATION_ELEMENT) {
+		if (GetExpressionStart(chunk, index) == nullptr) {
+			return false;
+		}
+
+		propOp.push_back(OP_GET_ELEMENT);
+	}
+	else {
+		propOp.push_back(IndirectLoadOpcodeToDirect(*op));
+	}
 
 	while (true) {
 		Uint8* ptr = GetLastOpcodePtr(chunk, index);
@@ -1240,16 +1252,25 @@ bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int inde
 			free(code_block_copy);
 			free(line_block_copy);
 
-			for (size_t i = 0; i < propOp.size(); i++) {
-				propOp[i]++;
+			for (size_t i = 0; i < propOpLocation.size(); i++) {
+				propOpLocation[i]++;
 			}
 
 			break;
 		}
+		else if (*ptr == OP_LOCATION_ELEMENT) {
+			if (GetExpressionStart(chunk, index) == nullptr) {
+				return false;
+			}
+
+			propOpLocation.push_back(ptr - chunk->Code);
+			propOp.push_back(OP_GET_ELEMENT);
+		}
 		else {
 			Uint8 direct = IndirectLoadOpcodeToDirect(*ptr);
 			if (direct == OP_GET_PROPERTY) {
-				propOp.push_back(ptr - chunk->Code);
+				propOpLocation.push_back(ptr - chunk->Code);
+				propOp.push_back(OP_GET_PROPERTY);
 			}
 			else if (direct == OP_NOP) {
 				return false;
@@ -1261,8 +1282,8 @@ bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int inde
 		}
 	}
 
-	for (size_t i = 0; i < propOp.size(); i++) {
-		chunk->Code[propOp[i]] = OP_GET_PROPERTY;
+	for (size_t i = 0; i < propOpLocation.size(); i++) {
+		chunk->Code[propOpLocation[i]] = propOp[i];
 	}
 
 	return true;
@@ -1280,8 +1301,35 @@ Uint8 Compiler::IndirectLoadOpcodeToDirect(Uint8 op) {
 	else if (op == OP_LOCATION_PROPERTY) {
 		return OP_GET_PROPERTY;
 	}
+	else if (op == OP_LOCATION_ELEMENT) {
+		return OP_GET_ELEMENT;
+	}
 
 	return OP_NOP;
+}
+Uint8* Compiler::GetExpressionStart(Chunk* chunk, int& index) {
+	int stackAmount = 1;
+
+	while (true) {
+		Uint8* ptr = GetLastOpcodePtr(chunk, index);
+		index++;
+
+		OpCodeInfo& info = Bytecode::OpcodeInfo[*ptr];
+
+		if (!info.StackOp) {
+			return nullptr;
+		}
+
+		stackAmount -= info.StackEffect;
+		if (stackAmount == 0) {
+			return ptr;
+		}
+		else if (stackAmount < 0) {
+			return nullptr;
+		}
+	}
+
+	return nullptr;
 }
 
 ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext context) {
@@ -2143,30 +2191,43 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		EmitCopyAndLoadIndirect();
 	}
 
-	Uint8 setOp;
+	Uint8 setOp = OP_NOP;
 	int arg = -1;
 
 	if (CurrentSettings.DoOptimizations && assignmentToken.Type == TOKEN_ASSIGNMENT) {
-		Uint8* op = GetLastOpcodePtr(CurrentChunk(), 0);
+		Uint8* op = nullptr;
 
-		if (*op == OP_LOCATION_STACK) {
-			setOp = OP_SET_LOCAL;
-			arg = *(op + 1);
-		}
-		else if (*op == OP_LOCATION_MODULE_LOCAL) {
-			setOp = OP_SET_MODULE_LOCAL;
-			arg = *((Uint16*)(op + 1));
-		}
-		else if (*op == OP_GET_GLOBAL) {
-			setOp = OP_SET_GLOBAL;
-			arg = *((Uint32*)(op + 1));
-		}
-		else if (MakeIndirectLoadsDirect()) {
+		if (MakeIndirectLoadsDirect()) {
 			op = GetLastOpcodePtr(CurrentChunk(), 0);
 
-			if (*op == OP_GET_PROPERTY) {
+			switch (*op) {
+			case OP_GET_LOCAL:
+				setOp = OP_SET_LOCAL;
+				break;
+			case OP_GET_MODULE_LOCAL:
+				setOp = OP_SET_MODULE_LOCAL;
+				break;
+			case OP_GET_GLOBAL:
+				setOp = OP_SET_GLOBAL;
+				break;
+			case OP_GET_PROPERTY:
 				setOp = OP_SET_PROPERTY;
+				break;
+			case OP_GET_ELEMENT:
+				setOp = OP_SET_ELEMENT;
+				break;
+			}
+
+			switch (Bytecode::OpcodeInfo[setOp].OperandSize) {
+			case 4:
 				arg = *((Uint32*)(op + 1));
+				break;
+			case 2:
+				arg = *((Uint16*)(op + 1));
+				break;
+			default:
+				arg = *(op + 1);
+				break;
 			}
 		}
 

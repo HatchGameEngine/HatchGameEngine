@@ -94,8 +94,9 @@ public:
 	void EmitCallOpcode(int argCount, bool isSuper);
 	void EmitDirectOrIndirectLoad();
 	bool MakeIndirectLoadsDirect();
-	bool MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int index);
+	bool MakeIndirectAccessChainDirect(Chunk* chunk, Uint8* op, int index);
 	Uint8 IndirectLoadOpcodeToDirect(Uint8 op);
+	Uint8* GetExpressionStart(Chunk* chunk, int& index);
 	ExprContext NamedVariable(Token name, Local& local, ExprContext context);
 	void ScopeBegin();
 	void ScopeEnd();
