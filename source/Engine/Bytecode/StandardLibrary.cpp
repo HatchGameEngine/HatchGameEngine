@@ -21642,7 +21642,7 @@ They require the Game SDK library to be present.
 		CONST_AXIS(TRIGGERRIGHT, TriggerRight);
 	}
 #undef CONST_AXIS
-#define CONST_CONTROLLER(type) DEF_CONST_INT("Axis_" #type, (int)ControllerType::type)
+#define CONST_CONTROLLER(type) DEF_CONST_INT("Controller_" #type, (int)ControllerType::type)
 	{
 		/***
         * \enum Controller_Xbox360
@@ -22012,7 +22012,7 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	*/
 	DEF_CONST_INT("TEXTUREFORMAT_ARGB8888", TextureFormat_ARGB8888);
 	/***
-	* \enum TEXTUREFORMAT_RGA888
+	* \enum TEXTUREFORMAT_RGB888
 	* \desc RGB888 texture format.
 	*/
 	DEF_CONST_INT("TEXTUREFORMAT_RGB888", TextureFormat_RGB888);
