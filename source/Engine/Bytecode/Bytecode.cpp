@@ -118,7 +118,7 @@ void Bytecode::MakeOpcodeInfo() {
     OP(OP_CONSTANT,                 OPERAND_I32,                        true,   1);
 
     OP(OP_DEFINE_GLOBAL,            OPERAND_I32,                        false,  0);
-    OP(OP_GET_PROPERTY,             OPERAND_I32,                        true,   1);
+    OP(OP_GET_PROPERTY,             OPERAND_I32,                        true,   0);
     OP(OP_SET_PROPERTY,             OPERAND_I32,                        false,  0);
     OP(OP_GET_GLOBAL,               OPERAND_I32,                        true,   1);
     OP(OP_SET_GLOBAL,               OPERAND_I32,                        false,  0);
@@ -140,7 +140,7 @@ void Bytecode::MakeOpcodeInfo() {
     OP(OP_JUMP_IF_FALSE,            OPERAND_I16,                        false,  0);
     OP(OP_JUMP_BACK,                OPERAND_I16,                        false,  0);
 
-    OP(OP_POP,                      0,                                  true,   1);
+    OP(OP_POP,                      0,                                  true,   -1);
     OP(OP_COPY,                     OPERAND_I8,                         false,  0);
 
     OP(OP_ADD,                      0,                                  true,   -1);
@@ -148,25 +148,25 @@ void Bytecode::MakeOpcodeInfo() {
     OP(OP_MULTIPLY,                 0,                                  true,   -1);
     OP(OP_DIVIDE,                   0,                                  true,   -1);
     OP(OP_MODULO,                   0,                                  true,   -1);
-    OP(OP_NEGATE,                   0,                                  true,   -1);
+    OP(OP_NEGATE,                   0,                                  true,   0);
     OP(OP_INCREMENT,                0,                                  true,   0);
     OP(OP_DECREMENT,                0,                                  true,   0);
 
-    OP(OP_BITSHIFT_LEFT,            0,                                  true,   0);
-    OP(OP_BITSHIFT_RIGHT,           0,                                  true,   0);
+    OP(OP_BITSHIFT_LEFT,            0,                                  true,   -1);
+    OP(OP_BITSHIFT_RIGHT,           0,                                  true,   -1);
 
     OP(OP_NULL,                     0,                                  true,   1);
     OP(OP_TRUE,                     0,                                  true,   1);
     OP(OP_FALSE,                    0,                                  true,   1);
 
     OP(OP_BW_NOT,                   0,                                  true,   0);
-    OP(OP_BW_AND,                   0,                                  true,   0);
-    OP(OP_BW_OR,                    0,                                  true,   0);
-    OP(OP_BW_XOR,                   0,                                  true,   0);
+    OP(OP_BW_AND,                   0,                                  true,   -1);
+    OP(OP_BW_OR,                    0,                                  true,   -1);
+    OP(OP_BW_XOR,                   0,                                  true,   -1);
 
     OP(OP_LG_NOT,                   0,                                  true,   0);
-    OP(OP_LG_AND,                   0,                                  true,   0);
-    OP(OP_LG_OR,                    0,                                  true,   0);
+    OP(OP_LG_AND,                   0,                                  true,   -1);
+    OP(OP_LG_OR,                    0,                                  true,   -1);
 
     OP(OP_EQUAL,                    0,                                  true,   -1);
     OP(OP_EQUAL_NOT,                0,                                  true,   -1);
@@ -180,7 +180,7 @@ void Bytecode::MakeOpcodeInfo() {
     OP(OP_SAVE_VALUE,               0,                                  false,  0);
     OP(OP_LOAD_VALUE,               0,                                  false,  0);
     OP(OP_WITH,                     OPERAND_I8 + OPERAND_I16,           false,  0); // NOTE: This one is variable sized
-    OP(OP_GET_ELEMENT,              0,                                  true,   1);
+    OP(OP_GET_ELEMENT,              0,                                  true,   -1);
     OP(OP_SET_ELEMENT,              0,                                  false,  0);
     OP(OP_NEW_ARRAY,                OPERAND_I32,                        false,  0);
     OP(OP_NEW_MAP,                  OPERAND_I32,                        false,  0);
@@ -188,16 +188,16 @@ void Bytecode::MakeOpcodeInfo() {
     OP(OP_SWITCH_TABLE,             0,                                  false,  0); // NOTE: This too is variable sized
     OP(OP_SET_ARGUMENT_SLOT,        OPERAND_I8,                         false,  0);
     OP(OP_EVENT_V4,                 OPERAND_I8,                         false,  0);
-    OP(OP_TYPEOF,                   0,                                  true,   1);
+    OP(OP_TYPEOF,                   0,                                  true,   0);
     OP(OP_NEW,                      OPERAND_I8,                         false,  0);
     OP(OP_IMPORT,                   OPERAND_I32,                        false,  0);
     OP(OP_SWITCH,                   OPERAND_I16 * 2,                    false,  0); // NOTE: This too is variable sized
     OP(OP_POPN,                     OPERAND_I8,                         false,  0);
-    OP(OP_HAS_PROPERTY,             OPERAND_I32,                        true,   1);
+    OP(OP_HAS_PROPERTY,             OPERAND_I32,                        true,   0);
     OP(OP_IMPORT_MODULE,            OPERAND_I32,                        false,  0);
     OP(OP_ADD_ENUM,                 OPERAND_I32,                        false,  0);
     OP(OP_NEW_ENUM,                 OPERAND_I32,                        false,  0);
-    OP(OP_GET_SUPERCLASS,           0,                                  true,   1);
+    OP(OP_GET_SUPERCLASS,           0,                                  true,   0);
     OP(OP_GET_MODULE_LOCAL,         OPERAND_I16,                        true,   1);
     OP(OP_SET_MODULE_LOCAL,         OPERAND_I16,                        false,  0);
     OP(OP_DEFINE_MODULE_LOCAL,      0,                                  false,  0);
