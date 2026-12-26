@@ -35,11 +35,13 @@ Token InstanceToken = Token{0, NULL, 0, 0, 0};
 
 bool ShouldEmitValue = false;
 
+#define RVALUE_CONTEXT(context) ((context) == EXPRCONTEXT_LOCATION ? EXPRCONTEXT_VALUE : (context))
+
 struct VariableWarning {
 	int Line;
 	std::string VariableName;
-	bool IsUnused;
-	bool IsUnset;
+	bool IsUnused = false;
+	bool IsUnset = false;
 };
 
 // Order these by C/C++ precedence operators
@@ -208,6 +210,9 @@ bool Compiler::IsIdentifierStart(char c) {
 }
 bool Compiler::IsIdentifierBody(char c) {
 	return IsIdentifierStart(c) || IsDigit(c);
+}
+bool Compiler::IsDot(char c) {
+	return c == '.';
 }
 
 bool Compiler::MatchChar(char expected) {
@@ -549,6 +554,7 @@ Token Compiler::StringToken() {
 	return MakeToken(TOKEN_STRING);
 }
 Token Compiler::NumberToken() {
+	// If it starts with "0x", it's in hexadecimal notation.
 	if (*scanner.Start == '0' && (PeekChar() == 'x' || PeekChar() == 'X')) {
 		AdvanceChar(); // x
 		while (IsHexDigit(PeekChar())) {
@@ -556,13 +562,21 @@ Token Compiler::NumberToken() {
 		}
 		return MakeToken(TOKEN_NUMBER);
 	}
+	// If it starts with a dot, it's a decimal with an implicit integer part.
+	else if (IsDot(*scanner.Start) && IsDigit(PeekChar())) {
+		while (IsDigit(PeekChar())) {
+			AdvanceChar();
+		}
+		return MakeToken(TOKEN_DECIMAL);
+	}
 
 	while (IsDigit(PeekChar())) {
 		AdvanceChar();
 	}
 
-	// Look for a fractional part.
-	if (PeekChar() == '.' && IsDigit(PeekNextChar())) {
+	// If there's a dot after the digits, it's a decimal.
+	// The fractional part can be omitted.
+	if (IsDot(PeekChar())) {
 		// Consume the "."
 		AdvanceChar();
 
@@ -593,10 +607,10 @@ Token Compiler::ScanToken() {
 
 	char c = AdvanceChar();
 
-	if (IsDigit(c)) {
+	if (IsDigit(c) || (IsDot(c) && IsDigit(PeekChar()))) {
 		return NumberToken();
 	}
-	if (IsIdentifierStart(c)) {
+	else if (IsIdentifierStart(c)) {
 		return IdentifierToken();
 	}
 
@@ -814,6 +828,9 @@ void Compiler::ErrorAtCurrent(const char* message) {
 }
 void Compiler::Warning(const char* message) {
 	ErrorAt(&parser.Current, message, false);
+}
+void Compiler::WarningAt(Token* token, const char* message) {
+	ErrorAt(token, message, false);
 }
 void Compiler::WarningInFunction(const char* format, ...) {
 	if (!CurrentSettings.ShowWarnings) {
@@ -1273,7 +1290,7 @@ Uint8 Compiler::IndirectLoadOpcodeToDirect(Uint8 op) {
 }
 
 ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext context) {
-	bool emitValue = ShouldEmitValue || context == EXPRCONTEXT_VALUE;
+	bool emitValue = ShouldEmitValue || context != EXPRCONTEXT_LOCATION;
 	Uint8 getOp;
 
 	VariableToken = name;
@@ -1297,8 +1314,18 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 		}
 	}
 	else {
+		// Look for a constant in this scope
+		for (int i = Constants.size() - 1; i >= 0; i--) {
+			Local* constLocal = &Constants[i];
+			if (IdentifiersEqual(&name, &constLocal->Name)) {
+				constLocal->Resolved = true;
+				EmitConstant(constLocal->ConstantVal);
+				return RVALUE_CONTEXT(context);
+			}
+		}
+
+		// Resolve module local
 		arg = ResolveModuleLocal(&name, &local);
-		VMValue value;
 		if (arg != -1) {
 			if (emitValue) {
 				getOp = OP_GET_MODULE_LOCAL;
@@ -1313,15 +1340,31 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 				currentLocal.Index = arg;
 			}
 		}
-		else if (emitValue && StandardConstants && StandardConstants->GetIfExists(name.ToString().c_str(), &value)) {
-			EmitConstant(value);
-			return EXPRCONTEXT_VALUE;
-		}
-		else if (emitValue) {
-			getOp = OP_GET_GLOBAL;
-		}
 		else {
-			getOp = OP_LOCATION_GLOBAL;
+			// Look for a module constant
+			for (int i = ModuleConstants.size() - 1; i >= 0; i--) {
+				Local* constLocal = &ModuleConstants[i];
+				if (IdentifiersEqual(&name, &constLocal->Name)) {
+					constLocal->Resolved = true;
+					EmitConstant(constLocal->ConstantVal);
+					return RVALUE_CONTEXT(context);
+				}
+			}
+
+			// Must be a StandardLibrary constant or a global
+			if (emitValue) {
+				VMValue value;
+				if (StandardConstants && StandardConstants->GetIfExists(name.ToString().c_str(), &value)) {
+					EmitConstant(value);
+					return RVALUE_CONTEXT(context);
+				}
+				else {
+					getOp = OP_GET_GLOBAL;
+				}
+			}
+			else {
+				getOp = OP_LOCATION_GLOBAL;
+			}
 		}
 	}
 
@@ -1333,13 +1376,13 @@ ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext
 
 	if (local.Constant && local.ConstantVal.Type != VAL_ERROR) {
 		EmitConstant(local.ConstantVal);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitGetOperation(getOp, arg, name);
 	}
 
-	return emitValue ? EXPRCONTEXT_VALUE : EXPRCONTEXT_LOCATION;
+	return emitValue ? RVALUE_CONTEXT(context) : EXPRCONTEXT_LOCATION;
 }
 void Compiler::ScopeBegin() {
 	ScopeDepth++;
@@ -1473,17 +1516,6 @@ int Compiler::ResolveLocal(Token* name, Local* result) {
 		}
 	}
 
-	for (int i = Constants.size() - 1; i >= 0; i--) {
-		Local* local = &Constants[i];
-		if (IdentifiersEqual(name, &local->Name)) {
-			local->Resolved = true;
-			if (result) {
-				*result = *local;
-			}
-			return i;
-		}
-	}
-
 	return -1;
 }
 void Compiler::MarkLocalAsSet(Local& local) {
@@ -1528,17 +1560,6 @@ int Compiler::ResolveModuleLocal(Token* name, Local* result) {
 		}
 	}
 
-	for (int i = Compiler::ModuleConstants.size() - 1; i >= 0; i--) {
-		Local& local = Compiler::ModuleConstants[i];
-		if (IdentifiersEqual(name, &local.Name)) {
-			local.Resolved = true;
-			if (result) {
-				*result = local;
-			}
-			return i;
-		}
-	}
-
 	return -1;
 }
 Uint8 Compiler::GetArgumentList() {
@@ -1553,7 +1574,7 @@ Uint8 Compiler::GetArgumentList() {
 		} while (MatchToken(TOKEN_COMMA));
 	}
 
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected \")\" after arguments.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after arguments.");
 	return argumentCount;
 }
 
@@ -1562,7 +1583,7 @@ Uint8 Compiler::GetArgumentList() {
 		Error("Not an lvalue."); \
 	}
 #define CHECK_RVALUE() \
-	if (context != EXPRCONTEXT_VALUE) { \
+	if (context == EXPRCONTEXT_LOCATION) { \
 		Error("Not an rvalue."); \
 	}
 #define CONVERT_LVALUE_TO_RVALUE() \
@@ -1573,18 +1594,22 @@ Uint8 Compiler::GetArgumentList() {
 ExprContext Compiler::GetThis(ExprContext context) {
 	InstanceToken = parser.Previous;
 	VariableLocal = Locals[0];
-	return NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	ExprContext result = NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	if (context == EXPRCONTEXT_NEW_OPERATOR && result == EXPRCONTEXT_VALUE) {
+		return context;
+	}
+	return result;
 }
 ExprContext Compiler::GetSuper(ExprContext context) {
 	InstanceToken = parser.Previous;
 	VariableLocal = Locals[0];
 	if (!CheckToken(TOKEN_DOT)) {
-		Error("Expect '.' after 'super'.");
+		Error("Expected '.' after 'super'.");
 	}
 
 	if (ShouldEmitValue) {
 		EmitBytes(OP_GET_LOCAL, 0);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitBytes(OP_LOCATION_STACK, 0);
@@ -1595,17 +1620,17 @@ ExprContext Compiler::GetDot(ExprContext context) {
 	bool isSuper = InstanceToken.Type == TOKEN_SUPER;
 	InstanceToken.Type = -1;
 
-	ConsumeIdentifier("Expect property name after '.'.");
+	ConsumeIdentifier("Expected property name after '.'.");
 	Token nameToken = parser.Previous;
 
-	if (MatchToken(TOKEN_LEFT_PAREN)) {
+	if (context != EXPRCONTEXT_NEW_OPERATOR && MatchToken(TOKEN_LEFT_PAREN)) {
 		CONVERT_LVALUE_TO_RVALUE();
 
 		uint8_t argCount = GetArgumentList();
 
 		EmitCall(nameToken, argCount, isSuper);
 
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 
 	if (ShouldEmitValue) {
@@ -1613,7 +1638,7 @@ ExprContext Compiler::GetDot(ExprContext context) {
 			EmitByte(OP_GET_SUPERCLASS);
 		}
 		EmitGetOperation(OP_GET_PROPERTY, -1, nameToken);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		Uint8 opcode = isSuper ? OP_LOCATION_SUPER_PROPERTY : OP_LOCATION_PROPERTY;
@@ -1629,7 +1654,7 @@ ExprContext Compiler::GetElement(ExprContext context) {
 
 	if (ShouldEmitValue) {
 		EmitByte(OP_GET_ELEMENT);
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else {
 		EmitByte(OP_LOCATION_ELEMENT);
@@ -1641,7 +1666,10 @@ ExprContext Compiler::GetElement(ExprContext context) {
 bool negateConstant = false;
 ExprContext Compiler::GetGrouping(ExprContext context) {
 	ExprContext result = GetExpression();
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected \")\" after expression.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after expression.");
+	if (context == EXPRCONTEXT_NEW_OPERATOR && result == EXPRCONTEXT_VALUE) {
+		return context;
+	}
 	return result;
 }
 ExprContext Compiler::GetLiteral(ExprContext context) {
@@ -1659,13 +1687,13 @@ ExprContext Compiler::GetLiteral(ExprContext context) {
 		break;
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetInteger(ExprContext context) {
 	int value = 0;
 	char* start = parser.Previous.Start;
 	if (start[0] == '0' && (start[1] == 'x' || start[1] == 'X')) {
-		value = (int)strtol(start + 2, NULL, 16);
+		value = (int)strtoul(start + 2, NULL, 16);
 	}
 	else {
 		value = (int)atof(start);
@@ -1678,11 +1706,10 @@ ExprContext Compiler::GetInteger(ExprContext context) {
 
 	EmitConstant(INTEGER_VAL(value));
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetDecimal(ExprContext context) {
-	float value = 0;
-	value = (float)atof(parser.Previous.Start);
+	float value = (float)atof(parser.Previous.Start);
 
 	if (negateConstant) {
 		value = -value;
@@ -1691,36 +1718,118 @@ ExprContext Compiler::GetDecimal(ExprContext context) {
 
 	EmitConstant(DECIMAL_VAL(value));
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
+}
+int Compiler::ParseHexChars(Uint32* codepoint, char* src, char* srcEnd, int maxChars) {
+	int count = 0;
+
+	do {
+		int chr = *src++;
+		if (!IsHexDigit(chr)) {
+			break;
+		}
+
+		*codepoint <<= 4;
+
+		if (chr <= '9') {
+			*codepoint |= chr - '0';
+		}
+		else {
+			*codepoint |= (tolower(chr) - 'a') + 10;
+		}
+
+		count++;
+		if (count == maxChars) {
+			break;
+		}
+	}
+	while (src < srcEnd);
+
+	return count;
+}
+std::string Compiler::ParseUnicodeString(char* src, char* srcEnd, int maxChars) {
+	Uint32 codepoint = 0;
+
+	int count = Compiler::ParseHexChars(&codepoint, src, srcEnd, maxChars);
+	if (count != maxChars) {
+		Error("Invalid Unicode escape sequence.");
+	}
+
+	std::string result;
+	try {
+		result = StringUtils::FromCodepoint(codepoint);
+	} catch (const std::runtime_error& error) {
+		Error(error.what());
+	}
+
+	return result;
 }
 ObjString* Compiler::MakeString(Token token) {
 	ObjString* string = Manager->CopyString(token.Start + 1, token.Length - 2);
 
 	// Escape the string
 	char* dst = string->Chars;
+	char* srcEnd = token.Start + token.Length - 1;
 	string->Length = 0;
 
-	for (char* src = token.Start + 1; src < token.Start + token.Length - 1; src++) {
+	for (char* src = token.Start + 1; src < srcEnd; src++) {
 		if (*src == '\\') {
 			src++;
 			switch (*src) {
 			case 'n':
 				*dst++ = '\n';
+				string->Length++;
 				break;
 			case '"':
 				*dst++ = '"';
+				string->Length++;
 				break;
 			case '\'':
 				*dst++ = '\'';
+				string->Length++;
 				break;
 			case '\\':
 				*dst++ = '\\';
+				string->Length++;
 				break;
-			default:
-				Error("Unknown escape character");
+			case 'x': {
+				Uint32 digits = 0;
+
+				int count = Compiler::ParseHexChars(&digits, src + 1, srcEnd, 2);
+				if (count != 2) {
+					Error("Invalid escape sequence.");
+				}
+
+				*dst++ = digits & 0xFF;
+				src += 2;
+
+				string->Length++;
 				break;
 			}
-			string->Length++;
+			case 'u': {
+				std::string result = ParseUnicodeString(src + 1, srcEnd, 4);
+
+				memcpy(dst, result.c_str(), result.size());
+				dst += result.size();
+				src += 4;
+
+				string->Length += result.size();
+				break;
+			}
+			case 'U': {
+				std::string result = ParseUnicodeString(src + 1, srcEnd, 8);
+
+				memcpy(dst, result.c_str(), result.size());
+				dst += result.size();
+				src += 8;
+
+				string->Length += result.size();
+				break;
+			}
+			default:
+				Error("Unknown escape character.");
+				break;
+			}
 		}
 		else {
 			*dst++ = *src;
@@ -1735,7 +1844,7 @@ ObjString* Compiler::MakeString(Token token) {
 ExprContext Compiler::GetString(ExprContext context) {
 	ObjString* string = Compiler::MakeString(parser.Previous);
 	EmitConstant(OBJECT_VAL(string));
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetArray(ExprContext context) {
 	Uint32 count = 0;
@@ -1745,7 +1854,7 @@ ExprContext Compiler::GetArray(ExprContext context) {
 		count++;
 
 		if (!MatchToken(TOKEN_COMMA)) {
-			ConsumeToken(TOKEN_RIGHT_SQUARE_BRACE, "Expected \"]\" at end of array.");
+			ConsumeToken(TOKEN_RIGHT_SQUARE_BRACE, "Expected ']' at end of array.");
 			break;
 		}
 	}
@@ -1753,21 +1862,22 @@ ExprContext Compiler::GetArray(ExprContext context) {
 	EmitByte(OP_NEW_ARRAY);
 	EmitUint32(count);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetMap(ExprContext context) {
 	Uint32 count = 0;
 
 	while (!MatchToken(TOKEN_RIGHT_BRACE)) {
-		ConsumeToken(TOKEN_STRING, "Expected string for map key.");
-		GetString(EXPRCONTEXT_VALUE);
+		// Get key
+		GetExpression();
+		ConsumeToken(TOKEN_COLON, "Expected ':' after map key.");
 
-		ConsumeToken(TOKEN_COLON, "Expected \":\" after key string.");
+		// Get value
 		GetExpression();
 		count++;
 
 		if (!MatchToken(TOKEN_COMMA)) {
-			ConsumeToken(TOKEN_RIGHT_BRACE, "Expected \"}\" after map.");
+			ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after map.");
 			break;
 		}
 	}
@@ -1775,10 +1885,14 @@ ExprContext Compiler::GetMap(ExprContext context) {
 	EmitByte(OP_NEW_MAP);
 	EmitUint32(count);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetVariable(ExprContext context) {
-	return NamedVariable(parser.Previous, VariableLocal, EXPRCONTEXT_LOCATION);
+	if (context != EXPRCONTEXT_NEW_OPERATOR) {
+		context = EXPRCONTEXT_LOCATION;
+	}
+
+	return NamedVariable(parser.Previous, VariableLocal, context);
 }
 ExprContext Compiler::GetLogicalAND(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1790,7 +1904,7 @@ ExprContext Compiler::GetLogicalAND(ExprContext context) {
 
 	PatchJump(endJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetLogicalOR(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1804,7 +1918,7 @@ ExprContext Compiler::GetLogicalOR(ExprContext context) {
 	ParsePrecedence(PREC_OR);
 	PatchJump(endJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetConditional(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -1814,14 +1928,14 @@ ExprContext Compiler::GetConditional(ExprContext context) {
 	ParsePrecedence(PREC_TERNARY);
 
 	int elseJump = EmitJump(OP_JUMP);
-	ConsumeToken(TOKEN_COLON, "Expected \":\" after conditional condition.");
+	ConsumeToken(TOKEN_COLON, "Expected ':' after conditional condition.");
 
 	PatchJump(thenJump);
 	EmitByte(OP_POP);
 	ParsePrecedence(PREC_TERNARY);
 	PatchJump(elseJump);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetUnary(ExprContext context) {
 	Token previousToken = parser.Previous;
@@ -1863,15 +1977,16 @@ ExprContext Compiler::GetUnary(ExprContext context) {
 
 	ResetVariableLocal();
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetNew(ExprContext context) {
 	CHECK_RVALUE();
 
-	Local local;
-
-	ConsumeIdentifier("Expect class name.");
-	NamedVariable(parser.Previous, local, EXPRCONTEXT_VALUE);
+	bool lastShouldEmitValue = ShouldEmitValue;
+	ShouldEmitValue = true;
+	ParsePrecedence(PREC_CALL, EXPRCONTEXT_NEW_OPERATOR);
+	ResetVariableLocal();
+	ShouldEmitValue = lastShouldEmitValue;
 
 	uint8_t argCount = 0;
 	if (MatchToken(TOKEN_LEFT_PAREN)) {
@@ -1879,7 +1994,7 @@ ExprContext Compiler::GetNew(ExprContext context) {
 	}
 	EmitBytes(OP_NEW, argCount);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetHitbox(ExprContext context) {
 	if (!MatchToken(TOKEN_LEFT_BRACE)) {
@@ -1928,7 +2043,7 @@ ExprContext Compiler::GetHitbox(ExprContext context) {
 
 	if (count == 0) {
 		EmitConstant(HITBOX_VAL(0, 0, 0, 0));
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 	else if (count != 4) {
 		Error("Must construct hitbox with exactly four values.");
@@ -1937,12 +2052,12 @@ ExprContext Compiler::GetHitbox(ExprContext context) {
 	if (allConstants) {
 		CurrentChunk()->Count = codePointer;
 		EmitConstant(HITBOX_VAL(values.data()));
-		return EXPRCONTEXT_VALUE;
+		return RVALUE_CONTEXT(context);
 	}
 
 	EmitByte(OP_NEW_HITBOX);
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetBinary(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
@@ -2017,7 +2132,7 @@ ExprContext Compiler::GetBinary(ExprContext context) {
 		break;
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetAssignment(ExprContext context) {
 	if (VariableLocal.Constant) {
@@ -2052,21 +2167,21 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		EmitByte(OP_LOAD_VALUE);
 	}
 
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetHas(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
-	ConsumeIdentifier("Expect property name.");
+	ConsumeIdentifier("Expected property name.");
 	EmitByte(OP_HAS_PROPERTY);
 	EmitStringHash(parser.Previous);
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetCall(ExprContext context) {
 	CONVERT_LVALUE_TO_RVALUE();
 	Uint8 argCount = GetArgumentList();
 	EmitByte(OP_CALL);
 	EmitByte(argCount);
-	return EXPRCONTEXT_VALUE;
+	return RVALUE_CONTEXT(context);
 }
 ExprContext Compiler::GetExpression() {
 	ExprContext context = ParsePrecedence(PREC_ASSIGNMENT, EXPRCONTEXT_VALUE);
@@ -2099,12 +2214,12 @@ stack<int> ContinueScopeStack;
 stack<int> SwitchScopeStack;
 void Compiler::GetPrintStatement() {
 	GetExpression();
-	ConsumeToken(TOKEN_SEMICOLON, "Expected \";\" after value.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after value.");
 	EmitByte(OP_PRINT);
 }
 void Compiler::GetBreakpointStatement() {
 	Token previousToken = parser.Previous;
-	ConsumeToken(TOKEN_SEMICOLON, "Expected \";\" after 'breakpoint'.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after 'breakpoint'.");
 	AddBreakpoint(previousToken);
 }
 void Compiler::GetExpressionStatement() {
@@ -2117,7 +2232,7 @@ void Compiler::GetExpressionStatement() {
 
 	EmitByte(OP_POP);
 
-	ConsumeToken(TOKEN_SEMICOLON, "Expected \";\" after expression.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after expression.");
 }
 void Compiler::GetContinueStatement() {
 	if (ContinueJumpListStack.size() == 0) {
@@ -2129,7 +2244,7 @@ void Compiler::GetContinueStatement() {
 	int jump = EmitJump(OP_JUMP);
 	ContinueJumpListStack.top()->push_back(jump);
 
-	ConsumeToken(TOKEN_SEMICOLON, "Expect ';' after continue.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after continue.");
 }
 void Compiler::GetDoWhileStatement() {
 	// Set the start of the loop to before the condition
@@ -2189,29 +2304,29 @@ void Compiler::GetReturnStatement() {
 		}
 
 		GetExpression();
-		ConsumeToken(TOKEN_SEMICOLON, "Expect ';' after return value.");
+		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after return value.");
 		EmitByte(OP_RETURN);
 	}
 }
 void Compiler::GetRepeatStatement() {
 	ScopeBegin();
-	ConsumeToken(TOKEN_LEFT_PAREN, "Expect '(' after 'repeat'.");
+	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'repeat'.");
 	GetExpression();
 
 	Token variableToken = {TOKEN_ERROR};
 	int remaining = 0;
 
 	if (MatchToken(TOKEN_COMMA)) {
-		ConsumeIdentifier("Expect variable name.");
+		ConsumeIdentifier("Expected variable name.");
 		variableToken = parser.Previous;
 		if (MatchToken(TOKEN_COMMA)) {
-			ConsumeIdentifier("Expect variable name.");
+			ConsumeIdentifier("Expected variable name.");
 			remaining = AddLocal(parser.Previous);
 			MarkInitialized();
 		}
 	}
 
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after condition.");
 
 	if (!remaining) {
 		remaining = AddHiddenLocal(" remaining", 11);
@@ -2280,11 +2395,11 @@ void Compiler::GetSwitchStatement() {
 	StartBreakpointList();
 
 	// Evaluate the condition
-	ConsumeToken(TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
+	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'switch'.");
 	GetExpression();
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after condition.");
 
-	ConsumeToken(TOKEN_LEFT_BRACE, "Expected \"{\" before statements.");
+	ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before statements.");
 
 	int code_block_start = CodePointer();
 	int code_block_length = code_block_start;
@@ -2323,8 +2438,8 @@ void Compiler::GetSwitchStatement() {
 
 		EmitCopy(1);
 
-		for (Uint32 i = 0; i < case_info.CodeLength; i++) {
-			chunk->Write(case_info.CodeBlock[i], case_info.LineBlock[i]);
+		for (Uint32 j = 0; j < case_info.CodeLength; j++) {
+			chunk->Write(case_info.CodeBlock[j], case_info.LineBlock[j]);
 		}
 
 		EmitByte(OP_EQUAL);
@@ -2409,12 +2524,10 @@ void Compiler::GetCaseStatement() {
 
 	int code_block_start = CodePointer();
 	int code_block_length = code_block_start;
-	Uint8* code_block_copy = NULL;
-	int* line_block_copy = NULL;
 
 	GetExpression();
 
-	ConsumeToken(TOKEN_COLON, "Expected \":\" after \"case\".");
+	ConsumeToken(TOKEN_COLON, "Expected ':' after 'case'.");
 
 	code_block_length = CodePointer() - code_block_start;
 
@@ -2444,8 +2557,6 @@ void Compiler::GetDefaultStatement() {
 		Error("Cannot use default label outside of switch statement.");
 	}
 
-	ConsumeToken(TOKEN_COLON, "Expected \":\" after \"default\".");
-
 	// Check if there already is a default clause, and prevent compilation if so.
 	vector<switch_case>* top = SwitchJumpListStack.top();
 	for (size_t i = 0; i < top->size(); i++) {
@@ -2453,6 +2564,8 @@ void Compiler::GetDefaultStatement() {
 			Error("Cannot have multiple default clauses.");
 		}
 	}
+
+	ConsumeToken(TOKEN_COLON, "Expected ':' after 'default'.");
 
 	switch_case case_info;
 	case_info.IsDefault = true;
@@ -2465,9 +2578,9 @@ void Compiler::GetWhileStatement() {
 	int loopStart = CodePointer();
 
 	// Evaluate the condition
-	ConsumeToken(TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
+	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'while'.");
 	GetExpression();
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after condition.");
 
 	// Jump if false (or 0)
 	int exitJump = EmitJump(OP_JUMP_IF_FALSE);
@@ -2512,14 +2625,14 @@ void Compiler::GetBreakStatement() {
 	int jump = EmitJump(OP_JUMP);
 	BreakJumpListStack.top()->push_back(jump);
 
-	ConsumeToken(TOKEN_SEMICOLON, "Expect ';' after break.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after break.");
 }
 void Compiler::GetBlockStatement() {
 	while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
 		GetDeclaration();
 	}
 
-	ConsumeToken(TOKEN_RIGHT_BRACE, "Expected \"}\" after block.");
+	ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after block.");
 }
 void Compiler::GetWithStatement() {
 	enum { WITH_STATE_INIT, WITH_STATE_ITERATE, WITH_STATE_FINISH, WITH_STATE_INIT_SLOTTED };
@@ -2556,10 +2669,10 @@ void Compiler::GetWithStatement() {
 	Token receiverName;
 
 	// With "expression"
-	ConsumeToken(TOKEN_LEFT_PAREN, "Expect '(' after 'with'.");
+	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'with'.");
 	GetExpression();
 	if (MatchToken(TOKEN_AS)) {
-		ConsumeIdentifier("Expect receiver name.");
+		ConsumeIdentifier("Expected receiver name.");
 
 		receiverName = parser.Previous;
 
@@ -2576,7 +2689,7 @@ void Compiler::GetWithStatement() {
 		// zero
 		useOtherSlot = true;
 	}
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after condition.");
 
 	// Rename "other" to "this" if the function doesn't have "this"
 	if (useOther && !hasThis) {
@@ -2648,7 +2761,7 @@ void Compiler::GetForStatement() {
 	// Start new scope
 	ScopeBegin();
 
-	ConsumeToken(TOKEN_LEFT_PAREN, "Expect '(' after 'for'.");
+	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'for'.");
 
 	// Initializer (happens only once)
 	if (MatchToken(TOKEN_VAR)) {
@@ -2676,7 +2789,7 @@ void Compiler::GetForStatement() {
 	// Conditional
 	if (!MatchToken(TOKEN_SEMICOLON)) {
 		GetExpression();
-		ConsumeToken(TOKEN_SEMICOLON, "Expect ';' after loop condition.");
+		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after loop condition.");
 
 		// Jump out of the loop if the condition is false.
 		exitJump = EmitJump(OP_JUMP_IF_FALSE);
@@ -2690,7 +2803,7 @@ void Compiler::GetForStatement() {
 		int incrementStart = CurrentChunk()->Count;
 		GetExpression();
 		EmitByte(OP_POP);
-		ConsumeToken(TOKEN_RIGHT_PAREN, "Expect ')' after for clauses.");
+		ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after for clauses.");
 
 		EmitLoop(loopStart);
 		loopStart = incrementStart;
@@ -2729,7 +2842,7 @@ void Compiler::GetForEachStatement() {
 	// Start new scope
 	ScopeBegin();
 
-	ConsumeToken(TOKEN_LEFT_PAREN, "Expect '(' after 'foreach'.");
+	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'foreach'.");
 
 	GetForEachBlock();
 
@@ -2738,11 +2851,11 @@ void Compiler::GetForEachStatement() {
 }
 void Compiler::GetForEachBlock() {
 	// Variable name
-	ConsumeIdentifier("Expect variable name.");
+	ConsumeIdentifier("Expected variable name.");
 
 	Token variableToken = parser.Previous;
 
-	ConsumeToken(TOKEN_IN, "Expect 'in' after variable name.");
+	ConsumeToken(TOKEN_IN, "Expected 'in' after variable name.");
 
 	// Iterator after 'in'
 	GetExpression();
@@ -2758,7 +2871,7 @@ void Compiler::GetForEachBlock() {
 
 	int iterValue = AddHiddenLocal(" iterValue", 10);
 
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after expression.");
 
 	int exitJump = -1;
 	int loopStart = CurrentChunk()->Count;
@@ -2819,9 +2932,9 @@ void Compiler::GetForEachBlock() {
 	EndBreakJumpList();
 }
 void Compiler::GetIfStatement() {
-	ConsumeToken(TOKEN_LEFT_PAREN, "Expect '(' after 'if'.");
+	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'if'.");
 	GetExpression();
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after condition.");
 
 	int thenJump = EmitJump(OP_JUMP_IF_FALSE);
 	EmitByte(OP_POP);
@@ -2897,9 +3010,10 @@ void Compiler::GetStatement() {
 // Reading declarations
 void Compiler::CompileFunction() {
 	// Compile the parameter list.
-	ConsumeToken(TOKEN_LEFT_PAREN, "Expect '(' after function name.");
+	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after function name.");
 
 	bool isOptional = false;
+	bool matchedLeftSquareBrace = false;
 
 	int arity = 0;
 	int minArity = 0;
@@ -2908,9 +3022,10 @@ void Compiler::CompileFunction() {
 		do {
 			if (!isOptional && MatchToken(TOKEN_LEFT_SQUARE_BRACE)) {
 				isOptional = true;
+				matchedLeftSquareBrace = true;
 			}
 
-			ParseVariable("Expect parameter name.", false);
+			ParseVariable("Expected parameter name.", false);
 			DefineVariableToken(parser.Previous, false);
 			MarkResolved();
 
@@ -2919,10 +3034,19 @@ void Compiler::CompileFunction() {
 				Error("Cannot have more than 255 parameters.");
 			}
 
+			if (MatchToken(TOKEN_ASSIGNMENT)) {
+				isOptional = true;
+				GetValueExpression();
+				EmitBytes(OP_SET_ARGUMENT_SLOT, arity);
+			}
+			else if (isOptional && !matchedLeftSquareBrace) {
+				Error("Cannot have required parameters after optional parameters.");
+			}
+
 			if (!isOptional) {
 				minArity++;
 			}
-			else if (MatchToken(TOKEN_RIGHT_SQUARE_BRACE)) {
+			else if (matchedLeftSquareBrace && MatchToken(TOKEN_RIGHT_SQUARE_BRACE)) {
 				break;
 			}
 		} while (MatchToken(TOKEN_COMMA));
@@ -2931,10 +3055,10 @@ void Compiler::CompileFunction() {
 	Function->Arity = (Uint8)arity;
 	Function->MinArity = (Uint8)minArity;
 
-	ConsumeToken(TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
+	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after parameters.");
 
 	// The body.
-	ConsumeToken(TOKEN_LEFT_BRACE, "Expect '{' before function body.");
+	ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before function body.");
 	GetBlockStatement();
 }
 int Compiler::GetFunction(int type, string className) {
@@ -2976,13 +3100,13 @@ int Compiler::GetFunction(int type) {
 	return GetFunction(type, "");
 }
 void Compiler::GetMethod(Token className) {
-	ConsumeIdentifier("Expect method name.");
+	ConsumeIdentifier("Expected method name.");
 	Token constantToken = parser.Previous;
 
 	// If the method has the same name as its class, it's an
 	// initializer.
 	int type = FUNCTIONTYPE_METHOD;
-	if (IdentifiersEqual(&className, &parser.Previous)) {
+	if (className.Type == TOKEN_IDENTIFIER && IdentifiersEqual(&className, &parser.Previous)) {
 		type = FUNCTIONTYPE_CONSTRUCTOR;
 	}
 
@@ -3023,7 +3147,7 @@ void Compiler::GetVariableDeclaration(bool constant) {
 		else {
 			if (constant) { // don't play nice
 				ErrorAtCurrent(
-					"\"const\" variables must have an explicit constant declaration.");
+					"'const' variables must have an explicit constant declaration.");
 			}
 
 			EmitByte(OP_NULL);
@@ -3045,7 +3169,7 @@ void Compiler::GetVariableDeclaration(bool constant) {
 			}
 		}
 		else if (constant) {
-			ErrorAtCurrent("\"const\" variables must be set to a constant.");
+			ErrorAtCurrent("'const' variables must be set to a constant.");
 		}
 
 		DefineVariableToken(token, constant);
@@ -3055,14 +3179,18 @@ void Compiler::GetVariableDeclaration(bool constant) {
 		}
 	} while (MatchToken(TOKEN_COMMA));
 
-	ConsumeToken(TOKEN_SEMICOLON, "Expected \";\" after variable declaration.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after variable declaration.");
 }
 void Compiler::GetModuleVariableDeclaration() {
 	if (ScopeDepth > 0) {
 		Error("Cannot use local declaration outside of top-level code.");
 	}
 
-	if (parser.Current.Type == TOKEN_VAR || parser.Current.Type == TOKEN_CONST) {
+	if (parser.Current.Type == TOKEN_ENUM) {
+		AdvanceToken();
+		GetEnumDeclaration(true);
+	}
+	else if (parser.Current.Type == TOKEN_VAR || parser.Current.Type == TOKEN_CONST) {
 		bool constant = parser.Current.Type == TOKEN_CONST;
 		vector<Local>* vec = constant ? &ModuleConstants : &ModuleLocals;
 		AdvanceToken();
@@ -3083,7 +3211,7 @@ void Compiler::GetModuleVariableDeclaration() {
 			else {
 				if (constant) { // don't play nice
 					ErrorAtCurrent(
-						"\"const\" variables must have an explicit constant declaration.");
+						"'const' variables must have an explicit constant declaration.");
 				}
 
 				EmitByte(OP_NULL);
@@ -3102,7 +3230,7 @@ void Compiler::GetModuleVariableDeclaration() {
 			}
 			else if (constant) {
 				ErrorAt(&token,
-					"\"const\" variables must be set to a constant.",
+					"'const' variables must be set to a constant.",
 					true);
 			}
 
@@ -3111,10 +3239,10 @@ void Compiler::GetModuleVariableDeclaration() {
 			}
 		} while (MatchToken(TOKEN_COMMA));
 
-		ConsumeToken(TOKEN_SEMICOLON, "Expected \";\" after variable declaration.");
+		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after variable declaration.");
 	}
 	else {
-		ErrorAtCurrent("Expected \"var\" or \"const\" after \"local\" declaration.");
+		ErrorAtCurrent("Expected 'var', 'const', or 'enum' after 'local' declaration.");
 	}
 }
 void Compiler::GetPropertyDeclaration(Token propertyName) {
@@ -3138,10 +3266,10 @@ void Compiler::GetPropertyDeclaration(Token propertyName) {
 		EmitByte(OP_POP);
 	} while (MatchToken(TOKEN_COMMA));
 
-	ConsumeToken(TOKEN_SEMICOLON, "Expected \";\" after property declaration.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after property declaration.");
 }
 void Compiler::GetClassDeclaration() {
-	ConsumeIdentifier("Expect class name.");
+	ConsumeIdentifier("Expected class name.");
 
 	Token className = parser.Previous;
 	DeclareVariable(&className, false);
@@ -3162,7 +3290,7 @@ void Compiler::GetClassDeclaration() {
 	}
 
 	if (MatchToken(TOKEN_LESS)) {
-		ConsumeIdentifier("Expect base class name.");
+		ConsumeIdentifier("Expected base class name.");
 		Token superName = parser.Previous;
 
 		EmitByte(OP_INHERIT);
@@ -3171,7 +3299,7 @@ void Compiler::GetClassDeclaration() {
 
 	DefineVariableToken(className, false);
 
-	ConsumeToken(TOKEN_LEFT_BRACE, "Expect '{' before class body.");
+	ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before class body.");
 
 	while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
 		Local local;
@@ -3188,27 +3316,34 @@ void Compiler::GetClassDeclaration() {
 		}
 	}
 
-	ConsumeToken(TOKEN_RIGHT_BRACE, "Expect '}' after class body.");
+	ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after class body.");
 }
-void Compiler::GetEnumDeclaration() {
+void Compiler::GetEnumDeclaration(bool isLocal) {
 	Token enumName;
 	bool isNamed = false;
 
 	if (MatchToken(TOKEN_IDENTIFIER)) {
 		enumName = parser.Previous;
 		DeclareVariable(&enumName, false);
+		MarkInitialized();
 
 		EmitByte(OP_NEW_ENUM);
 		EmitStringHash(enumName);
 
-		DefineVariableToken(enumName, true);
+		if (isLocal) {
+			int index = DeclareModuleVariable(&enumName, false);
+			Compiler::DefineModuleVariable(index);
+		}
+		else {
+			DefineVariableToken(enumName, true);
+		}
 
 		isNamed = true;
 	}
 
-	ConsumeToken(TOKEN_LEFT_BRACE, "Expect '{' before enum body.");
+	ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before enumeration body.");
 
-	while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
+	while (true) {
 		bool didStart = false;
 
 		VMValue current = INTEGER_VAL(0);
@@ -3217,12 +3352,21 @@ void Compiler::GetEnumDeclaration() {
 				break;
 			}
 
-			int variable = ParseVariable("Expected constant name.", true);
+			int variable;
+			if (isNamed) {
+				ConsumeIdentifier("Expected constant name.");
+			}
+			else if (isLocal) {
+				variable = ParseModuleVariable("Expected constant name.", true);
+			}
+			else {
+				variable = ParseVariable("Expected constant name.", true);
+			}
 
 			Token token = parser.Previous;
 
-			// Push the enum class to the stack
-			if (isNamed) {
+			// Push the enumeration to the stack if it's global
+			if (isNamed && ScopeDepth == 0) {
 				Local local;
 				NamedVariable(enumName, local, EXPRCONTEXT_VALUE);
 			}
@@ -3236,7 +3380,7 @@ void Compiler::GetEnumDeclaration() {
 						CodePointer() ||
 					!CurrentChunk()->GetConstant(pre, &current, &constantIndex)) {
 					ErrorAt(&token,
-						"Manual enum value must be constant.",
+						"Manual enumeration value must be constant.",
 						true);
 				}
 				EmitCopy(1);
@@ -3245,7 +3389,7 @@ void Compiler::GetEnumDeclaration() {
 			else {
 				if (didStart) {
 					if (IS_NOT_NUMBER(current)) {
-						Warning("Current enum base is a non-number, this enum value will be null!");
+						Warning("Current enumeration base is a non-number; this value will be null!");
 						current = NULL_VAL;
 					}
 					else if (IS_DECIMAL(current)) {
@@ -3270,25 +3414,36 @@ void Compiler::GetEnumDeclaration() {
 			if (isNamed) {
 				EmitByte(OP_ADD_ENUM);
 				EmitStringHash(token);
+
+				// Pop the enumeration from the stack if it's global
+				if (ScopeDepth == 0) {
+					EmitByte(OP_POP);
+				}
+			}
+			else if (isLocal) {
+				ModuleConstants[variable].ConstantVal = current;
+			}
+			else if (ScopeDepth > 0) {
+				Constants[variable].ConstantVal = current;
 			}
 			else {
 				DefineVariableToken(token, true);
-				if (variable == -1) {
-					// treat it as a module constant
-					ModuleConstants.push_back(
-						{token, VARTYPE_MODULE_LOCAL, constantIndex, 0, false, false, true, current});
-				}
+
+				// treat it as a module constant
+				ModuleConstants.push_back(
+					{token, VARTYPE_MODULE_LOCAL, constantIndex, 0, false, false, true, current});
 			}
 		} while (MatchToken(TOKEN_COMMA));
-	}
 
-	ConsumeToken(TOKEN_RIGHT_BRACE, "Expect '}' after enum body.");
+		ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after enumeration body.");
+		break;
+	}
 }
 void Compiler::GetImportDeclaration() {
 	bool importModules = MatchToken(TOKEN_FROM);
 
 	do {
-		ConsumeToken(TOKEN_STRING, "Expect string after 'import'.");
+		ConsumeToken(TOKEN_STRING, "Expected string after 'import'.");
 
 		Token className = parser.Previous;
 		VMValue value = OBJECT_VAL(Compiler::MakeString(className));
@@ -3297,10 +3452,10 @@ void Compiler::GetImportDeclaration() {
 		EmitUint32(GetConstantIndex(value));
 	} while (MatchToken(TOKEN_COMMA));
 
-	ConsumeToken(TOKEN_SEMICOLON, "Expected \";\" after \"import\" declaration.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after 'import' declaration.");
 }
 void Compiler::GetUsingDeclaration() {
-	ConsumeToken(TOKEN_NAMESPACE, "Expected \"namespace\" after \"using\" declaration.");
+	ConsumeToken(TOKEN_NAMESPACE, "Expected 'namespace' after 'using' declaration.");
 
 	if (ScopeDepth > 0) {
 		Error("Cannot use namespaces outside of top-level code.");
@@ -3313,7 +3468,7 @@ void Compiler::GetUsingDeclaration() {
 		EmitStringHash(nsName);
 	} while (MatchToken(TOKEN_COMMA));
 
-	ConsumeToken(TOKEN_SEMICOLON, "Expected \";\" after \"using\" declaration.");
+	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after 'using' declaration.");
 }
 void Compiler::GetEventDeclaration() {
 	ConsumeIdentifier("Expected event name.");
@@ -3350,7 +3505,7 @@ void Compiler::GetDeclaration() {
 		GetClassDeclaration();
 	}
 	else if (MatchToken(TOKEN_ENUM)) {
-		GetEnumDeclaration();
+		GetEnumDeclaration(false);
 	}
 	else if (MatchToken(TOKEN_IMPORT)) {
 		GetImportDeclaration();
@@ -3468,6 +3623,10 @@ ExprContext Compiler::ParsePrecedence(Precedence precedence, ExprContext context
 	}
 
 	while (precedence <= GetRule(parser.Current.Type)->Precedence) {
+		if (context == EXPRCONTEXT_NEW_OPERATOR && parser.Current.Type == TOKEN_LEFT_PAREN) {
+			break;
+		}
+
 		AdvanceToken();
 		ParseFn infixRule = GetRule(parser.Previous.Type)->Infix;
 		if (infixRule) {
@@ -3515,7 +3674,7 @@ Uint8* Compiler::GetLastOpcodePtr(Chunk* chunk, int n) {
 	}
 
 	int opcodeCount = 0;
-	for (int offset = 0; offset < chunk->Count;) {
+	for (size_t offset = 0; offset < chunk->Count;) {
 		offset += Bytecode::GetTotalOpcodeSize(chunk->Code + offset);
 		opcodeCount++;
 	}
@@ -3775,7 +3934,6 @@ int Compiler::CheckPrefixOptimize(int preCount, int preConstant, ParseFn fn) {
 		if (unOp == OP_TYPEOF) {
 			return preConstant;
 		}
-		Uint8 op = CurrentChunk()->Code[preCount];
 		VMValue constant;
 		if (preCount + Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + preCount) !=
 				CodePointer() - 1 ||
@@ -3875,12 +4033,10 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 		// but this is a very solid start that already can shrink a good amount
 
 		int off1 = preCount;
-		Uint8 op1 = CurrentChunk()->Code[off1];
 		int off2 = Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + off1) + off1;
 		if (off2 >= CodePointer()) {
 			return preConstant;
 		}
-		Uint8 op2 = CurrentChunk()->Code[off2];
 		int offB = Bytecode::GetTotalOpcodeSize(CurrentChunk()->Code + off2) + off2;
 		if (offB != CodePointer() - 1) { // CHANGE TO >= ONCE CASCADING IS ADDED
 			return preConstant;
@@ -3974,6 +4130,7 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
 
 				if (b_d == 0) {
+					WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
 					return preConstant;
 				}
 				out = DECIMAL_VAL(a_d / b_d);
@@ -3982,6 +4139,7 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				int a_d = AS_INTEGER(a);
 				int b_d = AS_INTEGER(b);
 				if (b_d == 0) {
+					WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
 					return preConstant;
 				}
 
@@ -3998,11 +4156,21 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 			if (a.Type == VAL_DECIMAL || b.Type == VAL_DECIMAL) {
 				float a_d = AS_DECIMAL(Value::CastAsDecimal(a));
 				float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
+
+				if (b_d == 0) {
+					WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
+					return preConstant;
+				}
 				out = DECIMAL_VAL(fmod(a_d, b_d));
 			}
 			else {
 				int a_d = AS_INTEGER(a);
 				int b_d = AS_INTEGER(b);
+				if (b_d == 0) {
+					WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
+					return preConstant;
+				}
+
 				out = INTEGER_VAL(a_d % b_d);
 			}
 
@@ -4224,7 +4392,7 @@ void Compiler::Init() {
 
 	Settings.PrintToLog = true;
 	Settings.PrintChunks = false;
-	Settings.ShowWarnings = false;
+	Settings.ShowWarnings = true;
 #ifdef DEVELOPER_MODE
 	Settings.WriteDebugInfo = true;
 	Settings.WriteSourceFilename = true;
@@ -4403,7 +4571,7 @@ bool Compiler::Compile(const char* filename, const char* source, Stream* output)
 	for (size_t c = 0; c < Compiler::Functions.size(); c++) {
 		Chunk* chunk = &Compiler::Functions[c]->Chunk;
 		chunk->OpcodeCount = 0;
-		for (int offset = 0; offset < chunk->Count;) {
+		for (size_t offset = 0; offset < chunk->Count;) {
 			offset += Bytecode::GetTotalOpcodeSize(chunk->Code + offset);
 			chunk->OpcodeCount++;
 		}
@@ -4495,7 +4663,7 @@ void Compiler::Finish() {
 	if (AllLocals.size()) {
 		chunk->Locals = new vector<ChunkLocal>;
 
-		for (int i = 0; i < AllLocals.size(); i++) {
+		for (size_t i = 0; i < AllLocals.size(); i++) {
 			Local srcLocal = AllLocals[i];
 			if (srcLocal.Index < 0) {
 				continue;
@@ -4503,7 +4671,7 @@ void Compiler::Finish() {
 
 			Token nameToken = srcLocal.Name;
 			Uint32 position = 0;
-			if (i >= Function->Arity + 1) {
+			if ((int)i >= Function->Arity + 1) {
 				position = (Uint32)((nameToken.Pos & 0xFFFF) << 16 | (nameToken.Line & 0xFFFF));
 			}
 

@@ -39,9 +39,11 @@ bool Scene::Loaded = false;
 bool Scene::Initializing = false;
 bool Scene::NeedEntitySort = false;
 int Scene::TileAnimationEnabled = 1;
+bool Scene::RefreshTileAnimations = false;
+bool Scene::RefreshTileSprites = false;
 
 // Layering variables
-vector<SceneLayer> Scene::Layers;
+vector<SceneLayer*> Scene::Layers;
 bool Scene::AnyLayerTileChange = false;
 int Scene::PriorityPerLayer = 0;
 DrawGroupList** Scene::PriorityLists = nullptr;
@@ -52,11 +54,13 @@ int Scene::ShowObjectRegions = 0;
 bool Scene::UseRenderRegions = true;
 
 // Property variables
-HashMap<Property>* Scene::Properties = NULL;
+PropertyMap* Scene::Properties = NULL;
 
 // Object variables
 OrderedHashMap<ObjectList*>* Scene::ObjectLists = NULL;
 HashMap<ObjectRegistry*>* Scene::ObjectRegistries = NULL;
+ObjectRegistry* Scene::AllObjects = NULL;
+ObjectRegistry* Scene::OnScreenObjects = NULL;
 
 HashMap<ObjectList*>* Scene::StaticObjectLists = NULL;
 
@@ -76,11 +80,11 @@ Entity* Scene::ObjectLast = NULL;
 // Tile variables
 vector<Tileset> Scene::Tilesets;
 vector<TileSpriteInfo> Scene::TileSpriteInfos;
-int Scene::TileCount = 0;
+size_t Scene::TileCount = 0;
 int Scene::TileWidth = 16;
 int Scene::TileHeight = 16;
-int Scene::BaseTileCount = 0;
-int Scene::BaseTilesetCount = 0;
+size_t Scene::BaseTileCount = 0;
+size_t Scene::BaseTilesetCount = 0;
 bool Scene::TileCfgLoaded = false;
 vector<TileConfig*> Scene::TileCfg;
 Uint16 Scene::EmptyTile = 0x000;
@@ -114,6 +118,7 @@ int Scene::CurrentSceneInList;
 char Scene::CurrentFolder[256];
 char Scene::CurrentID[256];
 char Scene::CurrentResourceFolder[256];
+char Scene::PreviousResourceFolder[256];
 char Scene::CurrentCategory[256];
 int Scene::ActiveCategory;
 
@@ -127,7 +132,6 @@ vector<ResourceType*> Scene::SoundList;
 vector<ResourceType*> Scene::MusicList;
 vector<ResourceType*> Scene::ModelList;
 vector<ResourceType*> Scene::MediaList;
-vector<GameTexture*> Scene::TextureList;
 vector<Animator*> Scene::AnimatorList;
 
 Entity* StaticObject = NULL;
@@ -147,13 +151,15 @@ Entity* Scene::CollisionEntity = NULL;
 CollisionSensor Scene::Sensors[6];
 float Scene::CollisionMinimumDistance = 14.0f;
 int Scene::LowCollisionTolerance = 8;
-int Scene::HighCollisionTolerance = 14;
+int Scene::HighCollisionTolerance = 15;
 int Scene::FloorAngleTolerance = 0x20;
 int Scene::WallAngleTolerance = 0x20;
 int Scene::RoofAngleTolerance = 0x20;
 bool Scene::ShowHitboxes = false;
 int Scene::ViewableHitboxCount = 0;
 std::vector<ViewableHitbox> Scene::ViewableHitboxList;
+bool Scene::ShowSensors = false;
+std::vector<ViewableSensor> Scene::ViewableSensorList;
 
 void ObjectList_CallLoads(Uint32 key, ObjectList* list) {
 	// This is called before object lists are cleared, so we need
@@ -162,13 +168,13 @@ void ObjectList_CallLoads(Uint32 key, ObjectList* list) {
 		return;
 	}
 
-	Application::GlobalScriptManager->CallFunction(list->LoadFunctionName.c_str());
+	Application::GlobalScriptManager->CallGlobalFunction(list->LoadFunctionName.c_str());
 }
 void ObjectList_CallUpdateFunction(ObjectList* list, const char* functionName) {
 	if (list->Activity == ACTIVE_ALWAYS ||
 		(list->Activity == ACTIVE_NORMAL && !Scene::Paused) ||
 		(list->Activity == ACTIVE_PAUSED && Scene::Paused)) {
-		Application::GlobalScriptManager->CallFunction(functionName);
+		Application::GlobalScriptManager->CallGlobalFunction(functionName);
 	}
 }
 void ObjectList_CallGlobalUpdates(Uint32, ObjectList* list) {
@@ -178,17 +184,18 @@ void ObjectList_CallGlobalFixedUpdates(Uint32, ObjectList* list) {
 	ObjectList_CallUpdateFunction(list, list->GlobalFixedUpdateFunctionName.c_str());
 }
 bool CanUpdateEntity(Entity* ent) {
-	if (Scene::Paused && ent->Pauseable && ent->Activity != ACTIVE_PAUSED &&
-		ent->Activity != ACTIVE_ALWAYS) {
+	if (!ent->Active) {
 		return false;
 	}
-	if (!ent->Active) {
+
+	if (Scene::Paused && ent->Pauseable && ent->Activity != ACTIVE_PAUSED &&
+		ent->Activity != ACTIVE_ALWAYS) {
 		return false;
 	}
 
 	return true;
 }
-void DetermineEntityIsOnScreen(Entity* ent) {
+bool Scene::DetermineEntityIsOnScreen(Entity* ent) {
 	bool onScreenX = false;
 	bool onScreenY = false;
 
@@ -215,24 +222,21 @@ void DetermineEntityIsOnScreen(Entity* ent) {
 		entY2 = ent->Y + ent->OnScreenHitboxH * 0.5f;
 	}
 
-	ent->InRange = false;
-
 	switch (ent->Activity) {
-	default:
 	case ACTIVE_DISABLED:
+		return ent->InRange;
+
 	case ACTIVE_NEVER:
 	case ACTIVE_PAUSED:
-		break;
+		return false;
 
 	case ACTIVE_ALWAYS:
 	case ACTIVE_NORMAL:
-		ent->InRange = true;
-		break;
+		return true;
 
 	case ACTIVE_BOUNDS:
 		if (onScreenX && onScreenY) {
-			ent->InRange = true;
-			break;
+			return true;
 		}
 
 		for (int i = 0; i < MAX_SCENE_VIEWS; i++) {
@@ -252,16 +256,14 @@ void DetermineEntityIsOnScreen(Entity* ent) {
 			}
 
 			if (onScreenX && onScreenY) {
-				ent->InRange = true;
-				break;
+				return true;
 			}
 		}
 		break;
 
 	case ACTIVE_XBOUNDS:
 		if (onScreenX) {
-			ent->InRange = true;
-			break;
+			return true;
 		}
 
 		for (int i = 0; i < MAX_SCENE_VIEWS; i++) {
@@ -271,16 +273,14 @@ void DetermineEntityIsOnScreen(Entity* ent) {
 
 			if (entX2 >= Scene::Views[i].X &&
 				entX1 < Scene::Views[i].X + Scene::Views[i].GetScaledWidth()) {
-				ent->InRange = true;
-				break;
+				return true;
 			}
 		}
 		break;
 
 	case ACTIVE_YBOUNDS:
 		if (onScreenY) {
-			ent->InRange = true;
-			break;
+			return true;
 		}
 
 		for (int i = 0; i < MAX_SCENE_VIEWS; i++) {
@@ -290,32 +290,35 @@ void DetermineEntityIsOnScreen(Entity* ent) {
 
 			if (entY2 >= Scene::Views[i].Y &&
 				entY1 < Scene::Views[i].Y + Scene::Views[i].GetScaledHeight()) {
-				ent->InRange = true;
-				break;
+				return true;
 			}
 		}
 		break;
 
 	case ACTIVE_RBOUNDS:
-		if (onScreenX || onScreenY) {
-			ent->InRange = true;
-			break;
+		if (ent->OnScreenHitboxW == 0.0f) {
+			return true;
 		}
 
 		for (int v = 0; v < MAX_SCENE_VIEWS; v++) {
 			if (!Scene::Views[v].Active) {
 				continue;
 			}
-			float sx = abs(ent->X - Scene::Views[v].X);
-			float sy = abs(ent->Y - Scene::Views[v].Y);
 
-			if (sx * sx + sy * sy <= ent->OnScreenHitboxW) {
-				ent->InRange = true;
-				break;
+			float halfWidth = Scene::Views[v].GetScaledWidth() * 0.5f;
+			float halfHeight = Scene::Views[v].GetScaledHeight() * 0.5f;
+			Sint64 sx = (Sint64)fabs(ent->X - (Scene::Views[v].X + halfWidth));
+			Sint64 sy = (Sint64)fabs(ent->Y - (Scene::Views[v].Y + halfHeight));
+			Sint64 range = (Sint64)ent->OnScreenHitboxW + ((Sint64)halfWidth << 16);
+
+			if (sx * sx + sy * sy <= range) {
+				return true;
 			}
 		}
 		break;
 	}
+
+	return false;
 }
 void UpdateObjectEarly(Entity* ent) {
 	if (!CanUpdateEntity(ent)) {
@@ -332,37 +335,44 @@ void UpdateObjectEarly(Entity* ent) {
 		ent->List->Performance.EarlyUpdate.DoAverage(elapsed);
 	}
 }
-void UpdateObject(Entity* ent) {
-	if (!CanUpdateEntity(ent)) {
+void CheckObjectOnScreen(Entity* ent) {
+	if (!ent->Active) {
 		return;
 	}
 
-	DetermineEntityIsOnScreen(ent);
+	bool onScreen = Scene::DetermineEntityIsOnScreen(ent);
 
-	if (ent->InRange) {
-		double elapsed = Clock::GetTicks();
-
-		ent->OnScreen = true;
-
-		ent->Update();
-
-		elapsed = Clock::GetTicks() - elapsed;
-
-		if (ent->List) {
-			ent->List->Performance.Update.DoAverage(elapsed);
-		}
-
-		ent->WasOffScreen = false;
+	if (onScreen) {
+		Scene::OnScreenObjects->Add(ent);
 	}
 	else {
-		ent->OnScreen = false;
 		ent->WasOffScreen = true;
 	}
+
+	ent->OnScreen = ent->InRange = onScreen;
+}
+void UpdateObject(Entity* ent) {
+	if (!CanUpdateEntity(ent) || !ent->OnScreen) {
+		return;
+	}
+
+	double elapsed = Clock::GetTicks();
+
+	ent->Update();
+
+	elapsed = Clock::GetTicks() - elapsed;
+
+	if (ent->List) {
+		ent->List->Performance.Update.DoAverage(elapsed);
+	}
+
+	ent->WasOffScreen = false;
 
 	ent->CheckDrawGroupChanges();
 	ent->CheckDepthChanges();
 }
 void UpdateObjectLate(Entity* ent) {
+	// Activity can change after Update, so this should call CanUpdateEntity again.
 	if (!CanUpdateEntity(ent) || !ent->OnScreen) {
 		return;
 	}
@@ -394,36 +404,27 @@ void FixedUpdateObjectEarly(Entity* ent) {
 	}
 }
 void FixedUpdateObject(Entity* ent) {
-	if (!CanUpdateEntity(ent)) {
+	if (!CanUpdateEntity(ent) || !ent->OnScreen) {
 		return;
 	}
 
-	DetermineEntityIsOnScreen(ent);
+	double elapsed = Clock::GetTicks();
 
-	if (ent->InRange) {
-		double elapsed = Clock::GetTicks();
+	ent->FixedUpdate();
 
-		ent->OnScreen = true;
+	elapsed = Clock::GetTicks() - elapsed;
 
-		ent->FixedUpdate();
-
-		elapsed = Clock::GetTicks() - elapsed;
-
-		if (ent->List) {
-			ent->List->Performance.Update.DoAverage(elapsed);
-		}
-
-		ent->WasOffScreen = false;
+	if (ent->List) {
+		ent->List->Performance.Update.DoAverage(elapsed);
 	}
-	else {
-		ent->OnScreen = false;
-		ent->WasOffScreen = true;
-	}
+
+	ent->WasOffScreen = false;
 
 	ent->CheckDrawGroupChanges();
 	ent->CheckDepthChanges();
 }
 void FixedUpdateObjectLate(Entity* ent) {
+	// Activity can change after FixedUpdate, so this should call CanUpdateEntity again.
 	if (!CanUpdateEntity(ent) || !ent->OnScreen) {
 		return;
 	}
@@ -544,6 +545,16 @@ void Scene::AddToScene(Entity* obj) {
 		obj->PrevSceneEntity = prevObj;
 	}
 
+	if (!Initializing) {
+		obj->OnScreen = Scene::DetermineEntityIsOnScreen(obj);
+
+		if (obj->OnScreen) {
+			Scene::OnScreenObjects->Add(obj);
+		}
+
+		obj->InRange = obj->OnScreen;
+	}
+
 	Scene::ObjectCount++;
 }
 void Scene::RemoveFromScene(Entity* obj) {
@@ -576,6 +587,14 @@ void Scene::RemoveObject(Entity* obj) {
 		Scene::ObjectRegistries->WithAll([obj](Uint32, ObjectRegistry* registry) -> void {
 			registry->Remove(obj);
 		});
+	}
+
+	// Remove from AllObjects
+    Scene::AllObjects->Remove(obj);
+
+	// Remove from OnScreenObjects
+	if (obj->OnScreen) {
+		Scene::OnScreenObjects->Remove(obj);
 	}
 
 	// Remove from draw groups
@@ -659,7 +678,6 @@ void Scene::SetCurrent(const char* categoryName, const char* sceneName) {
 		return;
 	}
 
-	SceneListCategory& category = SceneInfo::Categories[categoryID];
 	Scene::ActiveCategory = categoryID;
 
 	int entryID = SceneInfo::GetEntryID(categoryID, sceneName);
@@ -688,12 +706,7 @@ void Scene::SetInfoFromCurrentID() {
 		Scene::CurrentFolder[0] = '\0';
 	}
 
-	if (scene.ResourceFolder != nullptr) {
-		strcpy(Scene::CurrentResourceFolder, scene.ResourceFolder);
-	}
-	else {
-		Scene::CurrentResourceFolder[0] = '\0';
-	}
+	// Resource folder and filter are set in Scene::LoadScene
 }
 
 // Scene Lifecycle
@@ -719,11 +732,12 @@ void Scene::Init() {
 		Scene::Views[i].Height = Application::WindowHeight;
 		Scene::Views[i].OutputWidth = Application::WindowWidth;
 		Scene::Views[i].OutputHeight = Application::WindowHeight;
+		Scene::Views[i].AspectMode = ASPECTMODE_FIT;
 		Scene::Views[i].Stride = Math::CeilPOT(Scene::Views[i].Width);
 		Scene::Views[i].FOV = 45.0f;
 		Scene::Views[i].UsePerspective = false;
-		Scene::Views[i].DrawTarget = Graphics::CreateTexture(SDL_PIXELFORMAT_ARGB8888,
-			SDL_TEXTUREACCESS_TARGET,
+		Scene::Views[i].DrawTarget = Graphics::CreateTexture(Graphics::TextureFormat,
+			TextureAccess_RENDERTARGET,
 			Scene::Views[i].Width,
 			Scene::Views[i].Height);
 		Scene::Views[i].UseDrawTarget = true;
@@ -745,9 +759,18 @@ void Scene::InitObjectListsAndRegistries() {
 		Scene::ObjectRegistries =
 			new HashMap<ObjectRegistry*>(CombinedHash::EncryptData, 16);
 	}
+	if (Scene::AllObjects == NULL) {
+		Scene::AllObjects = new ObjectRegistry();
+	}
+	if (Scene::OnScreenObjects == NULL) {
+		Scene::OnScreenObjects = new ObjectRegistry();
+	}
 	if (Scene::StaticObjectLists == NULL) {
 		Scene::StaticObjectLists = new HashMap<ObjectList*>(CombinedHash::EncryptData, 4);
 	}
+
+	Scene::ObjectRegistries->Put(ALL_REGISTRY, Scene::AllObjects);
+	Scene::ObjectRegistries->Put(ONSCREEN_REGISTRY, Scene::OnScreenObjects);
 }
 
 void Scene::ResetPerf() {
@@ -760,21 +783,44 @@ void Scene::ResetPerf() {
 void Scene::FrameUpdate() {
 	// Clear debug hitboxes from the previous frame
 	ViewableHitboxList.clear();
+	ViewableSensorList.clear();
 
 	// Sort entities if needed
 	Scene::SortEntities();
 }
 void Scene::Update() {
+	// Clear AllObjects
+	Scene::AllObjects->Clear();
+	// Clear OnScreenObjects
+	Scene::OnScreenObjects->Clear();
+
+	// Call Scene.UpdateStart
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateStart");
+
 	// Call global updates
 	if (Scene::ObjectLists) {
 		Scene::ObjectLists->ForAllOrdered(ObjectList_CallGlobalUpdates);
 	}
 
-	// Early Update
+	// Call Scene.UpdateEarly
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateEarly");
+
+    // Early Update and populate AllObjects
 	for (Entity *ent = Scene::ObjectFirst, *next; ent; ent = next) {
 		next = ent->NextSceneEntity;
+
+		Scene::AllObjects->Add(ent);
+
 		UpdateObjectEarly(ent);
 	}
+
+	// Check if objects are on screen
+	for (Entity *ent = Scene::ObjectFirst; ent; ent = ent->NextSceneEntity) {
+		CheckObjectOnScreen(ent);
+	}
+
+	// Call Scene.Update
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "Update");
 
 	// Update objects
 	for (Entity *ent = Scene::ObjectFirst, *next; ent; ent = next) {
@@ -782,17 +828,36 @@ void Scene::Update() {
 		// it can still be used to point at the end of the loop.
 		next = ent->NextSceneEntity;
 
-		// Execute whatever on object
+		// Call "Update" on the object
 		UpdateObject(ent);
 	}
+
+	// Call Scene.UpdateLate
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateLate");
 
 	// Late Update
 	for (Entity *ent = Scene::ObjectFirst, *next; ent; ent = next) {
 		next = ent->NextSceneEntity;
 		UpdateObjectLate(ent);
 	}
+
+	// Call Scene.UpdateFinish
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateFinish");
 }
 void Scene::FixedUpdate() {
+	// Clear AllObjects
+	Scene::AllObjects->Clear();
+	// Clear OnScreenObjects
+	Scene::OnScreenObjects->Clear();
+
+	// Call Scene.FixedUpdateStart
+	if (!Application::UseFixedTimestep) {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdateStart");
+	}
+	else {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateStart");
+	}
+
 	// Animate tiles
 	Scene::RunTileAnimations();
 
@@ -803,10 +868,34 @@ void Scene::FixedUpdate() {
 				: ObjectList_CallGlobalFixedUpdates);
 	}
 
-	// Early Update
+	// Call Scene.FixedUpdateEarly
+	if (!Application::UseFixedTimestep) {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdateEarly");
+	}
+	else {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateEarly");
+	}
+
+    // Early Update and populate AllObjects
 	for (Entity *ent = Scene::ObjectFirst, *next; ent; ent = next) {
 		next = ent->NextSceneEntity;
+
+		Scene::AllObjects->Add(ent);
+
 		FixedUpdateObjectEarly(ent);
+	}
+
+	// Check if objects are on screen
+	for (Entity *ent = Scene::ObjectFirst; ent; ent = ent->NextSceneEntity) {
+		CheckObjectOnScreen(ent);
+	}
+
+	// Call Scene.FixedUpdate
+	if (!Application::UseFixedTimestep) {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdate");
+	}
+	else {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "Update");
 	}
 
 	// Update objects
@@ -815,8 +904,16 @@ void Scene::FixedUpdate() {
 		// it can still be used to point at the end of the loop.
 		next = ent->NextSceneEntity;
 
-		// Execute whatever on object
+		// Call "Update" or "FixedUpdate" on the object
 		FixedUpdateObject(ent);
+	}
+
+	// Call Scene.FixedUpdateLate
+	if (!Application::UseFixedTimestep) {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdateLate");
+	}
+	else {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateLate");
 	}
 
 	// Late Update
@@ -837,20 +934,53 @@ void Scene::FixedUpdate() {
 		Scene::Frame++;
 		Scene::ProcessSceneTimer();
 	}
+
+	// Call Scene.FixedUpdateFinish
+	if (!Application::UseFixedTimestep) {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdateFinish");
+	}
+	else {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateFinish");
+	}
 }
 void Scene::RunTileAnimations() {
+	if (Scene::RefreshTileSprites) {
+		for (Tileset& tileset : Scene::Tilesets) {
+			if (tileset.Sprite) {
+				tileset.Sprite->RefreshGraphicsID();
+			}
+		}
+
+		Scene::RefreshTileSprites = false;
+	}
+
 	if ((Scene::TileAnimationEnabled == 1 && !Scene::Paused) ||
 		Scene::TileAnimationEnabled == 2) {
 		for (Tileset& tileset : Scene::Tilesets) {
 			tileset.RunAnimations();
 		}
 	}
+
+	if (Scene::RefreshTileAnimations) {
+		for (size_t i = 0; i < Scene::Layers.size(); i++) {
+			if (Scene::Layers[i]->Type != SceneLayer::TYPE_TILE) {
+				continue;
+			}
+
+			TileLayer* tileLayer = (TileLayer*)Scene::Layers[i];
+			if (tileLayer->UsingTileBuffers) {
+				Graphics::RefreshLayerTileAnimations(tileLayer);
+			}
+		}
+
+		Scene::RefreshTileAnimations = false;
+	}
 }
 Tileset* Scene::GetTileset(int tileID) {
 	// TODO: Optimize this.
 	for (size_t i = Scene::Tilesets.size(); i > 0; i--) {
 		Tileset* tileset = &Scene::Tilesets[i - 1];
-		if (tileID >= tileset->StartTile) {
+		if (tileID >= (int)tileset->StartTile) {
 			return tileset;
 		}
 	}
@@ -921,21 +1051,28 @@ bool Scene::SetView(int viewIndex) {
 
 	Graphics::CurrentView = currentView;
 
-	if (currentView->UseDrawTarget && currentView->DrawTarget) {
+	if (currentView->IsUsingDrawTarget()) {
 		float view_w = currentView->Width;
 		float view_h = currentView->Height;
 		Texture* tar = currentView->DrawTarget;
 
 		size_t stride = currentView->Software ? (size_t)currentView->Stride : view_w;
-		if (tar->Width != stride || tar->Height != view_h) {
+		int format;
+		if (currentView->Software) {
+			format = TextureFormat_RGBA8888;
+		}
+		else {
+			format = Graphics::TextureFormat;
+		}
+		if (tar->Width != stride || tar->Height != view_h || tar->Format != format) {
 			Graphics::GfxFunctions = &Graphics::Internal;
-			Graphics::DisposeTexture(tar);
 			Graphics::SetTextureInterpolation(false);
-			currentView->DrawTarget = Graphics::CreateTexture(
-				SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, stride, view_h);
+			if (!Graphics::ReinitializeTexture(tar, format, tar->Access, stride, view_h)) {
+				return false;
+			}
 		}
 
-		if (!Graphics::SetRenderTarget(currentView->DrawTarget)) {
+		if (!Graphics::SetRenderTarget(tar)) {
 			return false;
 		}
 
@@ -985,7 +1122,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 	Texture* drawTarget = currentView->DrawTarget;
 
 	PERF_START(RenderSetupTime);
-	if (currentView->UseDrawTarget && drawTarget) {
+	if (currentView->IsUsingDrawTarget()) {
 		useDrawTarget = true;
 	}
 	else if (!currentView->Visible) {
@@ -1009,36 +1146,45 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 		viewPerf->RecreatedDrawTarget = true;
 	}
 
+	DrawGroupList* drawGroupList;
 	int viewRenderFlag = 1 << viewIndex;
+
+	std::vector<VMValue> args;
+	args.push_back(NULL_VAL);
 
 	// Adjust projection
 	PERF_START(ProjectionSetupTime);
-	SetupViewMatrices(currentView);
+	SetupViewMatrices(currentView, currentView->X, currentView->Y, currentView->Z);
 	PERF_END(ProjectionSetupTime);
 
 	// RenderEarly
 	PERF_START(ObjectRenderEarlyTime);
+	// Call Scene.RenderStart
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderStart");
 	for (int l = 0; l < Scene::PriorityPerLayer; l++) {
-		if (DEV_NoObjectRender) {
-			break;
-		}
-
-		DrawGroupList* drawGroupList = PriorityLists[l];
-		if (!drawGroupList) {
-			continue;
-		}
-
-		if (drawGroupList->NeedsSorting) {
-			drawGroupList->Sort();
-		}
-
 		Scene::CurrentDrawGroup = l;
 
-		for (Entity* ent : *drawGroupList->Entities) {
-			if (ent->Active) {
-				ent->RenderEarly();
+		// Call Scene.RenderEarlyDrawGroupStart
+		args[0] = INTEGER_VAL(Scene::CurrentDrawGroup);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderEarlyDrawGroupStart", args);
+
+		if (!DEV_NoObjectRender) {
+			drawGroupList = PriorityLists[l];
+			if (drawGroupList) {
+				if (drawGroupList->NeedsSorting) {
+					drawGroupList->Sort();
+				}
+
+				for (Entity* ent : *drawGroupList->Entities) {
+					if (ent->Active && ent->Activity != ACTIVE_NEVER) {
+						ent->RenderEarly();
+					}
+				}
 			}
 		}
+
+		// Call Scene.RenderEarlyDrawGroupFinish
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderEarlyDrawGroupFinish", args);
 	}
 	PERF_END(ObjectRenderEarlyTime);
 
@@ -1050,8 +1196,13 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 	float _vw = currentView->GetScaledWidth();
 	float _vh = currentView->GetScaledHeight();
 	double objectTimeTotal = 0.0;
-	DrawGroupList* drawGroupList;
 	for (int l = 0; l < Scene::PriorityPerLayer; l++) {
+		Scene::CurrentDrawGroup = l;
+
+		// Call Scene.RenderDrawGroupStart
+		args[0] = INTEGER_VAL(Scene::CurrentDrawGroup);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderDrawGroupStart", args);
+
 		if (DEV_NoObjectRender) {
 			goto DEV_NoTilesCheck;
 		}
@@ -1062,19 +1213,29 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 		float _oy;
 		float entX1, entX2;
 		float entY1, entY2;
+		bool texBlend;
 		objectTime = Clock::GetTicks();
-
-		Scene::CurrentDrawGroup = l;
 
 		drawGroupList = PriorityLists[l];
 		if (drawGroupList) {
 			for (Entity* ent : *drawGroupList->Entities) {
-				if (!ent->Active) {
+				if (!ent->Active || ent->Activity == ACTIVE_NEVER) {
 					continue;
 				}
 
 				_ox = ent->X - _vx;
 				_oy = ent->Y - _vy;
+
+				if (ent->Activity == ACTIVE_ALWAYS || ent->Activity == ACTIVE_NORMAL || (Scene::Paused && ent->Activity == ACTIVE_PAUSED))
+					goto DoCheckRender;
+
+				// A width-only or radius region can't be checked as a box
+				if (!Scene::UseRenderRegions && (ent->Activity == ACTIVE_XBOUNDS || ent->Activity == ACTIVE_RBOUNDS)) {
+					if (!ent->OnScreen) {
+						continue;
+					}
+					goto DoCheckRender;
+				}
 
 				if (Scene::UseRenderRegions) {
 					if (ent->RenderRegionLeft || ent->RenderRegionRight) {
@@ -1156,7 +1317,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 				}
 
 				// Show render region
-				if (showObjectRegions) {
+				if (showObjectRegions && Scene::UseRenderRegions) {
 					Graphics::SetBlendColor(0.0f, 0.0f, 1.0f, 0.5f);
 					Graphics::FillRectangle(entX1 + _vx,
 						entY1 + _vy,
@@ -1214,45 +1375,49 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 
 	DEV_NoTilesCheck:
 		if (DEV_NoTiles) {
-			continue;
-		}
-
-		if (Scene::Tilesets.size() == 0) {
-			continue;
+			goto finish_tile_render;
 		}
 
 		if ((Scene::TileViewRenderFlag & viewRenderFlag) == 0) {
-			continue;
+			goto finish_tile_render;
 		}
 
-		bool texBlend = Graphics::TextureBlend;
+		texBlend = Graphics::TextureBlend;
 		for (size_t li = 0; li < Layers.size(); li++) {
-			SceneLayer* layer = &Layers[li];
+			SceneLayer* layer = Layers[li];
 			// Skip layer tile render if already rendered
-			if (layer->DrawGroup != l) {
+			if (layer->GetDrawGroupInView(viewIndex) != l) {
 				continue;
 			}
 
 			// Draw Tiles
-			if (layer->Visible) {
+			if (layer->IsVisibleInView(viewIndex)) {
 				PERF_START(LayerTileRenderTime[li]);
 
-				Graphics::TextureBlend = layer->Blending;
+				Graphics::TextureBlend = layer->UseBlending;
 				if (Graphics::TextureBlend) {
 					Graphics::SetBlendColor(1.0, 1.0, 1.0, layer->Opacity);
 					Graphics::SetBlendMode(layer->BlendMode);
 				}
 				else {
 					Graphics::SetBlendColor(1.0, 1.0, 1.0, 1.0);
+					Graphics::SetBlendMode(BlendMode_NORMAL);
 				}
 
 				Graphics::DrawSceneLayer(layer, currentView, (int)li, true);
+
+				Graphics::SetBlendColor(1.0, 1.0, 1.0, 1.0);
+				Graphics::SetBlendMode(BlendMode_NORMAL);
 				Graphics::ClearClip();
 
 				PERF_END(LayerTileRenderTime[li]);
 			}
 		}
 		Graphics::TextureBlend = texBlend;
+
+	finish_tile_render:
+		// Call Scene.RenderDrawGroupFinish
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderDrawGroupFinish", args);
 	}
 	if (viewPerf) {
 		viewPerf->ObjectRenderTime = objectTimeTotal;
@@ -1261,21 +1426,35 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 	// RenderLate
 	PERF_START(ObjectRenderLateTime);
 	for (int l = 0; l < Scene::PriorityPerLayer; l++) {
-		if (DEV_NoObjectRender) {
-			break;
-		}
-
 		Scene::CurrentDrawGroup = l;
 
-		DrawGroupList* drawGroupList = PriorityLists[l];
-		if (drawGroupList) {
-			for (Entity* ent : *drawGroupList->Entities) {
-				if (ent->Active) {
-					ent->RenderLate();
+		// Call Scene.RenderLateDrawGroupStart
+		args[0] = INTEGER_VAL(Scene::CurrentDrawGroup);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderLateDrawGroupStart", args);
+
+		if (!DEV_NoObjectRender) {
+			drawGroupList = PriorityLists[l];
+			if (drawGroupList) {
+				if (drawGroupList->NeedsSorting) {
+					drawGroupList->Sort();
+				}
+
+				for (Entity* ent : *drawGroupList->Entities) {
+					if (ent->Active && ent->Activity != ACTIVE_NEVER) {
+						ent->RenderLate();
+					}
 				}
 			}
 		}
+
+		// Call Scene.RenderLateDrawGroupFinish
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderLateDrawGroupFinish", args);
 	}
+	// Call Scene.RenderFinish
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderFinish");
+
+	DrawDebugHitboxes();
+	DrawDebugSensors();
 	Scene::CurrentDrawGroup = -1;
 	PERF_END(ObjectRenderLateTime);
 
@@ -1291,14 +1470,14 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 	}
 }
 
-void Scene::SetupViewMatrices(View* currentView) {
+void Scene::SetupViewMatrices(View* currentView, float viewX, float viewY, float viewZ) {
 	Matrix4x4::Identity(currentView->ViewMatrix);
 
 	if (currentView->UsePerspective) {
-		Scene::SetupView3D(currentView);
+		Scene::SetupView3D(currentView, viewX, viewY, viewZ);
 	}
 	else {
-		Scene::SetupView2D(currentView);
+		Scene::SetupView2D(currentView, viewX, viewY, viewZ);
 	}
 
 	Matrix4x4::Copy(Graphics::ViewMatrix, currentView->ViewMatrix);
@@ -1306,9 +1485,9 @@ void Scene::SetupViewMatrices(View* currentView) {
 	Graphics::UpdateProjectionMatrix();
 }
 
-void Scene::SetupView2D(View* currentView) {
+void Scene::SetupView2D(View* currentView, float viewX, float viewY, float viewZ) {
 	Graphics::UpdateOrtho(currentView->Width, currentView->Height);
-	if (!currentView->UseDrawTarget) {
+	if (!(currentView->UseDrawTarget || currentView->Software)) {
 		Graphics::UpdateOrthoFlipped(currentView->Width, currentView->Height);
 	}
 
@@ -1362,20 +1541,16 @@ void Scene::SetupView2D(View* currentView) {
 	}
 
 	// Translate
-	float cx = currentView->X;
-	float cy = currentView->Y;
-	float cz = currentView->Z;
-
 	if (!isScaled && !isRotated) {
-		cx = std::floor(cx);
-		cy = std::floor(cy);
-		cz = std::floor(cz);
+		viewX = std::floor(viewX);
+		viewY = std::floor(viewY);
+		viewZ = std::floor(viewZ);
 	}
 
-	Matrix4x4::Translate(currentView->ViewMatrix, currentView->ViewMatrix, -cx, -cy, -cz);
+	Matrix4x4::Translate(currentView->ViewMatrix, currentView->ViewMatrix, -viewX, -viewY, -viewZ);
 }
 
-void Scene::SetupView3D(View* currentView) {
+void Scene::SetupView3D(View* currentView, float viewX, float viewY, float viewZ) {
 	Graphics::UpdatePerspective(currentView->FOV,
 		currentView->Width / currentView->Height,
 		currentView->NearPlane,
@@ -1411,9 +1586,9 @@ void Scene::SetupView3D(View* currentView) {
 	// Translate
 	Matrix4x4::Translate(currentView->ViewMatrix,
 		currentView->ViewMatrix,
-		-currentView->X,
-		-currentView->Y,
-		-currentView->Z);
+		-viewX,
+		-viewY,
+		-viewZ);
 }
 
 void Scene::Render() {
@@ -1440,6 +1615,8 @@ void Scene::Render() {
 	SDL2Renderer::GetMetalSize(&ren_w, &ren_h);
 #endif
 
+	bool isFullscreen = Application::GetWindowFullscreen();
+
 	int viewCount = Scene::ViewsActive;
 	for (int i = 0; i < viewCount; i++) {
 		int viewIndex = ViewRenderList[i];
@@ -1451,7 +1628,7 @@ void Scene::Render() {
 		Scene::RenderView(viewIndex, true);
 
 		double renderFinishTime = Clock::GetTicks();
-		if (currentView->UseDrawTarget && currentView->DrawTarget) {
+		if (currentView->IsUsingDrawTarget()) {
 			Graphics::SetRenderTarget(NULL);
 			if (currentView->Visible) {
 				Matrix4x4::Identity(Graphics::ViewMatrix);
@@ -1462,35 +1639,31 @@ void Scene::Render() {
 				float out_x = 0.0f;
 				float out_y = 0.0f;
 				float out_w = 0.0f, out_h = 0.0f;
-				float scale = 1.f;
-				// bool needClip = false;
-				int aspectMode = (viewCount > 1) ? 3 : 1;
-				switch (aspectMode) {
+				switch (currentView->AspectMode) {
+				// None
+				case ASPECTMODE_NONE:
+					out_x = currentView->OutputX;
+					out_y = currentView->OutputY;
+					out_w = currentView->OutputWidth;
+					out_h = currentView->OutputHeight;
+
+					if (!isFullscreen) {
+						float scale = Application::WindowScale;
+						out_x *= scale;
+						out_y *= scale;
+						out_w *= scale;
+						out_h *= scale;
+					}
+					break;
 				// Stretch
-				case 0:
+				case ASPECTMODE_STRETCH:
 					out_w = win_w;
 					out_h = win_h;
 					break;
 				// Fit to aspect ratio
-				case 1:
+				// This is the default.
+				case ASPECTMODE_FIT:
 					if (win_w / currentView->Width <
-						win_h / currentView->Height) {
-						out_w = win_w;
-						out_h = win_w * currentView->Height /
-							currentView->Width;
-					}
-					else {
-						out_w = win_h * currentView->Width /
-							currentView->Height;
-						out_h = win_h;
-					}
-					out_x = (win_w - out_w) * 0.5f / scale;
-					out_y = (win_h - out_h) * 0.5f / scale;
-					// needClip = true;
-					break;
-				// Fill to aspect ratio
-				case 2:
-					if (win_w / currentView->Width >
 						win_h / currentView->Height) {
 						out_w = win_w;
 						out_h = win_w * currentView->Height /
@@ -1504,20 +1677,21 @@ void Scene::Render() {
 					out_x = (win_w - out_w) * 0.5f;
 					out_y = (win_h - out_h) * 0.5f;
 					break;
-				// Splitscreen
-				case 3:
-					out_x = (currentView->OutputX /
-							(float)Application::WindowWidth) *
-						win_w;
-					out_y = (currentView->OutputY /
-							(float)Application::WindowHeight) *
-						win_h;
-					out_w = (currentView->OutputWidth /
-							(float)Application::WindowWidth) *
-						win_w;
-					out_h = (currentView->OutputHeight /
-							(float)Application::WindowHeight) *
-						win_h;
+				// Fill to aspect ratio
+				case ASPECTMODE_FILL:
+					if (win_w / currentView->Width >
+						win_h / currentView->Height) {
+						out_w = win_w;
+						out_h = win_w * currentView->Height /
+							currentView->Width;
+					}
+					else {
+						out_w = win_h * currentView->Width /
+							currentView->Height;
+						out_h = win_h;
+					}
+					out_x = (win_w - out_w) * 0.5f;
+					out_y = (win_h - out_h) * 0.5f;
 					break;
 				}
 
@@ -1560,6 +1734,13 @@ void Scene::AfterScene() {
 	bool& doRestart = Scene::DoRestart;
 
 	if (Scene::NextScene[0]) {
+		// Call Scene.OnChange
+		std::vector<VMValue> args;
+		if (Application::GlobalScriptManager->Lock()) {
+			args.push_back(OBJECT_VAL(Application::GlobalScriptManager->CopyString(Scene::NextScene)));
+		}
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "OnChange", args);
+
 		Application::GlobalScriptManager->ForceGarbageCollection(true);
 
 		Scene::LoadScene(Scene::NextScene);
@@ -1714,7 +1895,12 @@ void Scene::Restart() {
 	if (Scene::AnyLayerTileChange) {
 		// Copy backup tiles into main tiles
 		for (int l = 0; l < (int)Layers.size(); l++) {
-			memcpy(Layers[l].Tiles, Layers[l].TilesBackup, Layers[l].DataSize);
+			if (Layers[l]->Type != SceneLayer::TYPE_TILE) {
+				continue;
+			}
+
+			TileLayer* layer = (TileLayer*)Layers[l];
+			memcpy(layer->Tiles, layer->TilesBackup, layer->DataSize);
 		}
 		Scene::AnyLayerTileChange = false;
 	}
@@ -1737,6 +1923,12 @@ void Scene::Restart() {
 		});
 	}
 
+	// Clear AllObjects
+	Scene::AllObjects->Clear();
+
+	// Clear OnScreenObjects
+	Scene::OnScreenObjects->Clear();
+
 	// Dispose of all dynamic objects
 	Scene::RemoveNonPersistentObjects(
 		&Scene::DynamicObjectFirst, &Scene::DynamicObjectLast, &Scene::DynamicObjectCount);
@@ -1745,12 +1937,7 @@ void Scene::Restart() {
 		while (Scene::Tilesets.size() > Scene::BaseTilesetCount) {
 			size_t i = Scene::Tilesets.size() - 1;
 
-			if (Scene::Tilesets[i].Sprite) {
-				delete Scene::Tilesets[i].Sprite;
-			}
-			if (Scene::Tilesets[i].Filename) {
-				Memory::Free(Scene::Tilesets[i].Filename);
-			}
+			Scene::Tilesets[i].Dispose();
 
 			Scene::Tilesets.erase(Scene::Tilesets.begin() + i);
 		}
@@ -1762,6 +1949,10 @@ void Scene::Restart() {
 	}
 
 	// Restart tile animations
+	for (size_t i = 0; i < Scene::TileSpriteInfos.size(); i++) {
+		Scene::TileSpriteInfos[i].IsAnimated = false;
+	}
+
 	for (Tileset& tileset : Scene::Tilesets) {
 		tileset.RestartAnimations();
 	}
@@ -1835,9 +2026,34 @@ void Scene::Restart() {
 		}
 	});
 
+	// Make layer tile buffers
+	if (Graphics::LayerTileBufferingEnabled) {
+		for (int l = 0; l < (int)Layers.size(); l++) {
+			Graphics::MakeLayerTileBuffers(Layers[l]);
+		}
+	}
+
+	Scene::RefreshTileAnimations = false;
+
 	FinishLoad();
 }
 void Scene::FinishLoad() {
+	// Call Scene.OnLoad or Scene.OnRestart
+	std::vector<VMValue> args;
+	if (Scene::CurrentScene[0] && Application::GlobalScriptManager->Lock()) {
+		args.push_back(OBJECT_VAL(Application::GlobalScriptManager->CopyString(Scene::CurrentScene)));
+	}
+	else {
+		args.push_back(NULL_VAL);
+	}
+
+	if (Scene::Loaded) {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "OnRestart", args);
+	}
+	else {
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "OnLoad", args);
+	}
+
 	// Run "OnSceneLoad" or "OnSceneRestart" on all objects
 	Scene::IterateAll(Scene::ObjectFirst, [](Entity* ent) -> void {
 		if (Scene::Loaded) {
@@ -1888,29 +2104,6 @@ void Scene::RemoveNonPersistentObjects(Entity** first, Entity** last, int* count
 		}
 	}
 }
-void Scene::DeleteAllObjects() {
-	// Dispose and clear Static objects
-	Scene::DeleteObjects(
-		&Scene::StaticObjectFirst, &Scene::StaticObjectLast, &Scene::StaticObjectCount);
-
-	// Dispose and clear Dynamic objects
-	Scene::DeleteObjects(
-		&Scene::DynamicObjectFirst, &Scene::DynamicObjectLast, &Scene::DynamicObjectCount);
-
-	// Clear lists
-	if (Scene::ObjectLists) {
-		Scene::ObjectLists->ForAll([](Uint32, ObjectList* list) -> void {
-			list->Clear();
-		});
-	}
-
-	// Clear registries
-	if (Scene::ObjectRegistries) {
-		Scene::ObjectRegistries->ForAll([](Uint32, ObjectRegistry* registry) -> void {
-			registry->Clear();
-		});
-	}
-}
 void Scene::Unload() {
 	// Remove non-persistent objects from lists
 	if (Scene::ObjectLists) {
@@ -1934,6 +2127,16 @@ void Scene::Unload() {
 		});
 	}
 
+	// Clear AllObjects
+	if (Scene::AllObjects) {
+		Scene::AllObjects->Clear();
+	}
+
+	// Clear OnScreenObjects
+	if (Scene::OnScreenObjects) {
+		Scene::OnScreenObjects->Clear();
+	}
+
 	// Dispose of resources in SCOPE_SCENE
 	Scene::DisposeInScope(SCOPE_SCENE);
 
@@ -1953,7 +2156,8 @@ void Scene::Unload() {
 
 	// Dispose of layers
 	for (size_t i = 0; i < Scene::Layers.size(); i++) {
-		Scene::Layers[i].Dispose();
+		Graphics::DeleteLayerTileBuffers(Scene::Layers[i]);
+		delete Scene::Layers[i];
 	}
 	Scene::Layers.clear();
 
@@ -1962,9 +2166,6 @@ void Scene::Unload() {
 
 	// Dispose of properties
 	if (Scene::Properties) {
-		Scene::Properties->ForAll([](Uint32, Property property) -> void {
-			Property::Delete(property);
-		});
 		delete Scene::Properties;
 	}
 	Scene::Properties = NULL;
@@ -1973,7 +2174,8 @@ void Scene::Unload() {
 	Scene::FreePriorityLists();
 
 	for (size_t i = 0; i < Scene::Layers.size(); i++) {
-		Scene::Layers[i].Dispose();
+		Graphics::DeleteLayerTileBuffers(Scene::Layers[i]);
+		delete Scene::Layers[i];
 	}
 	Scene::Layers.clear();
 
@@ -2004,6 +2206,11 @@ void Scene::LoadScene(const char* sceneFilename) {
 
 	Scene::Prepare();
 
+    // Clear the existing palette index lines
+	memset(Graphics::PaletteIndexLines, 0, sizeof(Graphics::PaletteIndexLines));
+	Graphics::PaletteIndexLinesUpdated = true;
+	Graphics::UsePaletteIndexLines = false;
+
 	if (sceneFilename == nullptr || sceneFilename[0] == '\0') {
 		return;
 	}
@@ -2021,6 +2228,22 @@ void Scene::LoadScene(const char* sceneFilename) {
 	}
 
 	StringUtils::Copy(Scene::CurrentScene, filename, sizeof Scene::CurrentScene);
+
+	if (SceneInfo::IsEntryValid(Scene::ActiveCategory, Scene::CurrentSceneInList)) {
+		StringUtils::Copy(Scene::PreviousResourceFolder, Scene::CurrentResourceFolder, sizeof Scene::PreviousResourceFolder);
+
+		std::string nextResourceFolder = SceneInfo::GetResourceFolder(Scene::ActiveCategory, Scene::CurrentSceneInList);
+		if (!nextResourceFolder.empty()) {
+			StringUtils::Copy(Scene::CurrentResourceFolder, nextResourceFolder.c_str(), sizeof Scene::CurrentResourceFolder);
+		}
+		else {
+			Scene::CurrentResourceFolder[0] = '\0';
+		}
+	}
+
+	if (strcmp(Scene::PreviousResourceFolder, Scene::CurrentResourceFolder)) {
+		Scene::DisposeInScope(SCOPE_GROUP);
+	}
 
 	Scene::Filter = SceneInfo::GetFilter(Scene::ActiveCategory, Scene::CurrentSceneInList);
 
@@ -2066,7 +2289,7 @@ void Scene::ReadSceneFile(const char* filename) {
 			if (StringUtils::StrCaseStr(filename, ".bin")) {
 				RSDKSceneReader::Read(filename, pathParent);
 			}
-			else if (StringUtils::StrCaseStr(filename, ".hcsn")) {
+			else if (StringUtils::StrCaseStr(filename, ".hscn")) {
 				HatchSceneReader::Read(filename, pathParent);
 			}
 			else {
@@ -2086,6 +2309,27 @@ void Scene::ReadSceneFile(const char* filename) {
 	else {
 		Log::Print(Log::LOG_ERROR, "Couldn't open file '%s'!", filename);
 	}
+}
+
+bool Scene::ChangeFromPath(const char* path, int filter) {
+	for (size_t i = 0; i < SceneInfo::Categories.size(); i++) {
+		SceneListCategory& category = SceneInfo::Categories[i];
+
+		for (size_t j = 0; j < category.Entries.size(); j++) {
+			SceneListEntry& scene = category.Entries[j];
+
+			if (!strcmp(path, SceneInfo::GetFilename(i, j).c_str())) {
+				if (filter != -1 && !(scene.Filter & filter)) {
+					continue;
+				}
+
+				Scene::SetCurrent(category.Name, scene.Name);
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 void Scene::ProcessSceneTimer() {
@@ -2163,7 +2407,7 @@ Entity* Scene::SpawnObject(const char* objectName, float x, float y) {
 Entity* Scene::TrySpawnObject(ObjectList* list, float x, float y) {
 	try {
 		return Scene::SpawnObject(list, x, y);
-	} catch (const std::runtime_error& error) {
+	} catch (const std::runtime_error&) {
 		return nullptr;
 	}
 }
@@ -2172,7 +2416,7 @@ Entity* Scene::TrySpawnObject(ObjectList* list, float x, float y) {
 Entity* Scene::TrySpawnObject(const char* objectName, float x, float y) {
 	try {
 		return Scene::SpawnObject(objectName, x, y);
-	} catch (const std::runtime_error& error) {
+	} catch (const std::runtime_error&) {
 		return nullptr;
 	}
 }
@@ -2188,7 +2432,7 @@ ObjectList* Scene::NewObjectList(const char* objectName) {
 
 	// The above must have loaded the given scripted class if there is one.
 	// If there is still no class, then it doesn't exist natively or script-side.
-	if (!manager->GetObjectClass(objectName)) {
+	if (!manager->GetClass(objectName)) {
 		return nullptr;
 	}
 #endif
@@ -2232,6 +2476,11 @@ void Scene::AddStaticClass() {
 	StaticObject = obj;
 }
 void Scene::CallGameStart() {
+	ObjClass* klass = Application::GlobalScriptManager->GetGlobalClass("Application");
+	if (Application::GlobalScriptManager->CallStaticClassFunction(klass, "OnGameStart")) {
+		return;
+	}
+
 	if (StaticObject) {
 		StaticObject->GameStart();
 	}
@@ -2252,7 +2501,7 @@ ObjectList* Scene::GetObjectList(const char* objectName, bool callListLoadFuncti
 		Scene::ObjectLists->Put(objectNameHash, objectList);
 
 		if (callListLoadFunction) {
-			Application::GlobalScriptManager->CallFunction(objectList->LoadFunctionName.c_str());
+			Application::GlobalScriptManager->CallGlobalFunction(objectList->LoadFunctionName.c_str());
 		}
 	}
 
@@ -2329,6 +2578,10 @@ std::vector<ObjectList*> Scene::GetObjectListPerformance() {
 	}
 
 	return ListList;
+}
+
+void Scene::AddLayer(SceneLayer* layer) {
+	Scene::Layers.push_back(layer);
 }
 
 void Scene::InitPriorityLists() {
@@ -2437,6 +2690,8 @@ DrawGroupList* Scene::GetDrawGroupNoCheck(int index) {
 	return Scene::PriorityLists[index];
 }
 
+#define FLIP_COLLISION_MASK(mask) ((mask) == 0xFF ? 0xFF : ((mask) ^ 15))
+
 void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 	int bufferPos = 0;
 
@@ -2446,10 +2701,10 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 	TileConfig *tileDest, *tileLast;
 
 	// Copy collision
-	memcpy(collisionHeights, &line[bufferPos], TileWidth);
-	bufferPos += TileWidth;
-	memcpy(collisionActive, &line[bufferPos], TileWidth);
-	bufferPos += TileWidth;
+	memcpy(collisionHeights, &line[bufferPos], 16);
+	bufferPos += 16;
+	memcpy(collisionActive, &line[bufferPos], 16);
+	bufferPos += 16;
 
 	bool isCeiling;
 	tile->IsCeiling = isCeiling = line[bufferPos++];
@@ -2463,7 +2718,7 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 	// Interpret up/down collision
 	if (isCeiling) {
 		col = &collisionHeights[0];
-		for (int c = 0; c < TileWidth; c++) {
+		for (int c = 0; c < 16; c++) {
 			if (collisionActive[c]) {
 				tile->CollisionTop[c] = 0x00;
 				tile->CollisionBottom[c] = *col;
@@ -2476,11 +2731,10 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 		}
 
 		// Left Wall rotations
-		// TODO: Should be Width or Height?
-		for (int c = 0; c < TileWidth; ++c) {
+		for (int c = 0; c < 16; ++c) {
 			int h = 0;
 			while (true) {
-				if (h == TileWidth) {
+				if (h == 16) {
 					tile->CollisionLeft[c] = 0xFF;
 					break;
 				}
@@ -2499,9 +2753,8 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 		}
 
 		// Right Wall rotations
-		// TODO: Should be Width or Height?
-		for (int c = 0; c < TileWidth; ++c) {
-			int h = TileWidth - 1;
+		for (int c = 0; c < 16; ++c) {
+			int h = 15;
 			while (true) {
 				if (h == -1) {
 					tile->CollisionRight[c] = 0xFF;
@@ -2515,7 +2768,7 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 				}
 				else {
 					--h;
-					if (h >= TileWidth) {
+					if (h >= 16) {
 						break;
 					}
 				}
@@ -2524,7 +2777,7 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 	}
 	else {
 		col = &collisionHeights[0];
-		for (int c = 0; c < TileWidth; c++) {
+		for (int c = 0; c < 16; c++) {
 			if (collisionActive[c]) {
 				tile->CollisionTop[c] = *col;
 				tile->CollisionBottom[c] = 0x0F;
@@ -2537,11 +2790,10 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 		}
 
 		// Left Wall rotations
-		// TODO: Should be Width or Height?
-		for (int c = 0; c < TileWidth; ++c) {
+		for (int c = 0; c < 16; ++c) {
 			int h = 0;
 			while (true) {
-				if (h == TileWidth) {
+				if (h == 16) {
 					tile->CollisionLeft[c] = 0xFF;
 					break;
 				}
@@ -2560,9 +2812,8 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 		}
 
 		// Right Wall rotations
-		// TODO: Should be Width or Height?
-		for (int c = 0; c < TileWidth; ++c) {
-			int h = TileWidth - 1;
+		for (int c = 0; c < 16; ++c) {
+			int h = 15;
 			while (true) {
 				if (h == -1) {
 					tile->CollisionRight[c] = 0xFF;
@@ -2576,7 +2827,7 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 				}
 				else {
 					--h;
-					if (h >= TileWidth) {
+					if (h >= 16) {
 						break;
 					}
 				}
@@ -2594,8 +2845,8 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 		tileDest->CollisionTop[xD] = tile->CollisionTop[xS];
 		tileDest->CollisionBottom[xD] = tile->CollisionBottom[xS];
 		// Swaps
-		tileDest->CollisionLeft[xD] = tile->CollisionRight[xD] ^ 15;
-		tileDest->CollisionRight[xD] = tile->CollisionLeft[xD] ^ 15;
+		tileDest->CollisionLeft[xD] = FLIP_COLLISION_MASK(tile->CollisionRight[xD]);
+		tileDest->CollisionRight[xD] = FLIP_COLLISION_MASK(tile->CollisionLeft[xD]);
 	}
 
 	// Flip Y
@@ -2608,8 +2859,8 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 		tileDest->CollisionLeft[xD] = tile->CollisionLeft[xS];
 		tileDest->CollisionRight[xD] = tile->CollisionRight[xS];
 		// Swaps
-		tileDest->CollisionTop[xD] = tile->CollisionBottom[xD] ^ 15;
-		tileDest->CollisionBottom[xD] = tile->CollisionTop[xD] ^ 15;
+		tileDest->CollisionTop[xD] = FLIP_COLLISION_MASK(tile->CollisionBottom[xD]);
+		tileDest->CollisionBottom[xD] = FLIP_COLLISION_MASK(tile->CollisionTop[xD]);
 	}
 
 	// Flip XY
@@ -2620,16 +2871,25 @@ void Scene::ReadRSDKTile(TileConfig* tile, Uint8* line) {
 	tileDest->AngleRight = -tileLast->AngleLeft;
 	tileDest->AngleBottom = -tileLast->AngleBottom;
 	for (int xD = 0, xS = 15; xD <= 15; xD++, xS--) {
-		tileDest->CollisionTop[xD] = tile->CollisionBottom[xS] ^ 15;
-		tileDest->CollisionLeft[xD] = tile->CollisionRight[xS] ^ 15;
-		tileDest->CollisionRight[xD] = tile->CollisionLeft[xS] ^ 15;
-		tileDest->CollisionBottom[xD] = tile->CollisionTop[xS] ^ 15;
+		tileDest->CollisionTop[xD] = FLIP_COLLISION_MASK(tile->CollisionBottom[xS]);
+		tileDest->CollisionLeft[xD] = FLIP_COLLISION_MASK(tile->CollisionRight[xS]);
+		tileDest->CollisionRight[xD] = FLIP_COLLISION_MASK(tile->CollisionLeft[xS]);
+		tileDest->CollisionBottom[xD] = FLIP_COLLISION_MASK(tile->CollisionTop[xS]);
 	}
 }
 void Scene::LoadRSDKTileConfig(int tilesetID, Stream* tileColReader) {
+	if (Scene::Tilesets[tilesetID].TileWidth != 16 ||
+		Scene::Tilesets[tilesetID].TileHeight != 16) {
+		Log::Print(Log::LOG_ERROR,
+			"Tile size mismatch! (Expected 16x16, was %dx%d)",
+			Scene::Tilesets[tilesetID].TileWidth,
+			Scene::Tilesets[tilesetID].TileHeight);
+		return;
+	}
+
 	Uint32 tileCount = 0x400;
 
-	Uint8* tileData = (Uint8*)Memory::Calloc(1, tileCount * 2 * 0x26);
+	Uint8* tileData = (Uint8*)Memory::TrackedCalloc("Scene::LoadRSDKTileConfig.tileData", 1, tileCount * 2 * 0x26);
 	Uint8* tileInfo = tileData;
 	tileColReader->ReadCompressed(tileInfo);
 
@@ -2675,8 +2935,23 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 	}
 
 	Uint32 tileCount = tileColReader->ReadUInt32();
-	Uint8 tileSize = tileColReader->ReadByte();
-	tileColReader->ReadByte();
+	Uint8 tileWidth = tileColReader->ReadByte();
+	Uint8 tileHeight = tileColReader->ReadByte();
+	if (tileHeight == 0) {
+		tileHeight = tileWidth;
+	}
+
+	if (Scene::Tilesets[tilesetID].TileWidth != tileWidth ||
+		Scene::Tilesets[tilesetID].TileHeight != tileHeight) {
+		Log::Print(Log::LOG_ERROR,
+			"Tile size mismatch! (Expected %dx%d, was %dx%d)",
+			tileWidth,
+			tileHeight,
+			Scene::Tilesets[tilesetID].TileWidth,
+			Scene::Tilesets[tilesetID].TileHeight);
+		return;
+	}
+
 	tileColReader->ReadByte();
 	tileColReader->ReadByte();
 	tileColReader->ReadUInt32();
@@ -2711,10 +2986,13 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 	Scene::TileCfgLoaded = true;
 
 	// Read it now
-	Uint8 collisionBuffer[16];
+	Uint8* collisionBuffer = (Uint8*)Memory::TrackedMalloc("Scene::LoadHCOLTileConfig.collisionBuffer", tileWidth);
 	TileConfig *tile, *tileDest, *tileLast;
 	TileConfig* tileBase = &Scene::TileCfg[0][tileStart];
 	TileConfig* maxTile = &Scene::TileCfg[0][tileStart + tilesToRead];
+
+	// Skip dummy tile
+	tileColReader->Skip(3 + tileWidth);
 
 	for (tile = tileBase; tile < maxTile; tile++) {
 		tile->IsCeiling = tileColReader->ReadByte();
@@ -2722,16 +3000,16 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 		bool hasCollision = tileColReader->ReadByte();
 
 		// Read collision
-		tileColReader->ReadBytes(collisionBuffer, tileSize);
+		tileColReader->ReadBytes(collisionBuffer, tileWidth);
 
 		Uint8* col;
 		// Interpret up/down collision
 		if (tile->IsCeiling) {
 			col = &collisionBuffer[0];
-			for (int c = 0; c < 16; c++) {
-				if (hasCollision && *col < tileSize) {
+			for (int c = 0; c < tileWidth; c++) {
+				if (hasCollision && *col < tileHeight) {
 					tile->CollisionTop[c] = 0;
-					tile->CollisionBottom[c] = *col ^ 15;
+					tile->CollisionBottom[c] = tileHeight - 1 - (*col);
 				}
 				else {
 					tile->CollisionTop[c] = tile->CollisionBottom[c] = 0xFF;
@@ -2740,9 +3018,9 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 			}
 
 			// Interpret left/right collision
-			for (int y = 15; y >= 0; y--) {
+			for (int y = tileHeight - 1; y >= 0; y--) {
 				// Left-to-right check
-				for (int x = 0; x <= 15; x++) {
+				for (int x = 0; x < tileWidth; x++) {
 					Uint8 data = tile->CollisionBottom[x];
 					if (data != 0xFF && data >= y) {
 						tile->CollisionLeft[y] = x;
@@ -2754,7 +3032,7 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 			HCOL_COLLISION_LINE_LEFT_BOTTOMUP_FOUND:
 
 				// Right-to-left check
-				for (int x = 15; x >= 0; x--) {
+				for (int x = tileWidth - 1; x >= 0; x--) {
 					Uint8 data = tile->CollisionBottom[x];
 					if (data != 0xFF && data >= y) {
 						tile->CollisionRight[y] = x;
@@ -2768,10 +3046,10 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 		}
 		else {
 			col = &collisionBuffer[0];
-			for (int c = 0; c < 16; c++) {
-				if (hasCollision && *col < tileSize) {
+			for (int c = 0; c < tileWidth; c++) {
+				if (hasCollision && *col < tileHeight) {
 					tile->CollisionTop[c] = *col;
-					tile->CollisionBottom[c] = 15;
+					tile->CollisionBottom[c] = tileHeight - 1;
 				}
 				else {
 					tile->CollisionTop[c] = tile->CollisionBottom[c] = 0xFF;
@@ -2780,9 +3058,9 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 			}
 
 			// Interpret left/right collision
-			for (int y = 0; y <= 15; y++) {
+			for (int y = 0; y < tileHeight; y++) {
 				// Left-to-right check
-				for (int x = 0; x <= 15; x++) {
+				for (int x = 0; x < tileWidth; x++) {
 					Uint8 data = tile->CollisionTop[x];
 					if (data != 0xFF && data <= y) {
 						tile->CollisionLeft[y] = x;
@@ -2794,7 +3072,7 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 			HCOL_COLLISION_LINE_LEFT_TOPDOWN_FOUND:
 
 				// Right-to-left check
-				for (int x = 15; x >= 0; x--) {
+				for (int x = tileWidth - 1; x >= 0; x--) {
 					Uint8 data = tile->CollisionTop[x];
 					if (data != 0xFF && data <= y) {
 						tile->CollisionRight[y] = x;
@@ -2836,12 +3114,26 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 		tileDest->AngleLeft = -tile->AngleRight;
 		tileDest->AngleRight = -tile->AngleLeft;
 		tileDest->AngleBottom = -tile->AngleBottom;
-		for (int xD = 0, xS = 15; xD <= 15; xD++, xS--) {
+		for (int xD = 0, xS = tileWidth - 1; xD < tileWidth; xD++, xS--) {
 			tileDest->CollisionTop[xD] = tile->CollisionTop[xS];
 			tileDest->CollisionBottom[xD] = tile->CollisionBottom[xS];
+		}
+		for (int xD = 0; xD < tileHeight; xD++) {
 			// Swaps
-			tileDest->CollisionLeft[xD] = tile->CollisionRight[xD] ^ 15;
-			tileDest->CollisionRight[xD] = tile->CollisionLeft[xD] ^ 15;
+			if (tile->CollisionRight[xD] >= 0xFF) {
+				tileDest->CollisionLeft[xD] = 0xFF;
+			}
+			else {
+				tileDest->CollisionLeft[xD] =
+					tileWidth - 1 - tile->CollisionRight[xD];
+			}
+			if (tile->CollisionLeft[xD] >= 0xFF) {
+				tileDest->CollisionRight[xD] = 0xFF;
+			}
+			else {
+				tileDest->CollisionRight[xD] =
+					tileWidth - 1 - tile->CollisionLeft[xD];
+			}
 		}
 		// Flip Y
 		tileDest = tile + (Scene::TileCount << 1);
@@ -2849,12 +3141,26 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 		tileDest->AngleLeft = 0x80 - tile->AngleLeft;
 		tileDest->AngleRight = 0x80 - tile->AngleRight;
 		tileDest->AngleBottom = 0x80 - tile->AngleTop;
-		for (int xD = 0, xS = 15; xD <= 15; xD++, xS--) {
+		for (int xD = 0, xS = tileWidth - 1; xD < tileWidth; xD++, xS--) {
 			tileDest->CollisionLeft[xD] = tile->CollisionLeft[xS];
 			tileDest->CollisionRight[xD] = tile->CollisionRight[xS];
+		}
+		for (int xD = 0; xD < tileHeight; xD++) {
 			// Swaps
-			tileDest->CollisionTop[xD] = tile->CollisionBottom[xD] ^ 15;
-			tileDest->CollisionBottom[xD] = tile->CollisionTop[xD] ^ 15;
+			if (tile->CollisionBottom[xD] >= 0xFF) {
+				tileDest->CollisionTop[xD] = 0xFF;
+			}
+			else {
+				tileDest->CollisionTop[xD] =
+					tileHeight - 1 - tile->CollisionBottom[xD];
+			}
+			if (tile->CollisionTop[xD] >= 0xFF) {
+				tileDest->CollisionBottom[xD] = 0xFF;
+			}
+			else {
+				tileDest->CollisionBottom[xD] =
+					tileHeight - 1 - tile->CollisionTop[xD];
+			}
 		}
 		// Flip XY
 		tileLast = tileDest;
@@ -2863,11 +3169,37 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 		tileDest->AngleLeft = -tileLast->AngleRight;
 		tileDest->AngleRight = -tileLast->AngleLeft;
 		tileDest->AngleBottom = -tileLast->AngleBottom;
-		for (int xD = 0, xS = 15; xD <= 15; xD++, xS--) {
-			tileDest->CollisionTop[xD] = tile->CollisionBottom[xS] ^ 15;
-			tileDest->CollisionLeft[xD] = tile->CollisionRight[xS] ^ 15;
-			tileDest->CollisionRight[xD] = tile->CollisionLeft[xS] ^ 15;
-			tileDest->CollisionBottom[xD] = tile->CollisionTop[xS] ^ 15;
+		for (int xD = 0, xS = tileWidth - 1; xD < tileWidth; xD++, xS--) {
+			if (tile->CollisionBottom[xS] >= 0xFF) {
+				tileDest->CollisionTop[xD] = 0xFF;
+			}
+			else {
+				tileDest->CollisionTop[xD] =
+					tileHeight - 1 - tile->CollisionBottom[xS];
+			}
+			if (tile->CollisionTop[xS] >= 0xFF) {
+				tileDest->CollisionBottom[xD] = 0xFF;
+			}
+			else {
+				tileDest->CollisionBottom[xD] =
+					tileHeight - 1 - tile->CollisionTop[xS];
+			}
+		}
+		for (int xD = 0, xS = tileHeight - 1; xD < tileHeight; xD++, xS--) {
+			if (tile->CollisionRight[xS] >= 0xFF) {
+				tileDest->CollisionLeft[xD] = 0xFF;
+			}
+			else {
+				tileDest->CollisionLeft[xD] =
+					tileWidth - 1 - tile->CollisionRight[xS];
+			}
+			if (tile->CollisionLeft[xS] >= 0xFF) {
+				tileDest->CollisionRight[xD] = 0xFF;
+			}
+			else {
+				tileDest->CollisionRight[xD] =
+					tileWidth - 1 - tile->CollisionLeft[xS];
+			}
 		}
 	}
 
@@ -2875,12 +3207,14 @@ void Scene::LoadHCOLTileConfig(size_t tilesetID, Stream* tileColReader) {
 	for (size_t i = 1; i < Scene::TileCfg.size(); i++) {
 		TileConfig* cfgA = &Scene::TileCfg[0][tileStart];
 		TileConfig* cfgB = &Scene::TileCfg[i][tileStart];
-		for (size_t j = 0; j < 3; j++) {
+		for (size_t j = 0; j < 4; j++) {
 			memcpy(cfgB, cfgA, tileCount * sizeof(TileConfig));
 			cfgA += Scene::TileCount;
 			cfgB += Scene::TileCount;
 		}
 	}
+
+	Memory::Free(collisionBuffer);
 }
 void Scene::InitTileCollisions() {
 	if (Scene::TileCount == 0) {
@@ -2896,9 +3230,8 @@ void Scene::InitTileCollisions() {
 	Scene::BaseTileCount = Scene::TileCount;
 	Scene::BaseTilesetCount = Scene::Tilesets.size();
 
-	size_t totalTileVariantCount = Scene::TileCount
-		<< 2; // multiplied by 4: For all combinations of tile
-	// flipping
+	// multiplied by 4: For all combinations of tile flipping
+	size_t totalTileVariantCount = Scene::TileCount << 2;
 
 	TileConfig* tileCfgA = (TileConfig*)Memory::TrackedCalloc(
 		"Scene::TileCfgA", totalTileVariantCount, sizeof(TileConfig));
@@ -2915,11 +3248,62 @@ void Scene::InitTileCollisions() {
 void Scene::ClearTileCollisions(TileConfig* cfg, size_t numTiles) {
 	for (size_t i = 0; i < numTiles; i++) {
 		TileConfig* tile = &cfg[i];
-		memset(tile->CollisionTop, 16, 16);
-		memset(tile->CollisionBottom, 16, 16);
-		memset(tile->CollisionLeft, 16, 16);
-		memset(tile->CollisionRight, 16, 16);
+		memset(tile->CollisionTop, Scene::TileHeight, TILE_SIZE_MAX);
+		memset(tile->CollisionBottom, Scene::TileHeight, TILE_SIZE_MAX);
+		memset(tile->CollisionLeft, Scene::TileWidth, TILE_SIZE_MAX);
+		memset(tile->CollisionRight, Scene::TileWidth, TILE_SIZE_MAX);
 	}
+}
+void Scene::SetTileGraphics(ISprite* sprite, int animation, int frame, int tileID) {
+	AnimFrame* animFrame = &sprite->Animations[animation].Frames[frame];
+	if (animFrame->SheetNumber >= sprite->SpritesheetFilenames.size()) {
+		return;
+	}
+
+	Scene::SetTileGraphics(sprite->SpritesheetFilenames[animFrame->SheetNumber].c_str(), tileID, animFrame->X, animFrame->Y, animFrame->Width, animFrame->Height);
+}
+void Scene::SetTileGraphics(const char* sheetFilename, int tileID, int srcX, int srcY, int width, int height) {
+	int cols = (width + Scene::TileWidth - 1) / Scene::TileWidth;
+	int rows = (height + Scene::TileHeight - 1) / Scene::TileHeight;
+	for (int y = 0; y < rows; y++) {
+		for (int x = 0; x < cols; x++) {
+			int id = tileID + (y * cols) + x;
+			if (id < 0 || (size_t)id >= Scene::TileSpriteInfos.size()) {
+				continue;
+			}
+
+			Tileset* tileset = Scene::GetTileset(id);
+			if (!tileset || !tileset->Sprite) {
+				continue;
+			}
+
+			ISprite* tileSprite = tileset->Sprite;
+			char nameBuf[16];
+			snprintf(nameBuf, sizeof(nameBuf), "%d", id);
+			int animID = tileSprite->FindAnimation(nameBuf);
+			if (animID == -1) {
+				tileSprite->AddAnimation(nameBuf, 1, 0);
+				animID = (int)tileSprite->Animations.size() - 1;
+			}
+
+			int sheetID = (int)tileSprite->FindOrAddSpriteSheet(sheetFilename);
+			tileSprite->RemoveFrames(animID);
+			tileSprite->AddFrame(animID, 0, srcX + (x * Scene::TileWidth), srcY + (y * Scene::TileHeight), Scene::TileWidth, Scene::TileHeight, -Scene::TileWidth / 2, -Scene::TileHeight / 2, 0, sheetID);
+			tileset->AnimatorMap.erase(id);
+
+			TileSpriteInfo* info = &Scene::TileSpriteInfos[id];
+			if (!info->IsAnimated) {
+				info->IsAnimated = true;
+				Scene::RefreshTileAnimations = true;
+			}
+
+			info->Sprite = tileSprite;
+			info->AnimationIndex = animID;
+			info->FrameIndex = 0;
+		}
+	}
+
+	Scene::RefreshTileSprites = true;
 }
 bool Scene::AddTileset(char* path) {
 	ISprite* tileSprite = new ISprite();
@@ -2966,55 +3350,54 @@ bool Scene::AddTileset(char* path) {
 
 	Scene::SetTileCount(Scene::TileCount + (cols * rows));
 
+	// Remake layer tile buffers
+	if (Graphics::LayerTileBufferingEnabled) {
+		for (int l = 0; l < (int)Layers.size(); l++) {
+			if (Layers[l]->Type != SceneLayer::TYPE_TILE) {
+				continue;
+			}
+
+			TileLayer* layer = (TileLayer*)Layers[l];
+			if (layer->UsingTileBuffers) {
+				layer->RemakeTileBuffers = true;
+			}
+		}
+	}
+
 	return true;
 }
 void Scene::SetTileCount(size_t tileCount) {
-	vector<TileConfig*> configFlipX;
-	vector<TileConfig*> configFlipY;
-	vector<TileConfig*> configFlipXY;
+	size_t copyCount = (tileCount > Scene::TileCount) ? Scene::TileCount : tileCount;
+	size_t copySize = copyCount * sizeof(TileConfig);
+	size_t totalTileVariantCount = tileCount << 2;
 
-	size_t copySize = ((tileCount > Scene::TileCount) ? Scene::TileCount : tileCount) *
-		sizeof(TileConfig);
-
-	for (size_t i = 0; i < Scene::TileCfg.size(); i++) {
-		TileConfig* srcCfg = Scene::TileCfg[i];
-
-		TileConfig* flipX = (TileConfig*)Memory::Malloc(copySize);
-		TileConfig* flipY = (TileConfig*)Memory::Malloc(copySize);
-		TileConfig* flipXY = (TileConfig*)Memory::Malloc(copySize);
-
-		memcpy(flipX, srcCfg, copySize);
-		memcpy(flipY, srcCfg + Scene::TileCount, copySize);
-		memcpy(flipXY, srcCfg + (Scene::TileCount * 2), copySize);
-
-		configFlipX.push_back(flipX);
-		configFlipY.push_back(flipY);
-		configFlipXY.push_back(flipXY);
+	TileConfig* backup = nullptr;
+	if (copySize) {
+		backup = (TileConfig*)Memory::TrackedMalloc("Scene::SetTileCount.backup", copySize * 4);
 	}
 
-	size_t totalTileVariantCount = tileCount
-		<< 2; // multiplied by 4: For all combinations of tile
-	// flipping
-
 	for (size_t i = 0; i < Scene::TileCfg.size(); i++) {
-		Scene::TileCfg[i] = (TileConfig*)Memory::Realloc(
-			Scene::TileCfg[i], totalTileVariantCount * sizeof(TileConfig));
+		if (backup) {
+			for (size_t v = 0; v < 4; v++) {
+				memcpy(backup + (copyCount * v), Scene::TileCfg[i] + (Scene::TileCount * v), copySize);
+			}
+		}
+
+		Scene::TileCfg[i] = (TileConfig*)Memory::Realloc(Scene::TileCfg[i], totalTileVariantCount * sizeof(TileConfig));
 
 		TileConfig* destCfg = Scene::TileCfg[i];
 
 		ClearTileCollisions(destCfg, totalTileVariantCount);
 
-		TileConfig* flipX = configFlipX[i];
-		TileConfig* flipY = configFlipY[i];
-		TileConfig* flipXY = configFlipXY[i];
+		if (backup) {
+			for (size_t v = 0; v < 4; v++) {
+				memcpy(destCfg + (tileCount * v), backup + (copyCount * v), copySize);
+			}
+		}
+	}
 
-		memcpy(destCfg, flipX, copySize);
-		memcpy(destCfg + tileCount, flipY, copySize);
-		memcpy(destCfg + (tileCount * 2), flipXY, copySize);
-
-		Memory::Free(flipX);
-		Memory::Free(flipY);
-		Memory::Free(flipXY);
+	if (backup) {
+		Memory::Free(backup);
 	}
 
 	Scene::TileCount = tileCount;
@@ -3274,7 +3657,7 @@ int Scene::LoadVideoResource(const char* filename, int unloadPolicy) {
 	PlayerInfo playerInfo;
 	Player->GetInfo(&playerInfo);
 	VideoTexture = Graphics::CreateTexture(playerInfo.Video.Output.Format,
-		SDL_TEXTUREACCESS_STATIC,
+		TextureAccess_STREAMING,
 		playerInfo.Video.Output.Width,
 		playerInfo.Video.Output.Height);
 	if (!VideoTexture) {
@@ -3343,7 +3726,7 @@ void Scene::DisposeInScope(Uint32 scope) {
 		if (!Scene::ModelList[i]) {
 			continue;
 		}
-		if (Scene::ModelList[i]->UnloadPolicy > scope) {
+		if (Scene::ModelList[i]->UnloadPolicy != scope) {
 			continue;
 		}
 
@@ -3356,7 +3739,7 @@ void Scene::DisposeInScope(Uint32 scope) {
 		if (!Scene::ImageList[i]) {
 			continue;
 		}
-		if (Scene::ImageList[i]->UnloadPolicy > scope) {
+		if (Scene::ImageList[i]->UnloadPolicy != scope) {
 			continue;
 		}
 		if (Scene::ImageList[i]->AsImage->References > 1) {
@@ -3372,7 +3755,7 @@ void Scene::DisposeInScope(Uint32 scope) {
 		if (!Scene::SpriteList[i]) {
 			continue;
 		}
-		if (Scene::SpriteList[i]->UnloadPolicy > scope) {
+		if (Scene::SpriteList[i]->UnloadPolicy != scope) {
 			continue;
 		}
 
@@ -3385,7 +3768,7 @@ void Scene::DisposeInScope(Uint32 scope) {
 		if (!Scene::SoundList[i]) {
 			continue;
 		}
-		if (Scene::SoundList[i]->UnloadPolicy > scope) {
+		if (Scene::SoundList[i]->UnloadPolicy != scope) {
 			continue;
 		}
 
@@ -3401,7 +3784,7 @@ void Scene::DisposeInScope(Uint32 scope) {
 		if (!Scene::MusicList[i]) {
 			continue;
 		}
-		if (Scene::MusicList[i]->UnloadPolicy > scope) {
+		if (Scene::MusicList[i]->UnloadPolicy != scope) {
 			continue;
 		}
 
@@ -3418,7 +3801,7 @@ void Scene::DisposeInScope(Uint32 scope) {
 		if (!Scene::MediaList[i]) {
 			continue;
 		}
-		if (Scene::MediaList[i]->UnloadPolicy > scope) {
+		if (Scene::MediaList[i]->UnloadPolicy != scope) {
 			continue;
 		}
 
@@ -3432,23 +3815,12 @@ void Scene::DisposeInScope(Uint32 scope) {
 		Scene::MediaList[i] = NULL;
 	}
 	AudioManager::Unlock();
-	// Textures
-	for (size_t i = 0, i_sz = Scene::TextureList.size(); i < i_sz; i++) {
-		if (!Scene::TextureList[i]) {
-			continue;
-		}
-		if (Scene::TextureList[i]->UnloadPolicy > scope) {
-			continue;
-		}
-		delete Scene::TextureList[i];
-		Scene::TextureList[i] = NULL;
-	}
 	// Animators
 	for (size_t i = 0, i_sz = Scene::AnimatorList.size(); i < i_sz; i++) {
 		if (!Scene::AnimatorList[i]) {
 			continue;
 		}
-		if (Scene::AnimatorList[i]->UnloadPolicy > scope) {
+		if (Scene::AnimatorList[i]->UnloadPolicy != scope) {
 			continue;
 		}
 
@@ -3481,6 +3853,8 @@ void Scene::Dispose() {
 		}
 	}
 
+	Scene::DisposeInScope(SCOPE_SCENE);
+	Scene::DisposeInScope(SCOPE_GROUP);
 	Scene::DisposeInScope(SCOPE_GAME);
 	// Dispose of all resources
 	Scene::ImageList.clear();
@@ -3489,7 +3863,6 @@ void Scene::Dispose() {
 	Scene::MusicList.clear();
 	Scene::ModelList.clear();
 	Scene::MediaList.clear();
-	Scene::TextureList.clear();
 	Scene::AnimatorList.clear();
 
 	// Dispose of StaticObject
@@ -3517,7 +3890,8 @@ void Scene::Dispose() {
 	Scene::FreePriorityLists();
 
 	for (size_t i = 0; i < Scene::Layers.size(); i++) {
-		Scene::Layers[i].Dispose();
+		Graphics::DeleteLayerTileBuffers(Scene::Layers[i]);
+		delete Scene::Layers[i];
 	}
 	Scene::Layers.clear();
 
@@ -3537,12 +3911,26 @@ void Scene::Dispose() {
 	Scene::StaticObjectLists = NULL;
 
 	if (Scene::ObjectRegistries) {
+		Scene::ObjectRegistries->Remove(ALL_REGISTRY);
+		Scene::ObjectRegistries->Remove(ONSCREEN_REGISTRY);
 		Scene::ObjectRegistries->ForAll([](Uint32, ObjectRegistry* registry) -> void {
 			delete registry;
 		});
 		delete Scene::ObjectRegistries;
 	}
 	Scene::ObjectRegistries = NULL;
+
+	// Clear AllObjects
+	if (Scene::AllObjects) {
+		delete Scene::AllObjects;
+		Scene::AllObjects = NULL;
+	}
+
+	// Clear OnScreenObjects
+	if (Scene::OnScreenObjects) {
+		delete Scene::OnScreenObjects;
+		Scene::OnScreenObjects = NULL;
+	}
 
 	if (StaticObjectList) {
 		delete StaticObjectList;
@@ -3551,60 +3939,25 @@ void Scene::Dispose() {
 
 	Scene::UnloadTileCollisions();
 
+	// Dispose of properties
 	if (Scene::Properties) {
 		delete Scene::Properties;
 	}
 	Scene::Properties = NULL;
+
+	Scene::Loaded = false;
 }
 
 void Scene::UnloadTilesets() {
 	for (size_t i = 0; i < Scene::Tilesets.size(); i++) {
-		if (Scene::Tilesets[i].Sprite) {
-			delete Scene::Tilesets[i].Sprite;
-		}
-		if (Scene::Tilesets[i].Filename) {
-			Memory::Free(Scene::Tilesets[i].Filename);
-		}
+		Scene::Tilesets[i].Dispose();
 	}
 	Scene::Tilesets.clear();
 	Scene::TileSpriteInfos.clear();
 }
 
-bool Scene::GetTextureListSpace(size_t* out) {
-	for (size_t i = 0, listSz = TextureList.size(); i < listSz; i++) {
-		if (!TextureList[i]) {
-			*out = i;
-			return true;
-		}
-	}
-	return false;
-}
-size_t Scene::AddGameTexture(GameTexture* texture) {
-	size_t i = 0;
-	bool foundEmpty = GetTextureListSpace(&i);
-
-	if (foundEmpty) {
-		TextureList[i] = texture;
-	}
-	else {
-		i = TextureList.size();
-		TextureList.push_back(texture);
-	}
-
-	return i;
-}
-bool Scene::FindGameTextureByID(int id, size_t& out) {
-	for (size_t i = 0, listSz = TextureList.size(); i < listSz; i++) {
-		if (TextureList[i] && TextureList[i]->GetID() == id) {
-			out = i;
-			return true;
-		}
-	}
-	return false;
-}
-
 // Tile Batching
-void Scene::SetTile(int layer,
+void Scene::SetTile(int layerIndex,
 	int x,
 	int y,
 	int tileID,
@@ -3612,7 +3965,13 @@ void Scene::SetTile(int layer,
 	int flip_y,
 	int collA,
 	int collB) {
-	Uint32* tile = &Scene::Layers[layer].Tiles[x + (y << Scene::Layers[layer].WidthInBits)];
+	if (Layers[layerIndex]->Type != SceneLayer::TYPE_TILE) {
+		return;
+	}
+
+	TileLayer* layer = (TileLayer*)Layers[layerIndex];
+	Uint32* tile = &layer->Tiles[x + (y << layer->WidthInBits)];
+	Uint32 oldTileData = (*tile) & (TILE_IDENT_MASK | TILE_FLIPX_MASK | TILE_FLIPY_MASK);
 
 	*tile = tileID & TILE_IDENT_MASK;
 	if (flip_x) {
@@ -3623,11 +3982,18 @@ void Scene::SetTile(int layer,
 	}
 	*tile |= collA << 28;
 	*tile |= collB << 26;
+
+	Uint32 newTileData = (*tile) & (TILE_IDENT_MASK | TILE_FLIPX_MASK | TILE_FLIPY_MASK);
+	if (oldTileData != newTileData && Graphics::LayerTileBufferingEnabled) {
+		Graphics::UpdateBufferedLayerTile(layer, x, y);
+	}
+
+	Scene::AnyLayerTileChange = true;
 }
 
 // Tile Collision
-int Scene::CollisionAt(int x, int y, int collisionField, int collideSide, int* angle) {
-	if (collisionField < 0 || collisionField >= Scene::TileCfg.size()) {
+int Scene::CollisionAt(int x, int y, int collisionField, int collideSide) {
+	if (collisionField < 0 || (size_t)collisionField >= Scene::TileCfg.size()) {
 		return -1;
 	}
 
@@ -3662,35 +4028,39 @@ int Scene::CollisionAt(int x, int y, int collisionField, int collideSide, int* a
 	}
 
 	for (size_t l = 0, lSz = Layers.size(); l < lSz; l++) {
-		SceneLayer& layer = Layers[l];
-		if (!(layer.Flags & SceneLayer::FLAGS_COLLIDEABLE)) {
+		if (Layers[l]->Type != SceneLayer::TYPE_TILE) {
+			continue;
+		}
+
+		TileLayer* layer = (TileLayer*)Layers[l];
+		if (!(layer->Flags & SceneLayer::FLAGS_COLLIDEABLE)) {
 			continue;
 		}
 
 		x = probeXOG;
 		y = probeYOG;
 
-		x -= layer.OffsetX;
-		y -= layer.OffsetY;
+		x += layer->OffsetX;
+		y += layer->OffsetY;
 
 		// Check Layer Width
-		temp = layer.Width << 4;
+		temp = layer->Width * TileWidth;
 		if (x < 0 || x >= temp) {
 			continue;
 		}
-		x &= layer.WidthMask << 4 | 0xF; // x = ((x % temp) + temp) % temp;
+		x &= layer->WidthMask << 4 | 0xF; // x = ((x % temp) + temp) % temp;
 
 		// Check Layer Height
-		temp = layer.Height << 4;
+		temp = layer->Height * TileHeight;
 		if ((y < 0 || y >= temp)) {
 			continue;
 		}
-		y &= layer.HeightMask << 4 | 0xF; // y = ((y % temp) + temp) % temp;
+		y &= layer->HeightMask << 4 | 0xF; // y = ((y % temp) + temp) % temp;
 
-		tileX = x >> 4;
-		tileY = y >> 4;
+		tileX = x / Scene::TileWidth;
+		tileY = y / Scene::TileHeight;
 
-		tileID = layer.Tiles[tileX + (tileY << layer.WidthInBits)];
+		tileID = layer->Tiles[tileX + (tileY << layer->WidthInBits)];
 		if ((tileID & TILE_IDENT_MASK) != EmptyTile) {
 			int tileFlipOffset = (((!!(tileID & TILE_FLIPY_MASK)) << 1) |
 						     (!!(tileID & TILE_FLIPX_MASK))) *
@@ -3698,8 +4068,6 @@ int Scene::CollisionAt(int x, int y, int collisionField, int collideSide, int* a
 
 			collisionA = (tileID & TILE_COLLA_MASK) >> 28;
 			collisionB = (tileID & TILE_COLLB_MASK) >> 26;
-			// collisionC = (tileID & TILE_COLLC_MASK) >>
-			// 24;
 			collision = collisionField ? collisionB : collisionA;
 			tileID = tileID & TILE_IDENT_MASK;
 
@@ -3708,7 +4076,7 @@ int Scene::CollisionAt(int x, int y, int collisionField, int collideSide, int* a
 			Uint8* colT = tileCfg->CollisionTop;
 			Uint8* colB = tileCfg->CollisionBottom;
 
-			checkX = x & 0xF;
+			checkX = x % Scene::TileWidth;
 			if (colT[checkX] >= 0xF0 || colB[checkX] >= 0xF0) {
 				continue;
 			}
@@ -3726,7 +4094,7 @@ int Scene::CollisionAt(int x, int y, int collisionField, int collideSide, int* a
 			}
 
 			// Check Y
-			tileY = tileY << 4;
+			tileY *= Scene::TileHeight;
 			check = (y >= tileY + colT[checkX] && y <= tileY + colB[checkX]);
 			if (!check) {
 				continue;
@@ -3748,7 +4116,7 @@ int Scene::CollisionInLine(int x,
 	int collisionField,
 	bool compareAngle,
 	Sensor* sensor) {
-	if (checkLen < 0 || collisionField < 0 || collisionField >= Scene::TileCfg.size()) {
+	if (checkLen < 0 || collisionField < 0 || (size_t)collisionField >= Scene::TileCfg.size()) {
 		return -1;
 	}
 
@@ -3761,7 +4129,7 @@ int Scene::CollisionInLine(int x,
 	TileConfig* tileCfg;
 	TileConfig* tileCfgBase = Scene::TileCfg[collisionField];
 
-	int maxTileCheck = ((checkLen + 15) >> 4) + 1;
+	int maxTileCheck;
 	int minLength = 0x7FFFFFFF, sensedLength;
 
 	collisionMask = 3;
@@ -3788,6 +4156,15 @@ int Scene::CollisionInLine(int x,
 		break;
 	}
 
+	if (probeDeltaX) {
+		maxTileCheck = (checkLen + (TileWidth - 1)) / TileWidth;
+	}
+	else {
+		maxTileCheck = (checkLen + (TileHeight - 1)) / TileHeight;
+	}
+
+	maxTileCheck++;
+
 	switch (collisionField) {
 	case 0:
 		collisionMask <<= 28;
@@ -3800,35 +4177,37 @@ int Scene::CollisionInLine(int x,
 		break;
 	}
 
-	// probeDeltaX *= 16;
-	// probeDeltaY *= 16;
-
 	sensor->Collided = false;
 	for (size_t l = 0, lSz = Layers.size(); l < lSz; l++) {
-		SceneLayer& layer = Layers[l];
-		if (!(layer.Flags & SceneLayer::FLAGS_COLLIDEABLE)) {
+		if (Layers[l]->Type != SceneLayer::TYPE_TILE) {
+			continue;
+		}
+
+		TileLayer* layer = (TileLayer*)Layers[l];
+		if (!(layer->Flags & SceneLayer::FLAGS_COLLIDEABLE)) {
 			continue;
 		}
 
 		x = probeXOG;
 		y = probeYOG;
-		x += layer.OffsetX;
-		y += layer.OffsetY;
+		x += layer->OffsetX;
+		y += layer->OffsetY;
 
-		// x = ((x % temp) + temp) % temp;
-		// y = ((y % temp) + temp) % temp;
+		tileX = x / Scene::TileWidth;
+		tileY = y / Scene::TileHeight;
 
-		tileX = x >> 4;
-		tileY = y >> 4;
+		int xCol = x % Scene::TileWidth;
+		int yCol = y % Scene::TileHeight;
+
 		for (int sl = 0; sl < maxTileCheck; sl++) {
-			if (tileX < 0 || tileX >= layer.Width) {
+			if (tileX < 0 || tileX >= layer->Width) {
 				goto NEXT_TILE;
 			}
-			if (tileY < 0 || tileY >= layer.Height) {
+			if (tileY < 0 || tileY >= layer->Height) {
 				goto NEXT_TILE;
 			}
 
-			tileID = layer.Tiles[tileX + (tileY << layer.WidthInBits)];
+			tileID = layer->Tiles[tileX + (tileY << layer->WidthInBits)];
 			if ((tileID & TILE_IDENT_MASK) != EmptyTile) {
 				tileFlipOffset = (((!!(tileID & TILE_FLIPY_MASK)) << 1) |
 							 (!!(tileID & TILE_FLIPX_MASK))) *
@@ -3845,12 +4224,12 @@ int Scene::CollisionInLine(int x,
 
 				switch (angleMode) {
 				case 0:
-					collision = tileCfg->CollisionTop[x & 15];
+					collision = tileCfg->CollisionTop[xCol];
 					if (collision >= 0xF0) {
 						break;
 					}
 
-					collision += tileY << 4;
+					collision += tileY * Scene::TileHeight;
 					sensedLength = collision - y;
 					if ((Uint32)sensedLength <= (Uint32)checkLen) {
 						if (!compareAngle ||
@@ -3862,20 +4241,20 @@ int Scene::CollisionInLine(int x,
 								sensor->Collided = true;
 								sensor->X = x;
 								sensor->Y = collision;
-								sensor->X -= layer.OffsetX;
-								sensor->Y -= layer.OffsetY;
+								sensor->X -= layer->OffsetX;
+								sensor->Y -= layer->OffsetY;
 								sl = maxTileCheck;
 							}
 						}
 					}
 					break;
 				case 1:
-					collision = tileCfg->CollisionLeft[y & 15];
+					collision = tileCfg->CollisionLeft[yCol];
 					if (collision >= 0xF0) {
 						break;
 					}
 
-					collision += tileX << 4;
+					collision += tileX * Scene::TileWidth;
 					sensedLength = collision - x;
 					if ((Uint32)sensedLength <= (Uint32)checkLen) {
 						if (!compareAngle ||
@@ -3887,19 +4266,19 @@ int Scene::CollisionInLine(int x,
 								sensor->Collided = true;
 								sensor->X = collision;
 								sensor->Y = y;
-								sensor->X -= layer.OffsetX;
-								sensor->Y -= layer.OffsetY;
+								sensor->X -= layer->OffsetX;
+								sensor->Y -= layer->OffsetY;
 							}
 						}
 					}
 					break;
 				case 2:
-					collision = tileCfg->CollisionBottom[x & 15];
+					collision = tileCfg->CollisionBottom[xCol];
 					if (collision >= 0xF0) {
 						break;
 					}
 
-					collision += tileY << 4;
+					collision += tileY * Scene::TileHeight;
 					sensedLength = y - collision;
 					if ((Uint32)sensedLength <= (Uint32)checkLen) {
 						if (!compareAngle ||
@@ -3912,19 +4291,19 @@ int Scene::CollisionInLine(int x,
 								sensor->Collided = true;
 								sensor->X = x;
 								sensor->Y = collision;
-								sensor->X -= layer.OffsetX;
-								sensor->Y -= layer.OffsetY;
+								sensor->X -= layer->OffsetX;
+								sensor->Y -= layer->OffsetY;
 							}
 						}
 					}
 					break;
 				case 3:
-					collision = tileCfg->CollisionRight[y & 15];
+					collision = tileCfg->CollisionRight[yCol];
 					if (collision >= 0xF0) {
 						break;
 					}
 
-					collision += tileX << 4;
+					collision += tileX * Scene::TileWidth;
 					sensedLength = x - collision;
 					if ((Uint32)sensedLength <= (Uint32)checkLen) {
 						if (!compareAngle ||
@@ -3936,8 +4315,8 @@ int Scene::CollisionInLine(int x,
 								sensor->Collided = true;
 								sensor->X = collision;
 								sensor->Y = y;
-								sensor->X -= layer.OffsetX;
-								sensor->Y -= layer.OffsetY;
+								sensor->X -= layer->OffsetX;
+								sensor->Y -= layer->OffsetY;
 							}
 						}
 					}
@@ -3959,29 +4338,221 @@ int Scene::CollisionInLine(int x,
 }
 
 int Scene::RegisterHitbox(int type, int dir, Entity* entity, CollisionBox* hitbox) {
+	CollisionBox oriented;
+	OrientHitbox(hitbox, dir, &oriented);
+
 	for (size_t i = 0; i < ViewableHitboxList.size(); ++i) {
-		if (ViewableHitboxList[i].Instance == entity &&
-			ViewableHitboxList[i].Hitbox.Left == hitbox->Left &&
-			ViewableHitboxList[i].Hitbox.Top == hitbox->Top &&
-			ViewableHitboxList[i].Hitbox.Right == hitbox->Right &&
-			ViewableHitboxList[i].Hitbox.Bottom == hitbox->Bottom &&
-			ViewableHitboxList[i].X == (int)entity->X &&
-			ViewableHitboxList[i].Y == (int)entity->Y) {
+		ViewableHitbox& entry = ViewableHitboxList[i];
+		if (entry.Instance == entity && entry.Type == type && entry.Hitbox.Left == oriented.Left && entry.Hitbox.Top == oriented.Top
+			&& entry.Hitbox.Right == oriented.Right && entry.Hitbox.Bottom == oriented.Bottom && entry.X == entity->X && entry.Y == entity->Y) {
 			return (int)i;
 		}
+	}
+
+	if (ViewableHitboxList.size() >= VIEWABLE_HITBOX_COUNT) {
+		return -1;
 	}
 
 	ViewableHitbox box;
 	box.Type = type;
 	box.Collision = 0;
 	box.Instance = entity;
-	box.X = (int)entity->X;
-	box.Y = (int)entity->Y;
-	OrientHitbox(hitbox, dir, &box.Hitbox);
+	box.X = entity->X;
+	box.Y = entity->Y;
+	box.Hitbox = oriented;
 
 	ViewableHitboxList.push_back(box);
 	return (int)ViewableHitboxList.size() - 1;
 }
+
+void Scene::DrawDebugHitboxes() {
+	if (!ShowHitboxes || ViewableHitboxList.empty()) {
+		return;
+	}
+
+	const float fillAlpha = 0x60 / 255.0f;
+	const float edgeAlpha = 0xC0 / 255.0f;
+
+	Graphics::SetBlendMode(BlendMode_NORMAL);
+
+	for (ViewableHitbox& info : ViewableHitboxList) {
+		float x = std::floor(info.X) + info.Hitbox.Left;
+		float y = std::floor(info.Y) + info.Hitbox.Top;
+		float w = (float)abs(info.Hitbox.Right - info.Hitbox.Left);
+		float h = (float)abs(info.Hitbox.Bottom - info.Hitbox.Top);
+
+		switch (info.Type) {
+		case H_TYPE_TOUCH:
+			if (info.Collision) {
+				Graphics::SetBlendColor(0x80 / 255.0f, 0x80 / 255.0f, 0.0f, fillAlpha);
+			}
+			else {
+				Graphics::SetBlendColor(1.0f, 0.0f, 0.0f, fillAlpha);
+			}
+			Graphics::FillRectangle(x, y, w, h);
+			break;
+
+		case H_TYPE_CIRCLE:
+			if (info.Collision) {
+				Graphics::SetBlendColor(0x80 / 255.0f, 0x80 / 255.0f, 0.0f, fillAlpha);
+			}
+			else {
+				Graphics::SetBlendColor(1.0f, 0.0f, 0.0f, fillAlpha);
+			}
+			Graphics::FillCircle(std::floor(info.X), std::floor(info.Y), (float)info.Hitbox.Left);
+			break;
+
+		case H_TYPE_BOX:
+		case H_TYPE_PLAT: {
+			if (info.Type == H_TYPE_BOX) {
+				Graphics::SetBlendColor(0.0f, 0.0f, 1.0f, fillAlpha);
+			}
+			else {
+				Graphics::SetBlendColor(0.0f, 1.0f, 0.0f, fillAlpha);
+			}
+			Graphics::FillRectangle(x, y, w, h);
+
+			Graphics::SetBlendColor(1.0f, 1.0f, 0.0f, edgeAlpha);
+			if (info.Collision & 1) {
+				Graphics::FillRectangle(x, y, w, 1.0f);
+			}
+			if (info.Collision & 8) {
+				Graphics::FillRectangle(x, y + h, w, 1.0f);
+			}
+
+			if (info.Type == H_TYPE_BOX && (info.Collision & (2 | 4))) {
+				float sy = y;
+				float sh = h;
+				if (info.Collision & 1) {
+					sy += 1.0f;
+					sh -= 1.0f;
+				}
+				if (info.Collision & 8) {
+					sh -= 1.0f;
+				}
+
+				if (info.Collision & 2) {
+					Graphics::FillRectangle(x, sy, 1.0f, sh);
+				}
+				if (info.Collision & 4) {
+					Graphics::FillRectangle(x + w, sy, 1.0f, sh);
+				}
+			}
+			break;
+		}
+		}
+	}
+
+	Graphics::SetBlendColor(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+
+static void AddViewableSensor(int type, bool collided, float startX, float startY, float endX, float endY) {
+	if (Scene::ViewableSensorList.size() >= VIEWABLE_SENSOR_COUNT) {
+		return;
+	}
+
+	ViewableSensor sensor;
+	sensor.Type = type;
+	sensor.Collided = collided;
+	sensor.StartX = startX;
+	sensor.StartY = startY;
+	sensor.EndX = endX;
+	sensor.EndY = endY;
+	Scene::ViewableSensorList.push_back(sensor);
+}
+
+void Scene::AddViewableEntitySensors(Entity* entity, bool wasOnGround) {
+	float x = entity->X;
+	float y = entity->Y;
+
+	bool sameState = false;
+	if (wasOnGround == entity->OnGround) {
+		sameState = true;
+	}
+
+	if (entity->OnGround) {
+		// Copy the sensors so we don't overwrite the original results
+		CollisionSensor layout[6];
+		for (int i = 0; i < 6; i++) {
+			layout[i] = Sensors[i];
+		}
+		layout[4].X = x;
+		layout[4].Y = y;
+		SetPathGripSensors(layout);
+
+		bool isVertical = (entity->CollisionMode == CMODE_FLOOR || entity->CollisionMode == CMODE_ROOF);
+		for (int i = 0; i < 3; i++) {
+			if (isVertical) {
+				AddViewableSensor(H_SENSOR_FLOOR, sameState && Sensors[i].Collided, layout[i].X, y, layout[i].X, layout[i].Y);
+			}
+			else {
+				AddViewableSensor(H_SENSOR_FLOOR, sameState && Sensors[i].Collided, x, layout[i].Y, layout[i].X, layout[i].Y);
+			}
+		}
+
+		if (entity->GroundSpeed != 0.0f) {
+			if (isVertical) {
+				AddViewableSensor(H_SENSOR_WALL, sameState && Sensors[3].Collided, x, layout[3].Y, layout[3].X, layout[3].Y);
+			}
+			else {
+				AddViewableSensor(H_SENSOR_WALL, sameState && Sensors[3].Collided, layout[3].X, y, layout[3].X, layout[3].Y);
+			}
+		}
+		return;
+	}
+
+	bool isUp = (entity->TileCollisions == TILECOLLISION_UP);
+	float offset = UseCollisionOffset ? (isUp ? -CollisionOffset : CollisionOffset) : 0.0f;
+	float wallY = y + offset;
+	AddViewableSensor(H_SENSOR_WALL, sameState && Sensors[0].Collided, x, wallY, x + CollisionOuter.Right, wallY);
+	AddViewableSensor(H_SENSOR_WALL, sameState && Sensors[1].Collided, x, wallY, x + CollisionOuter.Left - 1.0f, wallY);
+
+	float leftX = x + CollisionOuter.Left + 1.0f;
+	float rightX = x + CollisionOuter.Right - 2.0f;
+	float floorY = y + (isUp ? CollisionOuter.Top - 1.0f : CollisionOuter.Bottom);
+	float roofY = y + (isUp ? CollisionOuter.Bottom : CollisionOuter.Top - 1.0f);
+	int floorSensor = isUp ? 4 : 2;
+	int roofSensor = isUp ? 2 : 4;
+	AddViewableSensor(H_SENSOR_FLOOR, sameState && Sensors[floorSensor].Collided, leftX, y, leftX, floorY);
+	AddViewableSensor(H_SENSOR_FLOOR, sameState && Sensors[floorSensor + 1].Collided, rightX, y, rightX, floorY);
+	AddViewableSensor(H_SENSOR_ROOF, sameState && Sensors[roofSensor].Collided, leftX, y, leftX, roofY);
+	AddViewableSensor(H_SENSOR_ROOF, sameState && Sensors[roofSensor + 1].Collided, rightX, y, rightX, roofY);
+}
+
+void Scene::DrawDebugSensors() {
+	if (!ShowSensors || ViewableSensorList.empty()) {
+		return;
+	}
+
+	Graphics::SetBlendMode(BlendMode_NORMAL);
+
+	for (ViewableSensor& sensor : ViewableSensorList) {
+		Uint32 color = 0x00E000;
+		if (sensor.Type == H_SENSOR_WALL) {
+			color = 0xFF3880;
+		}
+		else if (sensor.Type == H_SENSOR_ROOF) {
+			color = 0x2090FF;
+		}
+
+		float x1 = std::floor(std::min(sensor.StartX, sensor.EndX));
+		float y1 = std::floor(std::min(sensor.StartY, sensor.EndY));
+		float x2 = std::floor(std::max(sensor.StartX, sensor.EndX));
+		float y2 = std::floor(std::max(sensor.StartY, sensor.EndY));
+		Graphics::SetBlendColor(((color >> 16) & 0xFF) / 255.0f, ((color >> 8) & 0xFF) / 255.0f, (color & 0xFF) / 255.0f, 1.0f);
+		Graphics::FillRectangle(x1, y1, x2 - x1 + 1.0f, y2 - y1 + 1.0f);
+
+		if (sensor.Collided) {
+			Graphics::SetBlendColor(1.0f, 1.0f, 1.0f, 1.0f);
+			Graphics::FillRectangle(std::floor(sensor.EndX), std::floor(sensor.EndY), 1.0f, 1.0f);
+		}
+	}
+
+	Graphics::SetBlendColor(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+#define ENTITY_PIXEL_POS(value) ((int)std::floor(value))
 
 bool Scene::CheckEntityTouch(Entity* thisEntity,
 	CollisionBox* thisHitbox,
@@ -3997,10 +4568,15 @@ bool Scene::CheckEntityTouch(Entity* thisEntity,
 		thisEntity->Direction,
 		&otherBox); // NOTE: This is intentionally using thisEntity's direction
 
-	bool collided = thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
-		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left &&
-		thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
-		thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top;
+	int thisIX = ENTITY_PIXEL_POS(thisEntity->X);
+	int thisIY = ENTITY_PIXEL_POS(thisEntity->Y);
+	int otherIX = ENTITY_PIXEL_POS(otherEntity->X);
+	int otherIY = ENTITY_PIXEL_POS(otherEntity->Y);
+
+	bool collided = thisIX + thisBox.Left < otherIX + otherBox.Right &&
+		thisIX + thisBox.Right > otherIX + otherBox.Left &&
+		thisIY + thisBox.Top < otherIY + otherBox.Bottom &&
+		thisIY + thisBox.Bottom > otherIY + otherBox.Top;
 
 	if (ShowHitboxes) {
 		int thisHitboxID =
@@ -4025,9 +4601,9 @@ bool Scene::CheckEntityCircle(Entity* thisEntity,
 		return false;
 	}
 
-	float x = thisEntity->X - otherEntity->X;
-	float y = thisEntity->Y - otherEntity->Y;
-	float r = thisRadius + otherRadius;
+	int x = ENTITY_PIXEL_POS(thisEntity->X - otherEntity->X);
+	int y = ENTITY_PIXEL_POS(thisEntity->Y - otherEntity->Y);
+	int r = ENTITY_PIXEL_POS(thisRadius + otherRadius);
 	bool collided = (x * x + y * y) < (r * r);
 
 	if (ShowHitboxes) {
@@ -4070,22 +4646,25 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 	float collideX = otherEntity->X;
 	float collideY = otherEntity->Y;
 
+	int thisIX = ENTITY_PIXEL_POS(thisEntity->X);
+	int thisIY = ENTITY_PIXEL_POS(thisEntity->Y);
+	int otherIX = ENTITY_PIXEL_POS(otherEntity->X);
+	int otherIY = ENTITY_PIXEL_POS(otherEntity->Y);
+
 	otherBox.Top++;
 	otherBox.Bottom--;
 
-	float thisCenterX = thisEntity->X + (thisBox.Right + thisBox.Left) * 0.5f;
-
-	if (otherEntity->X <= thisCenterX) {
-		if (otherEntity->X + otherBox.Right >= thisEntity->X + thisBox.Left &&
-			thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
-			thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top) {
+	if (otherIX <= (thisBox.Right + thisBox.Left + 2 * thisIX) >> 1) {
+		if (otherIX + otherBox.Right >= thisIX + thisBox.Left &&
+			thisIY + thisBox.Top < otherIY + otherBox.Bottom &&
+			thisIY + thisBox.Bottom > otherIY + otherBox.Top) {
 			collisionSideH = C_LEFT;
 			collideX = thisEntity->X + (thisBox.Left - otherBox.Right);
 		}
 	}
-	else if (otherEntity->X + otherBox.Left < thisEntity->X + thisBox.Right &&
-		thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
-		thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top) {
+	else if (otherIX + otherBox.Left < thisIX + thisBox.Right &&
+		thisIY + thisBox.Top < otherIY + otherBox.Bottom &&
+		thisIY + thisBox.Bottom > otherIY + otherBox.Top) {
 		collisionSideH = C_RIGHT;
 		collideX = thisEntity->X + (thisBox.Right - otherBox.Left);
 	}
@@ -4095,17 +4674,17 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 	otherBox.Left++;
 	otherBox.Right--;
 
-	if (otherEntity->Y < (thisEntity->Y + (thisBox.Top + thisBox.Bottom) * 0.5f)) {
-		if (otherEntity->Y + otherBox.Bottom >= thisEntity->Y + thisBox.Top &&
-			thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
-			thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left) {
+	if (otherIY < (thisBox.Top + thisBox.Bottom + 2 * thisIY) >> 1) {
+		if (otherIY + otherBox.Bottom >= thisIY + thisBox.Top &&
+			thisIX + thisBox.Left < otherIX + otherBox.Right &&
+			thisIX + thisBox.Right > otherIX + otherBox.Left) {
 			collisionSideV = C_TOP;
 			collideY = thisEntity->Y + (thisBox.Top - otherBox.Bottom);
 		}
 	}
-	else if (otherEntity->Y + otherBox.Top < thisEntity->Y + thisBox.Bottom &&
-		thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
-		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left) {
+	else if (otherIY + otherBox.Top < thisIY + thisBox.Bottom &&
+		thisIX + thisBox.Left < otherIX + otherBox.Right &&
+		thisIX + thisBox.Right > otherIX + otherBox.Left) {
 		collisionSideV = C_BOTTOM;
 		collideY = thisEntity->Y + (thisBox.Bottom - otherBox.Top);
 	}
@@ -4115,8 +4694,8 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 
 	int side = C_NONE;
 
-	float deltaX = collideX - otherEntity->X;
-	float deltaY = collideY - otherEntity->Y;
+	int deltaX = ENTITY_PIXEL_POS(collideX - otherEntity->X);
+	int deltaY = ENTITY_PIXEL_POS(collideY - otherEntity->Y);
 
 	if ((deltaX * deltaX >= deltaY * deltaY && (collisionSideV || !collisionSideH)) ||
 		(!collisionSideH && collisionSideV)) {
@@ -4126,7 +4705,15 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 		side = collisionSideH;
 	}
 
-	if (setValues && side != C_NONE) {
+	if (!setValues) {
+		if (side == C_TOP || side == C_BOTTOM) {
+			otherEntity->Y = collideY;
+		}
+		else if (side == C_LEFT || side == C_RIGHT) {
+			otherEntity->X = collideX;
+		}
+	}
+	else if (side != C_NONE) {
 		if (side == C_TOP || side == C_BOTTOM) {
 			otherEntity->Y = collideY;
 
@@ -4205,25 +4792,30 @@ bool Scene::CheckEntityPlatform(Entity* thisEntity,
 		&otherBox); // NOTE: This is intentionally using thisEntity's direction
 
 	bool isUp = (otherEntity->TileCollisions == TILECOLLISION_UP);
-	float gravityDir = isUp ? -1.0f : 1.0f;
 
-	float otherEdge = otherEntity->Y + (otherBox.Bottom * gravityDir);
-	float otherPrevEdge =
-		(otherEntity->Y - otherEntity->SpeedY) + (otherBox.Bottom * gravityDir);
+	int thisIX = ENTITY_PIXEL_POS(thisEntity->X);
+	int thisIY = ENTITY_PIXEL_POS(thisEntity->Y);
+	int otherIX = ENTITY_PIXEL_POS(otherEntity->X);
+	int otherIY = ENTITY_PIXEL_POS(otherEntity->Y);
+	int otherMoveY = ENTITY_PIXEL_POS(otherEntity->Y - otherEntity->SpeedY);
 
-	float platformTop = thisEntity->Y + thisBox.Top;
-	float platformBottom = thisEntity->Y + thisBox.Bottom;
+	bool inRangeX = thisIX + thisBox.Left < otherIX + otherBox.Right &&
+		thisIX + thisBox.Right > otherIX + otherBox.Left;
 
-	bool isColliding = (thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right) &&
-		(thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left) &&
-		((!isUp && otherEntity->SpeedY >= 0.0f && otherEdge >= platformTop &&
-			 otherPrevEdge <= platformBottom) ||
-			(isUp && otherEntity->SpeedY <= 0.0f && otherEdge <= platformBottom &&
-				otherPrevEdge >= platformTop));
+	bool isColliding;
+	if (isUp) {
+		isColliding = otherIY + otherBox.Top <= thisIY + thisBox.Bottom &&
+			otherMoveY + otherBox.Top >= thisIY + thisBox.Top && inRangeX &&
+			otherEntity->SpeedY <= 0.0f;
+	}
+	else {
+		isColliding = otherIY + otherBox.Bottom >= thisIY + thisBox.Top &&
+			otherMoveY + otherBox.Bottom <= thisIY + thisBox.Bottom && inRangeX &&
+			otherEntity->SpeedY >= 0.0f;
+	}
 
 	if (isColliding) {
-		otherEntity->Y =
-			isUp ? (platformBottom + otherBox.Bottom) : (platformTop - otherBox.Bottom);
+		otherEntity->Y = isUp ? (thisEntity->Y + (thisBox.Bottom - otherBox.Top)) : (thisEntity->Y + (thisBox.Top - otherBox.Bottom));
 
 		if (setValues) {
 			otherEntity->SpeedY = 0.0f;
@@ -4242,9 +4834,11 @@ bool Scene::CheckEntityPlatform(Entity* thisEntity,
 		int otherID = RegisterHitbox(
 			H_TYPE_PLAT, otherEntity->Direction, otherEntity, otherHitbox);
 
-		if (isColliding && thisID >= 0 && otherID >= 0) {
-			ViewableHitboxList[thisID].Collision |= 1 << (isUp * 3);
-			ViewableHitboxList[otherID].Collision |= (!isUp * 3);
+		if (isColliding && thisID >= 0) {
+			ViewableHitboxList[thisID].Collision |= isUp ? (1 << 3) : (1 << 0);
+		}
+		if (isColliding && otherID >= 0) {
+			ViewableHitboxList[otherID].Collision |= isUp ? (1 << 0) : (1 << 3);
 		}
 	}
 
@@ -4263,8 +4857,8 @@ bool Scene::CheckTileCollision(Entity* entity,
 	}
 
 	bool collided = false;
-	int posX = xOffset + (int)entity->X;
-	int posY = yOffset + (int)entity->Y;
+	int posX = (int)std::floor(entity->X + xOffset);
+	int posY = (int)std::floor(entity->Y + yOffset);
 	TileConfig* tileCfgBase = Scene::TileCfg[cPlane];
 
 	bool isVertical = (cMode == CMODE_FLOOR || cMode == CMODE_ROOF);
@@ -4277,22 +4871,26 @@ bool Scene::CheckTileCollision(Entity* entity,
 
 	int layerID = 1;
 	for (size_t l = 0; l < Layers.size(); ++l, layerID <<= 1) {
-		SceneLayer& layer = Layers[l];
-		if (!(layer.Flags & SceneLayer::FLAGS_COLLIDEABLE) || !(cLayers & layerID)) {
+		if (Layers[l]->Type != SceneLayer::TYPE_TILE) {
 			continue;
 		}
 
-		int colX = posX - layer.OffsetX;
-		int colY = posY - layer.OffsetY;
+		TileLayer* layer = (TileLayer*)Layers[l];
+		if (!(layer->Flags & SceneLayer::FLAGS_COLLIDEABLE) || !(cLayers & layerID)) {
+			continue;
+		}
+
+		int colX = posX + layer->OffsetX;
+		int colY = posY + layer->OffsetY;
 
 		int mainCoord = isVertical ? colY : colX;
 		int crossCoord = isVertical ? colX : colY;
-		int crossMax = (isVertical ? layer.Width : layer.Height) * crossTileSize;
+		int crossMax = (isVertical ? layer->Width : layer->Height) * crossTileSize;
 
 		if (crossCoord >= 0 && crossCoord < crossMax) {
-			int curTilePos = (mainCoord & -mainTileSize) +
+			int curTilePos = Math::RoundDown(mainCoord, mainTileSize) +
 				(isPositive ? -mainTileSize : mainTileSize);
-			int mainMax = (isVertical ? layer.Height : layer.Width) * mainTileSize;
+			int mainMax = (isVertical ? layer->Height : layer->Width) * mainTileSize;
 
 			for (int i = 0; i < 3; ++i, curTilePos += step) {
 				if (curTilePos < 0 || curTilePos >= mainMax) {
@@ -4302,7 +4900,7 @@ bool Scene::CheckTileCollision(Entity* entity,
 				int tx = isVertical ? (colX / TileWidth) : (curTilePos / TileWidth);
 				int ty = isVertical ? (curTilePos / TileHeight)
 						    : (colY / TileHeight);
-				int tileID = layer.Tiles[tx + (ty << layer.WidthInBits)];
+				int tileID = layer->Tiles[tx + (ty << layer->WidthInBits)];
 
 				int collBits = (cPlane == 0) ? ((tileID & TILE_COLLA_MASK) >> 28)
 							     : ((tileID & TILE_COLLB_MASK) >> 26);
@@ -4317,25 +4915,30 @@ bool Scene::CheckTileCollision(Entity* entity,
 							flipOffset];
 
 					Uint8* maskDir;
+					int crossWrap;
 					switch (cMode) {
 					case CMODE_FLOOR:
 						maskDir = tileCfg->CollisionTop;
+						crossWrap = Scene::TileWidth;
 						break;
 					case CMODE_ROOF:
 						maskDir = tileCfg->CollisionBottom;
+						crossWrap = Scene::TileWidth;
 						break;
 					case CMODE_LWALL:
 						maskDir = tileCfg->CollisionLeft;
+						crossWrap = Scene::TileHeight;
 						break;
 					case CMODE_RWALL:
 						maskDir = tileCfg->CollisionRight;
+						crossWrap = Scene::TileHeight;
 						break;
 					default:
 						maskDir = nullptr;
 						break;
 					}
 
-					int mask = maskDir ? maskDir[crossCoord & 0xF] : 0xFF;
+					int mask = maskDir ? maskDir[crossCoord % crossWrap] : 0xFF;
 					if (mask < 0xFF) {
 						int snapPos = curTilePos + mask;
 
@@ -4360,15 +4963,15 @@ bool Scene::CheckTileCollision(Entity* entity,
 
 		if (setPos && collided) {
 			if (isVertical) {
-				entity->Y = (float)(colY + layer.OffsetY) - yOffset;
+				entity->Y = (float)(colY - layer->OffsetY) - yOffset;
 			}
 			else {
-				entity->X = (float)(colX + layer.OffsetX) - xOffset;
+				entity->X = (float)(colX - layer->OffsetX) - xOffset;
 			}
 		}
 
-		posX = layer.OffsetX + colX;
-		posY = layer.OffsetY + colY;
+		posX = colX - layer->OffsetX;
+		posY = colY - layer->OffsetY;
 	}
 	return collided;
 }
@@ -4385,8 +4988,8 @@ bool Scene::CheckTileGrip(Entity* entity,
 	}
 
 	bool collided = false;
-	int posX = (int)(xOffset + entity->X);
-	int posY = (int)(yOffset + entity->Y);
+	int posX = (int)std::floor(xOffset + entity->X);
+	int posY = (int)std::floor(yOffset + entity->Y);
 	TileConfig* tileCfgBase = Scene::TileCfg[cPlane];
 
 	bool isVertical = (cMode == CMODE_FLOOR || cMode == CMODE_ROOF);
@@ -4399,22 +5002,26 @@ bool Scene::CheckTileGrip(Entity* entity,
 
 	int layerID = 1;
 	for (size_t l = 0; l < Layers.size(); ++l, layerID <<= 1) {
-		SceneLayer& layer = Layers[l];
-		if (!(layer.Flags & SceneLayer::FLAGS_COLLIDEABLE) || !(cLayers & layerID)) {
+		if (Layers[l]->Type != SceneLayer::TYPE_TILE) {
 			continue;
 		}
 
-		int colX = posX - layer.OffsetX;
-		int colY = posY - layer.OffsetY;
+		TileLayer* layer = (TileLayer*)Layers[l];
+		if (!(layer->Flags & SceneLayer::FLAGS_COLLIDEABLE) || !(cLayers & layerID)) {
+			continue;
+		}
+
+		int colX = posX + layer->OffsetX;
+		int colY = posY + layer->OffsetY;
 
 		int mainCoord = isVertical ? colY : colX;
 		int crossCoord = isVertical ? colX : colY;
-		int crossMax = (isVertical ? layer.Width : layer.Height) * crossTileSize;
+		int crossMax = (isVertical ? layer->Width : layer->Height) * crossTileSize;
 
 		if (crossCoord >= 0 && crossCoord < crossMax) {
-			int curTilePos = (mainCoord & -mainTileSize) +
+			int curTilePos = Math::RoundDown(mainCoord, mainTileSize) +
 				(isPositive ? -mainTileSize : mainTileSize);
-			int mainMax = (isVertical ? layer.Height : layer.Width) * mainTileSize;
+			int mainMax = (isVertical ? layer->Height : layer->Width) * mainTileSize;
 
 			for (int i = 0; i < 3; ++i, curTilePos += step) {
 				if (curTilePos < 0 || curTilePos >= mainMax) {
@@ -4424,7 +5031,7 @@ bool Scene::CheckTileGrip(Entity* entity,
 				int tx = isVertical ? (colX / TileWidth) : (curTilePos / TileWidth);
 				int ty = isVertical ? (curTilePos / TileHeight)
 						    : (colY / TileHeight);
-				int tileID = layer.Tiles[tx + (ty << layer.WidthInBits)];
+				int tileID = layer->Tiles[tx + (ty << layer->WidthInBits)];
 
 				int collBits = (cPlane == 0) ? ((tileID & TILE_COLLA_MASK) >> 28)
 							     : ((tileID & TILE_COLLB_MASK) >> 26);
@@ -4439,25 +5046,30 @@ bool Scene::CheckTileGrip(Entity* entity,
 							flipOffset];
 
 					Uint8* maskDir;
+					int crossWrap;
 					switch (cMode) {
 					case CMODE_FLOOR:
 						maskDir = tileCfg->CollisionTop;
+						crossWrap = Scene::TileWidth;
 						break;
 					case CMODE_ROOF:
 						maskDir = tileCfg->CollisionBottom;
+						crossWrap = Scene::TileWidth;
 						break;
 					case CMODE_LWALL:
 						maskDir = tileCfg->CollisionLeft;
+						crossWrap = Scene::TileHeight;
 						break;
 					case CMODE_RWALL:
 						maskDir = tileCfg->CollisionRight;
+						crossWrap = Scene::TileHeight;
 						break;
 					default:
 						maskDir = nullptr;
 						break;
 					}
 
-					int mask = maskDir ? maskDir[crossCoord & 0xF] : 0xFF;
+					int mask = maskDir ? maskDir[crossCoord % crossWrap] : 0xFF;
 					if (mask < 0xFF) {
 						int snapPos = curTilePos + mask;
 						if (abs(mainCoord - snapPos) <= tolerance) {
@@ -4477,15 +5089,15 @@ bool Scene::CheckTileGrip(Entity* entity,
 
 		if (collided) {
 			if (isVertical) {
-				entity->Y = (float)(colY + layer.OffsetY) - yOffset;
+				entity->Y = (float)(colY - layer->OffsetY) - yOffset;
 			}
 			else {
-				entity->X = (float)(colX + layer.OffsetX) - xOffset;
+				entity->X = (float)(colX - layer->OffsetX) - xOffset;
 			}
 		}
 
-		posX = layer.OffsetX + colX;
-		posY = layer.OffsetY + colY;
+		posX = colX - layer->OffsetX;
+		posY = colY - layer->OffsetY;
 	}
 	return collided;
 }
@@ -4508,6 +5120,7 @@ void Scene::ProcessEntityMovement(Entity* entity, CollisionBox* outerBox, Collis
 	if (entity && outerBox && innerBox) {
 		if (entity->TileCollisions) {
 			entity->Angle &= 0xFF;
+			bool wasOnGround = entity->OnGround;
 
 			CollisionOuter = *outerBox;
 			CollisionInner = *innerBox;
@@ -4523,18 +5136,15 @@ void Scene::ProcessEntityMovement(Entity* entity, CollisionBox* outerBox, Collis
 				CollisionTolerance = HighCollisionTolerance;
 			}
 
+			UseCollisionOffset = CollisionOuter.Bottom >= 14;
+			if (!UseCollisionOffset) {
+				CollisionTolerance = HighCollisionTolerance;
+			}
+
 			if (entity->OnGround) {
-				UseCollisionOffset = (entity->Angle == groundAngle);
-
-				if ((isUp ? abs(CollisionOuter.Top) : abs(CollisionOuter.Bottom)) <
-					14) {
-					UseCollisionOffset = false;
-				}
-
 				ProcessPathGrip();
 			}
 			else {
-				UseCollisionOffset = false;
 				ProcessAirCollision(isUp);
 			}
 
@@ -4546,6 +5156,10 @@ void Scene::ProcessEntityMovement(Entity* entity, CollisionBox* outerBox, Collis
 			}
 			else {
 				entity->GroundSpeed = entity->SpeedX;
+			}
+
+			if (ShowSensors) {
+				AddViewableEntitySensors(entity, wasOnGround);
 			}
 		}
 		else {
@@ -4606,6 +5220,43 @@ void Scene::SetPathGripSensors(CollisionSensor* sensors) {
 	}
 }
 
+static void PushOffWall(Entity* entity, float gripSpeed) {
+	CollisionSensor* sensor = &Scene::Sensors[3];
+	CollisionBox& outer = Scene::CollisionOuter;
+
+	switch (entity->CollisionMode) {
+	case CMODE_FLOOR:
+		entity->X = sensor->X - (gripSpeed > 0.0f ? outer.Right : outer.Left - 1.0f);
+		break;
+	case CMODE_LWALL:
+		entity->Y = sensor->Y + (gripSpeed > 0.0f ? outer.Right + 1.0f : outer.Left);
+		break;
+	case CMODE_ROOF:
+		entity->X = sensor->X + (gripSpeed > 0.0f ? outer.Right + 1.0f : outer.Left);
+		break;
+	case CMODE_RWALL:
+		entity->Y = sensor->Y - (gripSpeed > 0.0f ? outer.Right : outer.Left - 1.0f);
+		break;
+	}
+}
+
+static void SetAirborne(Entity* entity) {
+	int newCollisionMode = entity->TileCollisions == TILECOLLISION_DOWN ? CMODE_FLOOR : CMODE_ROOF;
+
+	entity->OnGround = false;
+	entity->CollisionMode = newCollisionMode;
+	entity->SpeedX = Math::Cos256(entity->Angle) * entity->GroundSpeed * (1.0f / 256);
+	entity->SpeedY = Math::Sin256(entity->Angle) * entity->GroundSpeed * (1.0f / 256);
+	if (entity->SpeedY < -16.0f) {
+		entity->SpeedY = -16.0f;
+	}
+	else if (entity->SpeedY > 16.0f) {
+		entity->SpeedY = 16.0f;
+	}
+	entity->GroundSpeed = entity->SpeedX;
+	entity->Angle = newCollisionMode << 6;
+}
+
 void Scene::ProcessPathGrip() {
 	float xVel = 0.0f;
 	float yVel = 0.0f;
@@ -4649,15 +5300,9 @@ void Scene::ProcessPathGrip() {
 			Sensors[3].Y += yVel;
 			if (CollisionEntity->GroundSpeed > 0.0f) {
 				CheckHorizontalCollision(&Sensors[3], true);
-				if (Sensors[3].Collided) {
-					Sensors[2].X = Sensors[3].X - 2.0f;
-				}
 			}
 			else if (CollisionEntity->GroundSpeed < 0.0f) {
 				CheckHorizontalCollision(&Sensors[3], false);
-				if (Sensors[3].Collided) {
-					Sensors[0].X = Sensors[3].X + 2.0f;
-				}
 			}
 
 			if (Sensors[3].Collided) {
@@ -4698,7 +5343,9 @@ void Scene::ProcessPathGrip() {
 		case CMODE_LWALL:
 			Sensors[3].X += xVel;
 			Sensors[3].Y += yVel;
-			CheckVerticalCollision(&Sensors[3], CollisionEntity->GroundSpeed < 0.0f);
+			if (CollisionEntity->GroundSpeed != 0.0f) {
+				CheckVerticalCollision(&Sensors[3], CollisionEntity->GroundSpeed < 0.0f);
+			}
 			if (Sensors[3].Collided) {
 				yVel = 0.0f;
 				checkDist = -1;
@@ -4735,15 +5382,9 @@ void Scene::ProcessPathGrip() {
 			Sensors[3].Y += yVel;
 			if (CollisionEntity->GroundSpeed > 0.0f) {
 				CheckHorizontalCollision(&Sensors[3], false);
-				if (Sensors[3].Collided) {
-					Sensors[2].X = Sensors[3].X + 2.0f;
-				}
 			}
 			else if (CollisionEntity->GroundSpeed < 0.0f) {
 				CheckHorizontalCollision(&Sensors[3], true);
-				if (Sensors[3].Collided) {
-					Sensors[0].X = Sensors[3].X - 2.0f;
-				}
 			}
 
 			if (Sensors[3].Collided) {
@@ -4780,7 +5421,9 @@ void Scene::ProcessPathGrip() {
 		case CMODE_RWALL:
 			Sensors[3].X += xVel;
 			Sensors[3].Y += yVel;
-			CheckVerticalCollision(&Sensors[3], CollisionEntity->GroundSpeed > 0.0f);
+			if (CollisionEntity->GroundSpeed != 0.0f) {
+				CheckVerticalCollision(&Sensors[3], CollisionEntity->GroundSpeed > 0.0f);
+			}
 			if (Sensors[3].Collided) {
 				yVel = 0.0f;
 				checkDist = -1;
@@ -4824,116 +5467,58 @@ void Scene::ProcessPathGrip() {
 		}
 	}
 
-	int newCollisionMode =
-		CollisionEntity->TileCollisions == TILECOLLISION_DOWN ? CMODE_FLOOR : CMODE_ROOF;
 	bool grounded = (Sensors[0].Collided || Sensors[1].Collided || Sensors[2].Collided);
 
-	auto SetAirborne = [&]() {
-		CollisionEntity->OnGround = false;
-		CollisionEntity->CollisionMode = newCollisionMode;
-		CollisionEntity->SpeedX = Math::Cos256(CollisionEntity->Angle) *
-			CollisionEntity->GroundSpeed * (1.0f / 256);
-		CollisionEntity->SpeedY = Math::Sin256(CollisionEntity->Angle) *
-			CollisionEntity->GroundSpeed * (1.0f / 256);
-		if (CollisionEntity->SpeedY < -16.0f) {
-			CollisionEntity->SpeedY = -16.0f;
-		}
-		else if (CollisionEntity->SpeedY > 16.0f) {
-			CollisionEntity->SpeedY = 16.0f;
-		}
-		CollisionEntity->GroundSpeed = CollisionEntity->SpeedX;
-		CollisionEntity->Angle = newCollisionMode << 6;
-	};
+	float gripSpeed = CollisionEntity->GroundSpeed;
 
 	switch (CollisionEntity->CollisionMode) {
 	case CMODE_FLOOR:
+	case CMODE_ROOF: {
+		bool isFloor = CollisionEntity->CollisionMode == CMODE_FLOOR;
 		if (grounded) {
 			CollisionEntity->Angle = Sensors[0].Angle;
-			CollisionEntity->Y = Sensors[4].Y;
 			if (!Sensors[3].Collided) {
 				CollisionEntity->X = Sensors[4].X;
 			}
 			else {
-				CollisionEntity->X = Sensors[3].X -
-					(CollisionEntity->GroundSpeed > 0.0f
-							? CollisionOuter.Right
-							: CollisionOuter.Left - 1.0f);
+				PushOffWall(CollisionEntity, gripSpeed);
 				CollisionEntity->GroundSpeed = CollisionEntity->SpeedX = 0.0f;
 			}
+			CollisionEntity->Y = Sensors[4].Y;
 		}
 		else {
-			SetAirborne();
+			if (Sensors[3].Collided) {
+				PushOffWall(CollisionEntity, gripSpeed);
+			}
+			SetAirborne(CollisionEntity);
 			if (!Sensors[3].Collided) {
 				CollisionEntity->X += CollisionEntity->SpeedX;
 			}
 			else {
-				CollisionEntity->X = Sensors[3].X -
-					(CollisionEntity->GroundSpeed > 0.0f
-							? CollisionOuter.Right
-							: CollisionOuter.Left - 1.0f);
 				CollisionEntity->GroundSpeed = CollisionEntity->SpeedX = 0.0f;
 			}
-			CollisionEntity->Y += CollisionEntity->SpeedY;
+
+			if (isFloor) {
+				CollisionEntity->Y += CollisionEntity->SpeedY;
+			}
+			else {
+				CollisionEntity->Y = Sensors[4].Y;
+			}
 		}
 		break;
+	}
 
 	case CMODE_LWALL:
-		if (grounded) {
-			CollisionEntity->Angle = Sensors[0].Angle;
-		}
-		else {
-			SetAirborne();
-		}
-
-		if (!Sensors[3].Collided) {
-			CollisionEntity->X = Sensors[4].X;
-			CollisionEntity->Y = Sensors[4].Y;
-		}
-		else {
-			CollisionEntity->Y = Sensors[3].Y +
-				(CollisionEntity->GroundSpeed > 0.0f ? CollisionOuter.Right + 1.0f
-								     : -CollisionOuter.Left);
-			CollisionEntity->GroundSpeed = 0.0f;
-			CollisionEntity->X = Sensors[4].X;
-		}
-		break;
-
-	case CMODE_ROOF:
-		if (grounded) {
-			CollisionEntity->Angle = Sensors[0].Angle;
-			if (!Sensors[3].Collided) {
-				CollisionEntity->X = Sensors[4].X;
-			}
-			else {
-				CollisionEntity->X = Sensors[3].X +
-					(CollisionEntity->GroundSpeed > 0.0f
-							? CollisionOuter.Right
-							: CollisionOuter.Left - 1.0f);
-				CollisionEntity->GroundSpeed = 0.0f;
-			}
-		}
-		else {
-			SetAirborne();
-			if (!Sensors[3].Collided) {
-				CollisionEntity->X += CollisionEntity->SpeedX;
-			}
-			else {
-				CollisionEntity->X = Sensors[3].X -
-					(CollisionEntity->GroundSpeed > 0.0f
-							? CollisionOuter.Right
-							: CollisionOuter.Left - 1.0f);
-				CollisionEntity->GroundSpeed = 0.0f;
-			}
-		}
-		CollisionEntity->Y = Sensors[4].Y;
-		break;
-
 	case CMODE_RWALL:
+		if (Sensors[3].Collided) {
+			PushOffWall(CollisionEntity, gripSpeed);
+		}
+
 		if (grounded) {
 			CollisionEntity->Angle = Sensors[0].Angle;
 		}
 		else {
-			SetAirborne();
+			SetAirborne(CollisionEntity);
 		}
 
 		if (!Sensors[3].Collided) {
@@ -4941,9 +5526,6 @@ void Scene::ProcessPathGrip() {
 			CollisionEntity->Y = Sensors[4].Y;
 		}
 		else {
-			CollisionEntity->Y = Sensors[3].Y -
-				(CollisionEntity->GroundSpeed > 0.0f ? CollisionOuter.Right
-								     : CollisionOuter.Left - 1.0f);
 			CollisionEntity->GroundSpeed = 0.0f;
 			CollisionEntity->X = Sensors[4].X;
 		}
@@ -4966,8 +5548,8 @@ void Scene::ProcessAirCollision(bool isUp) {
 		Sensors[1].Y = CollisionEntity->Y + offset;
 	}
 
-	Sensors[2].X = CollisionEntity->X + CollisionInner.Left;
-	Sensors[3].X = CollisionEntity->X + CollisionInner.Right;
+	Sensors[2].X = CollisionEntity->X + CollisionOuter.Left + 1.0f;
+	Sensors[3].X = CollisionEntity->X + CollisionOuter.Right - 2.0f;
 	Sensors[4].X = Sensors[2].X;
 	Sensors[5].X = Sensors[3].X;
 
@@ -4988,7 +5570,8 @@ void Scene::ProcessAirCollision(bool isUp) {
 		Sensors[floorSensor2].Y = Sensors[floorSensor1].Y;
 	}
 
-	if ((!isUp && CollisionEntity->SpeedY < 0.0f) || (isUp && CollisionEntity->SpeedY > 0.0f)) {
+	if (abs(CollisionEntity->SpeedX) > 1.0f || (!isUp && CollisionEntity->SpeedY < 0.0f) ||
+		(isUp && CollisionEntity->SpeedY > 0.0f)) {
 		movingUp = 1;
 		Sensors[roofSensor1].Y = CollisionEntity->Y +
 			(isUp ? CollisionOuter.Bottom : CollisionOuter.Top - 1.0f);
@@ -5021,6 +5604,14 @@ void Scene::ProcessAirCollision(bool isUp) {
 			if (Sensors[0].Collided) {
 				movingRight = 2;
 			}
+			else if (CollisionEntity->SpeedX < 2.0f && offset != 0.0f) {
+				Sensors[0].Y -= offset * 2.0f;
+				CheckHorizontalCollision(&Sensors[0], true);
+				if (Sensors[0].Collided) {
+					movingRight = 2;
+				}
+				Sensors[0].Y += offset * 2.0f;
+			}
 		}
 		if (movingLeft == 1) {
 			Sensors[1].X += velX;
@@ -5030,14 +5621,26 @@ void Scene::ProcessAirCollision(bool isUp) {
 			if (Sensors[1].Collided) {
 				movingLeft = 2;
 			}
+			else if (CollisionEntity->SpeedX > -2.0f && offset != 0.0f) {
+				Sensors[1].Y -= offset * 2.0f;
+				CheckHorizontalCollision(&Sensors[1], false);
+				if (Sensors[1].Collided) {
+					movingLeft = 2;
+				}
+				Sensors[1].Y += offset * 2.0f;
+			}
 		}
 
-		if (movingRight == 2 || movingLeft == 2) {
+		for (int side = 0; side < 2; side++) {
+			int* moving = side ? &movingLeft : &movingRight;
+			if (*moving != 2) {
+				continue;
+			}
+
 			CollisionEntity->SpeedX = 0.0f;
 			CollisionEntity->GroundSpeed = 0.0f;
-			CollisionEntity->X = (movingRight == 2)
-				? (Sensors[0].X - CollisionOuter.Right)
-				: (Sensors[1].X - CollisionOuter.Left + 1.0f);
+			CollisionEntity->X = side ? (Sensors[1].X - CollisionOuter.Left + 1.0f)
+						  : (Sensors[0].X - CollisionOuter.Right);
 
 			Sensors[2].X = Sensors[4].X =
 				(CollisionEntity->X + CollisionOuter.Left + 1.0f);
@@ -5045,12 +5648,7 @@ void Scene::ProcessAirCollision(bool isUp) {
 				(CollisionEntity->X + CollisionOuter.Right - 2.0f);
 
 			velX = velX2 = 0.0f;
-			if (movingRight == 2) {
-				movingRight = 3;
-			}
-			if (movingLeft == 2) {
-				movingLeft = 3;
-			}
+			*moving = 3;
 		}
 
 		if (movingDown == 1) {
@@ -5153,31 +5751,18 @@ void Scene::ProcessAirCollision(bool isUp) {
 			}
 		}
 		else {
-			if (ang >= 0x80) {
-				if (ang < 0x90) {
-					speed = -CollisionEntity->SpeedX;
-				}
-				else {
-					speed = (abs(CollisionEntity->SpeedX) <=
-							abs(CollisionEntity->SpeedY /
-								(ang >= 0xA0 ? 1.0f : 2.0f)))
-						? (CollisionEntity->SpeedY /
-							  (ang >= 0xA0 ? 1.0f : 2.0f))
-						: CollisionEntity->SpeedX;
-				}
+			float speedX = CollisionEntity->SpeedX;
+			float speedY = CollisionEntity->SpeedY;
+			if (ang > 0x70 && ang < 0x90) {
+				speed = -speedX;
+			}
+			else if (ang > 0x00 && ang <= 0x70) {
+				float div = ang <= 0x60 ? 1.0f : 2.0f;
+				speed = (abs(speedX) <= abs(speedY / div)) ? (speedY / div) : -speedX;
 			}
 			else {
-				if (ang <= 0x70) {
-					speed = CollisionEntity->SpeedX;
-				}
-				else {
-					speed = (abs(CollisionEntity->SpeedX) <=
-							abs(CollisionEntity->SpeedY /
-								(ang <= 0x60 ? 1.0f : 2.0f)))
-						? -(CollisionEntity->SpeedY /
-							  (ang <= 0x60 ? 1.0f : 2.0f))
-						: CollisionEntity->SpeedX;
-				}
+				float div = (ang >= 0x90 && ang < 0xA0) ? 2.0f : 1.0f;
+				speed = (abs(speedX) <= abs(speedY / div)) ? -(speedY / div) : -speedX;
 			}
 		}
 
@@ -5200,12 +5785,12 @@ void Scene::ProcessAirCollision(bool isUp) {
 		bool landLeft, landRight, velocityCheck;
 		if (!isUp) {
 			landLeft = (sensorAngle > 0x9E && sensorAngle < 0xC1);
-			landRight = (sensorAngle < 0x62 && sensorAngle > 0x00);
+			landRight = (sensorAngle < 0x62);
 			velocityCheck = (CollisionEntity->SpeedY < -abs(CollisionEntity->SpeedX));
 		}
 		else {
-			landLeft = (sensorAngle > 0xC0 && sensorAngle < 0xE2);
-			landRight = (sensorAngle >= 0x21 && sensorAngle <= 0x40);
+			landLeft = (sensorAngle >= 0xC0 && sensorAngle < 0xE2);
+			landRight = (sensorAngle > 0x1E && sensorAngle <= 0x40);
 			velocityCheck = (CollisionEntity->SpeedY > abs(CollisionEntity->SpeedX));
 		}
 
@@ -5214,7 +5799,7 @@ void Scene::ProcessAirCollision(bool isUp) {
 			CollisionEntity->Angle = sensorAngle;
 			CollisionEntity->CollisionMode = landRight ? CMODE_RWALL : CMODE_LWALL;
 			CollisionEntity->X += landRight ? 4.0f : -4.0f;
-			CollisionEntity->Y -= 2.0f;
+			CollisionEntity->Y += isUp ? 2.0f : -2.0f;
 
 			float multi;
 			if (!isUp) {
@@ -5222,13 +5807,14 @@ void Scene::ProcessAirCollision(bool isUp) {
 						  : (sensorAngle >= 0xA0 ? -1.0f : -0.5f);
 			}
 			else {
-				multi = landRight ? (sensorAngle <= 0x20 ? 1.0f : 0.5f)
+				multi = landRight ? (sensorAngle >= 0x20 ? 1.0f : 0.5f)
 						  : (sensorAngle <= 0xE0 ? -1.0f : -0.5f);
 			}
 
 			CollisionEntity->GroundSpeed = CollisionEntity->SpeedY * multi;
 		}
-		else {
+
+		if (!isUp ? CollisionEntity->SpeedY < 0.0f : CollisionEntity->SpeedY > 0.0f) {
 			CollisionEntity->SpeedY = 0.0f;
 		}
 	}
@@ -5245,27 +5831,35 @@ void Scene::CheckVerticalPosition(CollisionSensor* sensor, bool isFloor) {
 	}
 
 	TileConfig* tileCfgBase = Scene::TileCfg[CollisionEntity->CollisionPlane];
+	int targetBit = (isFloor != (CollisionEntity->TileCollisions == TILECOLLISION_UP)) ? 1 : 2;
 
 	int layerID = 1;
 	for (size_t l = 0; l < Layers.size(); ++l, layerID <<= 1) {
 		if (CollisionEntity->CollisionLayers & layerID) {
-			SceneLayer& layer = Layers[l];
-			int colX = posX - layer.OffsetX;
-			int colY = posY - layer.OffsetY;
-			int cy = isFloor ? ((colY & -TileHeight) - TileHeight)
-					 : ((colY & -TileHeight) + TileHeight);
+			if (Layers[l]->Type != SceneLayer::TYPE_TILE) {
+				continue;
+			}
+
+			TileLayer* layer = (TileLayer*)Layers[l];
+			if (!(layer->Flags & SceneLayer::FLAGS_COLLIDEABLE)) {
+				continue;
+			}
+
+			int colX = posX + layer->OffsetX;
+			int colY = posY + layer->OffsetY;
+			int cy = isFloor ? (Math::RoundDown(colY, TileHeight) - TileHeight)
+					 : (Math::RoundDown(colY, TileHeight) + TileHeight);
 			int step = isFloor ? TileHeight : -TileHeight;
 
-			if (colX >= 0 && colX < TileWidth * layer.Width) {
+			if (colX >= 0 && colX < TileWidth * layer->Width) {
 				for (int i = 0; i < 3; ++i) {
-					if (cy >= 0 && cy < TileHeight * layer.Height) {
-						int tileID = layer.Tiles[(colX / TileWidth) +
-							((cy / TileHeight) << layer.WidthInBits)];
+					if (cy >= 0 && cy < TileHeight * layer->Height) {
+						int tileID = layer->Tiles[(colX / TileWidth) +
+							((cy / TileHeight) << layer->WidthInBits)];
 						int collBits =
 							(CollisionEntity->CollisionPlane == 0)
 							? ((tileID & TILE_COLLA_MASK) >> 28)
 							: ((tileID & TILE_COLLB_MASK) >> 26);
-						int targetBit = isFloor ? 1 : 2;
 
 						if ((tileID & TILE_IDENT_MASK) != EmptyTile &&
 							(collBits & targetBit)) {
@@ -5282,9 +5876,10 @@ void Scene::CheckVerticalPosition(CollisionSensor* sensor, bool isFloor) {
 										tileFlipOffset];
 
 							int mask = isFloor
-								? tileCfg->CollisionTop[colX & 0xF]
-								: tileCfg->CollisionBottom[colX &
-									  0xF];
+								? tileCfg->CollisionTop[colX %
+									  Scene::TileWidth]
+								: tileCfg->CollisionBottom[colX %
+									  Scene::TileWidth];
 							int ty = cy + mask;
 							int tileAngle = isFloor
 								? tileCfg->AngleTop
@@ -5292,8 +5887,8 @@ void Scene::CheckVerticalPosition(CollisionSensor* sensor, bool isFloor) {
 
 							if (mask < 0xFF) {
 								if (!sensor->Collided ||
-									(isFloor ? startY >= ty
-										 : startY <= ty)) {
+									(isFloor ? startY >= ty - layer->OffsetY
+										 : startY <= ty - layer->OffsetY)) {
 									if (abs(colY - ty) <=
 										CollisionTolerance) {
 										bool angleValid =
@@ -5323,9 +5918,9 @@ void Scene::CheckVerticalPosition(CollisionSensor* sensor, bool isFloor) {
 												true;
 											sensor->Angle =
 												tileAngle;
-											sensor->Y = (float)(ty +
-												layer.OffsetY);
-											startY = ty;
+											sensor->Y = (float)(ty -
+												layer->OffsetY);
+											startY = ty - layer->OffsetY;
 											i = 3;
 										}
 									}
@@ -5336,8 +5931,6 @@ void Scene::CheckVerticalPosition(CollisionSensor* sensor, bool isFloor) {
 					cy += step;
 				}
 			}
-			posX = (int)std::floor(sensor->X);
-			posY = (int)std::floor(sensor->Y);
 		}
 	}
 }
@@ -5357,18 +5950,27 @@ void Scene::CheckHorizontalPosition(CollisionSensor* sensor, bool isLeft) {
 	int layerID = 1;
 	for (size_t l = 0; l < Layers.size(); ++l, layerID <<= 1) {
 		if (CollisionEntity->CollisionLayers & layerID) {
-			SceneLayer& layer = Layers[l];
-			int colX = posX - layer.OffsetX;
-			int colY = posY - layer.OffsetY;
-			int cx = isLeft ? ((colX & -TileWidth) - TileWidth)
-					: ((colX & -TileWidth) + TileWidth);
+			if (Layers[l]->Type != SceneLayer::TYPE_TILE) {
+				continue;
+			}
+
+			TileLayer* layer = (TileLayer*)Layers[l];
+			if (!(layer->Flags & SceneLayer::FLAGS_COLLIDEABLE)) {
+				continue;
+			}
+
+			int colX = posX + layer->OffsetX;
+			int colY = posY + layer->OffsetY;
+			int cx = isLeft ? (Math::RoundDown(colX, TileWidth) - TileWidth)
+					: (Math::RoundDown(colX, TileWidth) + TileWidth);
 			int step = isLeft ? TileWidth : -TileWidth;
 
-			if (colY >= 0 && colY < TileHeight * layer.Height) {
+			if (colY >= 0 && colY < TileHeight * layer->Height) {
 				for (int i = 0; i < 3; ++i) {
-					if (cx >= 0 && cx < TileWidth * layer.Width) {
-						int tileID = layer.Tiles[(cx / TileWidth) +
-							((colY / TileHeight) << layer.WidthInBits)];
+					if (cx >= 0 && cx < TileWidth * layer->Width) {
+						int tileID = layer->Tiles[(cx / TileWidth) +
+							((colY / TileHeight)
+								<< layer->WidthInBits)];
 						int collBits =
 							(CollisionEntity->CollisionPlane == 0)
 							? ((tileID & TILE_COLLA_MASK) >> 28)
@@ -5389,9 +5991,10 @@ void Scene::CheckHorizontalPosition(CollisionSensor* sensor, bool isLeft) {
 										tileFlipOffset];
 
 							int mask = isLeft
-								? tileCfg->CollisionLeft[colY & 0xF]
-								: tileCfg->CollisionRight[colY &
-									  0xF];
+								? tileCfg->CollisionLeft[colY %
+									  Scene::TileHeight]
+								: tileCfg->CollisionRight[colY %
+									  Scene::TileHeight];
 							int tx = cx + mask;
 							int tileAngle = isLeft
 								? tileCfg->AngleLeft
@@ -5399,8 +6002,8 @@ void Scene::CheckHorizontalPosition(CollisionSensor* sensor, bool isLeft) {
 
 							if (mask < 0xFF) {
 								if (!sensor->Collided ||
-									(isLeft ? startX >= tx
-										: startX <= tx)) {
+									(isLeft ? startX >= tx - layer->OffsetX
+										: startX <= tx - layer->OffsetX)) {
 									if (abs(colX - tx) <=
 											CollisionTolerance &&
 										abs(sensor->Angle -
@@ -5410,9 +6013,9 @@ void Scene::CheckHorizontalPosition(CollisionSensor* sensor, bool isLeft) {
 											true;
 										sensor->Angle =
 											tileAngle;
-										sensor->X = (float)(tx +
-											layer.OffsetX);
-										startX = tx;
+										sensor->X = (float)(tx -
+											layer->OffsetX);
+										startX = tx - layer->OffsetX;
 										i = 3;
 									}
 								}
@@ -5422,8 +6025,6 @@ void Scene::CheckHorizontalPosition(CollisionSensor* sensor, bool isLeft) {
 					cx += step;
 				}
 			}
-			posX = (int)std::floor(sensor->X);
-			posY = (int)std::floor(sensor->Y);
 		}
 	}
 }
@@ -5432,79 +6033,76 @@ void Scene::CheckVerticalCollision(CollisionSensor* sensor, bool isFloor) {
 	int posX = (int)std::floor(sensor->X);
 	int posY = (int)std::floor(sensor->Y);
 
-	if (CollisionEntity->CollisionPlane < 0 ||
-		CollisionEntity->CollisionPlane >= (int)Scene::TileCfg.size()) {
+	if (CollisionEntity->CollisionPlane < 0 || CollisionEntity->CollisionPlane >= (int)Scene::TileCfg.size()) {
 		return;
 	}
 
 	TileConfig* tileCfgBase = Scene::TileCfg[CollisionEntity->CollisionPlane];
+	int targetBit = (isFloor != (CollisionEntity->TileCollisions == TILECOLLISION_UP)) ? 1 : 2;
+
+	bool found = false;
+	int collideAngle = 0;
+	int collidePos = 0;
 
 	int layerID = 1;
 	for (size_t l = 0; l < Layers.size(); ++l, layerID <<= 1) {
-		if (CollisionEntity->CollisionLayers & layerID) {
-			SceneLayer& layer = Layers[l];
-			int colX = posX - layer.OffsetX;
-			int colY = posY - layer.OffsetY;
-			int cy = isFloor ? ((colY & -TileHeight) - TileHeight)
-					 : ((colY & -TileHeight) + TileHeight);
-			int step = isFloor ? TileHeight : -TileHeight;
-
-			if (colX >= 0 && colX < TileWidth * layer.Width) {
-				int stepCount = 2;
-				for (int i = 0; i < stepCount; ++i) {
-					if (cy >= 0 && cy < TileHeight * layer.Height) {
-						int tileID = layer.Tiles[(colX / TileWidth) +
-							((cy / TileHeight) << layer.WidthInBits)];
-						int collBits =
-							(CollisionEntity->CollisionPlane == 0)
-							? ((tileID & TILE_COLLA_MASK) >> 28)
-							: ((tileID & TILE_COLLB_MASK) >> 26);
-						int targetBit = isFloor ? 1 : 2;
-
-						if ((tileID & TILE_IDENT_MASK) != EmptyTile &&
-							(collBits & targetBit)) {
-							int tileFlipOffset =
-								(((!!(tileID & TILE_FLIPY_MASK))
-									 << 1) |
-									(!!(tileID &
-										TILE_FLIPX_MASK))) *
-								TileCount;
-							TileConfig* tileCfg =
-								&tileCfgBase
-									[(tileID &
-										 TILE_IDENT_MASK) +
-										tileFlipOffset];
-
-							int mask = isFloor
-								? tileCfg->CollisionTop[colX & 0xF]
-								: tileCfg->CollisionBottom[colX &
-									  0xF];
-							int ty = cy + mask;
-
-							if (mask < 0xFF) {
-								bool inBounds = isFloor
-									? (colY >= ty)
-									: (colY <= ty);
-								if (inBounds &&
-									abs(colY - ty) <=
-										CollisionMinimumDistance) {
-									sensor->Collided = true;
-									sensor->Angle = isFloor
-										? tileCfg->AngleTop
-										: tileCfg->AngleBottom;
-									sensor->Y = (float)(ty +
-										layer.OffsetY);
-									i = stepCount;
-								}
-							}
-						}
-					}
-					cy += step;
-				}
-			}
-			posX = (int)std::floor(sensor->X);
-			posY = (int)std::floor(sensor->Y);
+		if (!(CollisionEntity->CollisionLayers & layerID) || Layers[l]->Type != SceneLayer::TYPE_TILE) {
+			continue;
 		}
+
+		TileLayer* layer = (TileLayer*)Layers[l];
+		if (!(layer->Flags & SceneLayer::FLAGS_COLLIDEABLE)) {
+			continue;
+		}
+
+		int colX = posX + layer->OffsetX;
+		int colY = posY + layer->OffsetY;
+		if (colX < 0 || colX >= TileWidth * layer->Width) {
+			continue;
+		}
+
+		int cy = isFloor ? (Math::RoundDown(colY, TileHeight) - TileHeight) : (Math::RoundDown(colY, TileHeight) + TileHeight);
+		int step = isFloor ? TileHeight : -TileHeight;
+		for (int i = 0; i < 3; ++i, cy += step) {
+			if (cy < 0 || cy >= TileHeight * layer->Height) {
+				continue;
+			}
+
+			int tileID = layer->Tiles[(colX / TileWidth) + ((cy / TileHeight) << layer->WidthInBits)];
+			int collBits = (CollisionEntity->CollisionPlane == 0) ? ((tileID & TILE_COLLA_MASK) >> 28) : ((tileID & TILE_COLLB_MASK) >> 26);
+			if ((tileID & TILE_IDENT_MASK) == EmptyTile || !(collBits & targetBit)) {
+				continue;
+			}
+
+			int tileFlipOffset = (((!!(tileID & TILE_FLIPY_MASK)) << 1) | (!!(tileID & TILE_FLIPX_MASK))) * TileCount;
+			TileConfig* tileCfg = &tileCfgBase[(tileID & TILE_IDENT_MASK) + tileFlipOffset];
+
+			int mask = isFloor ? tileCfg->CollisionTop[colX & 0xF] : tileCfg->CollisionBottom[colX & 0xF];
+			if (mask >= 0xFF) {
+				continue;
+			}
+
+			int ty = cy + mask;
+			bool isPast = isFloor ? (colY >= ty) : (colY < ty);
+			if (!isPast || abs(colY - ty) > CollisionMinimumDistance) {
+				continue;
+			}
+
+			int worldY = ty - layer->OffsetY;
+
+			if (!found || (isFloor ? worldY < collidePos : worldY > collidePos)) {
+				found = true;
+				collidePos = worldY;
+				collideAngle = isFloor ? tileCfg->AngleTop : tileCfg->AngleBottom;
+			}
+			break;
+		}
+	}
+
+	if (found) {
+		sensor->Collided = true;
+		sensor->Angle = collideAngle;
+		sensor->Y = (float)collidePos;
 	}
 }
 
@@ -5512,76 +6110,73 @@ void Scene::CheckHorizontalCollision(CollisionSensor* sensor, bool isLeft) {
 	int posX = (int)std::floor(sensor->X);
 	int posY = (int)std::floor(sensor->Y);
 
-	if (CollisionEntity->CollisionPlane < 0 ||
-		CollisionEntity->CollisionPlane >= (int)Scene::TileCfg.size()) {
+	if (CollisionEntity->CollisionPlane < 0 || CollisionEntity->CollisionPlane >= (int)Scene::TileCfg.size()) {
 		return;
 	}
 
 	TileConfig* tileCfgBase = Scene::TileCfg[CollisionEntity->CollisionPlane];
 
+	bool found = false;
+	int collideAngle = 0;
+	int collidePos = 0;
+
 	int layerID = 1;
 	for (size_t l = 0; l < Layers.size(); ++l, layerID <<= 1) {
-		if (CollisionEntity->CollisionLayers & layerID) {
-			SceneLayer& layer = Layers[l];
-			int colX = posX - layer.OffsetX;
-			int colY = posY - layer.OffsetY;
-			int cx = isLeft ? ((colX & -TileWidth) - TileWidth)
-					: ((colX & -TileWidth) + TileWidth);
-			int step = isLeft ? TileWidth : -TileWidth;
-
-			if (colY >= 0 && colY < TileHeight * layer.Height) {
-				for (int i = 0; i < 3; ++i) {
-					if (cx >= 0 && cx < TileWidth * layer.Width) {
-						int tileID = layer.Tiles[(cx / TileWidth) +
-							((colY / TileHeight) << layer.WidthInBits)];
-						int collBits =
-							(CollisionEntity->CollisionPlane == 0)
-							? ((tileID & TILE_COLLA_MASK) >> 28)
-							: ((tileID & TILE_COLLB_MASK) >> 26);
-
-						if ((tileID & TILE_IDENT_MASK) != EmptyTile &&
-							(collBits & 2)) {
-							int tileFlipOffset =
-								(((!!(tileID & TILE_FLIPY_MASK))
-									 << 1) |
-									(!!(tileID &
-										TILE_FLIPX_MASK))) *
-								TileCount;
-							TileConfig* tileCfg =
-								&tileCfgBase
-									[(tileID &
-										 TILE_IDENT_MASK) +
-										tileFlipOffset];
-
-							int mask = isLeft
-								? tileCfg->CollisionLeft[colY & 0xF]
-								: tileCfg->CollisionRight[colY &
-									  0xF];
-							int tx = cx + mask;
-
-							if (mask < 0xFF) {
-								bool inBounds = isLeft
-									? (colX >= tx)
-									: (colX <= tx);
-								if (inBounds &&
-									abs(colX - tx) <=
-										CollisionMinimumDistance) {
-									sensor->Collided = true;
-									sensor->Angle = isLeft
-										? tileCfg->AngleLeft
-										: tileCfg->AngleRight;
-									sensor->X = (float)(tx +
-										layer.OffsetX);
-									i = 3;
-								}
-							}
-						}
-					}
-					cx += step;
-				}
-			}
-			posX = (int)std::floor(sensor->X);
-			posY = (int)std::floor(sensor->Y);
+		if (!(CollisionEntity->CollisionLayers & layerID) || Layers[l]->Type != SceneLayer::TYPE_TILE) {
+			continue;
 		}
+
+		TileLayer* layer = (TileLayer*)Layers[l];
+		if (!(layer->Flags & SceneLayer::FLAGS_COLLIDEABLE)) {
+			continue;
+		}
+
+		int colX = posX + layer->OffsetX;
+		int colY = posY + layer->OffsetY;
+		if (colY < 0 || colY >= TileHeight * layer->Height) {
+			continue;
+		}
+
+		int cx = isLeft ? (Math::RoundDown(colX, TileWidth) - TileWidth) : (Math::RoundDown(colX, TileWidth) + TileWidth);
+		int step = isLeft ? TileWidth : -TileWidth;
+		for (int i = 0; i < 3; ++i, cx += step) {
+			if (cx < 0 || cx >= TileWidth * layer->Width) {
+				continue;
+			}
+
+			int tileID = layer->Tiles[(cx / TileWidth) + ((colY / TileHeight) << layer->WidthInBits)];
+			int collBits = (CollisionEntity->CollisionPlane == 0) ? ((tileID & TILE_COLLA_MASK) >> 28) : ((tileID & TILE_COLLB_MASK) >> 26);
+			if ((tileID & TILE_IDENT_MASK) == EmptyTile || !(collBits & 2)) {
+				continue;
+			}
+
+			int tileFlipOffset = (((!!(tileID & TILE_FLIPY_MASK)) << 1) | (!!(tileID & TILE_FLIPX_MASK))) * TileCount;
+			TileConfig* tileCfg = &tileCfgBase[(tileID & TILE_IDENT_MASK) + tileFlipOffset];
+
+			int mask = isLeft ? tileCfg->CollisionLeft[colY & 0xF] : tileCfg->CollisionRight[colY & 0xF];
+			if (mask >= 0xFF) {
+				continue;
+			}
+
+			int tx = cx + mask;
+			bool isPast = isLeft ? (colX >= tx) : (colX <= tx);
+			if (!isPast || abs(colX - tx) > 14) {
+				continue;
+			}
+
+			int worldX = tx - layer->OffsetX;
+			if (!found || (isLeft ? worldX < collidePos : worldX > collidePos)) {
+				found = true;
+				collidePos = worldX;
+				collideAngle = isLeft ? tileCfg->AngleLeft : tileCfg->AngleRight;
+			}
+			break;
+		}
+	}
+
+	if (found) {
+		sensor->Collided = true;
+		sensor->Angle = collideAngle;
+		sensor->X = (float)collidePos;
 	}
 }

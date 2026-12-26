@@ -26,9 +26,11 @@ int Graphics::MultisamplingEnabled = 0;
 int Graphics::FontDPI = 1;
 bool Graphics::SupportsShaders = false;
 bool Graphics::SupportsBatching = false;
+bool Graphics::LayerTileBufferingEnabled = true;
 bool Graphics::TextureBlend = false;
 bool Graphics::TextureInterpolate = false;
-Uint32 Graphics::PreferredPixelFormat = SDL_PIXELFORMAT_ARGB8888;
+int Graphics::PreferredPixelFormat = PixelFormat_RGBA8888;
+int Graphics::TextureFormat = TextureFormat_RGBA8888;
 Uint32 Graphics::MaxTextureWidth = 1;
 Uint32 Graphics::MaxTextureHeight = 1;
 Uint32 Graphics::MaxTextureUnits = 1;
@@ -58,12 +60,19 @@ float Graphics::BlendColors[4];
 float Graphics::TintColors[4];
 
 int Graphics::BlendMode = BlendMode_NORMAL;
+Uint32 Graphics::CompareColor = 0xFF000000U;
 int Graphics::TintMode = TintMode_SRC_NORMAL;
 
 bool Graphics::StencilEnabled = false;
 int Graphics::StencilTest = StencilTest_Always;
 int Graphics::StencilOpPass = StencilOp_Keep;
 int Graphics::StencilOpFail = StencilOp_Keep;
+
+Uint16 Graphics::DotPatternX = 0;
+Uint16 Graphics::DotPatternY = 0;
+
+int Graphics::DotPatternOffsetX = 0;
+int Graphics::DotPatternOffsetY = 0;
 
 Texture* Graphics::FramebufferTexture = NULL;
 int Graphics::FramebufferWidth = 0;
@@ -91,12 +100,12 @@ bool Graphics::SmoothFill = false;
 bool Graphics::SmoothStroke = false;
 
 float Graphics::PixelOffset = 0.0f;
-bool Graphics::NoInternalTextures = false;
 bool Graphics::UsePalettes = false;
 bool Graphics::UsePaletteIndexLines = false;
 bool Graphics::UseTinting = false;
 bool Graphics::UseDepthTesting = false;
 bool Graphics::UseSoftwareRenderer = false;
+bool Graphics::UseIntegerRotation = false;
 
 unsigned Graphics::CurrentFrame = 0;
 
@@ -153,19 +162,19 @@ void Graphics::Init() {
 }
 void Graphics::InitCapabilities() {
 	Application::AddCapability("graphics_shaders", Graphics::SupportsShaders);
+	Application::AddCapability("graphics_textureFormat", (int)Graphics::TextureFormat);
 	Application::AddCapability("gpu_maxTextureWidth", (int)Graphics::MaxTextureWidth);
 	Application::AddCapability("gpu_maxTextureHeight", (int)Graphics::MaxTextureHeight);
 	Application::AddCapability("gpu_maxTextureUnits", (int)Graphics::MaxTextureUnits);
 }
 void Graphics::ChooseBackend() {
-	char renderer[64];
-
 	SoftwareRenderer::SetGraphicsFunctions();
 
 	// Set renderers
 	Graphics::Renderer = NULL;
 
 #ifdef DEVELOPER_MODE
+	char renderer[64];
 	if (Application::Settings->GetString("dev", "renderer", renderer, sizeof renderer)) {
 #ifdef USING_OPENGL
 		if (!strcmp(renderer, "opengl")) {
@@ -230,6 +239,7 @@ void Graphics::Reset() {
 		Graphics::UseSoftwareRenderer = false;
 		Graphics::UsePalettes = false;
 		Graphics::UsePaletteIndexLines = false;
+		Graphics::UseIntegerRotation = false;
 	}
 
 	Graphics::BlendColors[0] = Graphics::BlendColors[1] = Graphics::BlendColors[2] =
@@ -253,6 +263,10 @@ void Graphics::Reset() {
 	Graphics::StencilTest = StencilTest_Always;
 	Graphics::StencilOpPass = StencilOp_Keep;
 	Graphics::StencilOpFail = StencilOp_Keep;
+
+	SetDotPattern(0);
+	SetDotPatternOffsetX(0);
+	SetDotPatternOffsetY(0);
 }
 void Graphics::Dispose() {
 	Graphics::UnloadData();
@@ -329,20 +343,10 @@ Point Graphics::ProjectToScreen(float x, float y, float z) {
 	return p;
 }
 
-Texture* Graphics::CreateTexture(Uint32 format, Uint32 access, Uint32 width, Uint32 height) {
-	Texture* texture;
-	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions ||
-		Graphics::NoInternalTextures) {
-		texture = Texture::New(format, access, width, height);
-		if (!texture) {
-			return NULL;
-		}
-	}
-	else {
-		texture = Graphics::GfxFunctions->CreateTexture(format, access, width, height);
-		if (!texture) {
-			return NULL;
-		}
+Texture* Graphics::CreateTexture(int format, int access, Uint32 width, Uint32 height) {
+	Texture* texture = Graphics::GfxFunctions->CreateTexture(format, access, width, height);
+	if (!texture) {
+		return NULL;
 	}
 
 	texture->Next = Graphics::TextureHead;
@@ -354,38 +358,87 @@ Texture* Graphics::CreateTexture(Uint32 format, Uint32 access, Uint32 width, Uin
 
 	return texture;
 }
-Texture* Graphics::CreateTextureFromPixels(Uint32 width, Uint32 height, void* pixels, int pitch) {
-	Texture* texture = Graphics::CreateTexture(
-		SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, width, height);
+Texture* Graphics::CreateTextureFromPixels(int format,
+	Uint32 width,
+	Uint32 height,
+	void* pixels,
+	int pitch) {
+	Texture* texture = Graphics::CreateTexture(format, TextureAccess_STATIC, width, height);
 	if (texture) {
 		Graphics::UpdateTexture(texture, NULL, pixels, pitch);
 	}
 
 	return texture;
 }
-Texture* Graphics::CreateTextureFromSurface(SDL_Surface* surface) {
-	Texture* texture = Graphics::CreateTexture(
-		surface->format->format, SDL_TEXTUREACCESS_STATIC, surface->w, surface->h);
-	if (texture) {
-		Graphics::GfxFunctions->UpdateTexture(
-			texture, NULL, surface->pixels, surface->pitch);
+bool Graphics::ReinitializeTexture(Texture* texture,
+	int format,
+	int access,
+	Uint32 width,
+	Uint32 height) {
+	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions) {
+		return Texture::Reinitialize(texture, format, access, width, height);
 	}
-	return texture;
+	else if (Graphics::GfxFunctions->ReinitializeTexture) {
+		return Graphics::GfxFunctions->ReinitializeTexture(
+			texture, format, access, width, height);
+	}
+
+	return false;
 }
 int Graphics::LockTexture(Texture* texture, void** pixels, int* pitch) {
-	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions ||
-		Graphics::NoInternalTextures) {
+	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions) {
 		return 1;
 	}
 	return Graphics::GfxFunctions->LockTexture(texture, pixels, pitch);
 }
 int Graphics::UpdateTexture(Texture* texture, SDL_Rect* src, void* pixels, int pitch) {
-	memcpy(texture->Pixels, pixels, sizeof(Uint32) * texture->Width * texture->Height);
-	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions ||
-		Graphics::NoInternalTextures) {
-		return 1;
+	if (texture->Pixels != pixels) {
+		memcpy(texture->Pixels, pixels, pitch * texture->Height);
 	}
-	return Graphics::GfxFunctions->UpdateTexture(texture, src, pixels, pitch);
+
+	if (texture->DriverPixelData || texture->Format != texture->DriverFormat) {
+		Uint32 inputPixelsX = 0;
+		Uint32 inputPixelsY = 0;
+		Uint32 inputPixelsW = texture->Width;
+		Uint32 inputPixelsH = texture->Height;
+		if (src) {
+			inputPixelsX = src->x;
+			inputPixelsY = src->y;
+			inputPixelsW = src->w;
+			inputPixelsH = src->h;
+		}
+
+		size_t bpp = Texture::GetFormatBytesPerPixel(texture->DriverFormat);
+
+		if (texture->DriverPixelData == nullptr) {
+			texture->DriverPixelData =
+				Memory::TrackedCalloc("Graphics::UpdateTexture.texture.DriverPixelData", texture->Width * texture->Height, bpp);
+		}
+
+		Texture::Convert(pixels,
+			texture->Format,
+			texture->Pitch,
+			0,
+			0,
+			texture->DriverPixelData,
+			texture->DriverFormat,
+			texture->Width * bpp,
+			inputPixelsX,
+			inputPixelsY,
+			inputPixelsW,
+			inputPixelsH);
+
+		pixels = texture->DriverPixelData;
+	}
+
+	int result = Graphics::GfxFunctions->UpdateTexture(texture, src, pixels, pitch);
+
+	if (!texture->KeepDriverPixelsResident()) {
+		Memory::Free(texture->DriverPixelData);
+		texture->DriverPixelData = nullptr;
+	}
+
+	return result;
 }
 int Graphics::UpdateYUVTexture(Texture* texture,
 	SDL_Rect* src,
@@ -398,58 +451,114 @@ int Graphics::UpdateYUVTexture(Texture* texture,
 	if (!Graphics::GfxFunctions->UpdateYUVTexture) {
 		return 0;
 	}
-	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions ||
-		Graphics::NoInternalTextures) {
+	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions) {
 		return 1;
 	}
 	return Graphics::GfxFunctions->UpdateYUVTexture(
 		texture, src, pixelsY, pitchY, pixelsU, pitchU, pixelsV, pitchV);
 }
+void Graphics::CopyTexturePixels(Texture* dest,
+	int destX,
+	int destY,
+	Texture* src,
+	int srcX,
+	int srcY,
+	int srcWidth,
+	int srcHeight) {
+	if (Graphics::GfxFunctions->CopyTexturePixels) {
+		Graphics::GfxFunctions->CopyTexturePixels(
+			dest, destX, destY, src, srcX, srcY, srcWidth, srcHeight);
+	}
+	else {
+		dest->CopyPixels(src, srcX, srcY, srcWidth, srcHeight, destX, destY);
+	}
+}
+bool Graphics::ResizeTexture(Texture* texture, Uint32 width, Uint32 height) {
+	return Graphics::ReinitializeTexture(
+		texture, texture->Format, texture->Access, width, height);
+}
 int Graphics::SetTexturePalette(Texture* texture, void* palette, unsigned numPaletteColors) {
 	texture->SetPalette((Uint32*)palette, numPaletteColors);
 	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions ||
-		!Graphics::GfxFunctions->SetTexturePalette || Graphics::NoInternalTextures) {
+		!Graphics::GfxFunctions->SetTexturePalette) {
 		return 1;
 	}
 	return Graphics::GfxFunctions->SetTexturePalette(texture, palette, numPaletteColors);
 }
-int Graphics::ConvertTextureToRGBA(Texture* texture) {
-	texture->ConvertToRGBA();
-	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions ||
-		Graphics::NoInternalTextures) {
-		return 1;
-	}
-	return Graphics::GfxFunctions->UpdateTexture(
-		texture, NULL, texture->Pixels, texture->Pitch);
-}
-int Graphics::ConvertTextureToPalette(Texture* texture, unsigned paletteNumber) {
-	Uint32* colors = (Uint32*)Memory::TrackedMalloc("Texture::Colors", 256 * sizeof(Uint32));
-	if (!colors) {
-		return 0;
+bool Graphics::ConvertTextureToFormat(Texture* texture,
+	int destFormat,
+	Uint32* palColors,
+	unsigned numPaletteColors,
+	unsigned transparentPixel) {
+	if (texture->Format == destFormat) {
+		return true;
 	}
 
-	memcpy(colors, Graphics::PaletteColors[paletteNumber], 256 * sizeof(Uint32));
+	void* pixels = nullptr;
 
-	texture->ConvertToPalette(colors, 256);
-	texture->SetPalette(colors, 256);
+	if (destFormat == TextureFormat_INDEXED) {
+		pixels = Texture::GetPalettizedPixels(texture->Pixels,
+			texture->Format,
+			texture->Width,
+			texture->Height,
+			palColors,
+			numPaletteColors,
+			transparentPixel);
+		if (!pixels) {
+			return false;
+		}
+	}
+	else if (texture->Format == TextureFormat_INDEXED) {
+		pixels = Texture::GetNonIndexedPixels(texture->Pixels,
+			texture->Width,
+			texture->Height,
+			destFormat,
+			palColors,
+			numPaletteColors);
+		if (!pixels) {
+			return false;
+		}
+	}
+	else {
+		int destBytesPerPixel = Texture::GetFormatBytesPerPixel(destFormat);
 
-	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions ||
-		Graphics::NoInternalTextures) {
-		return 1;
+		pixels = Memory::TrackedMalloc("Graphics::ConvertTextureToFormat.pixels", texture->Width * texture->Height * destBytesPerPixel);
+		if (!pixels) {
+			return false;
+		}
+
+		Texture::Convert(texture->Pixels,
+			texture->Format,
+			texture->Pitch,
+			0,
+			0,
+			pixels,
+			destFormat,
+			texture->Width * destBytesPerPixel,
+			0,
+			0,
+			texture->Width,
+			texture->Height);
 	}
 
-	int ok = Graphics::GfxFunctions->UpdateTexture(
-		texture, NULL, texture->Pixels, texture->Pitch);
-	if (!ok) {
-		return 0;
+	if (!ReinitializeTexture(
+		    texture, destFormat, texture->Access, texture->Width, texture->Height)) {
+		Memory::Free(pixels);
+
+		return false;
 	}
 
-	if (Graphics::GfxFunctions->SetTexturePalette) {
-		ok |= Graphics::GfxFunctions->SetTexturePalette(
-			texture, texture->PaletteColors, texture->NumPaletteColors);
+	UpdateTexture(texture, NULL, pixels, texture->Pitch);
+
+	if (destFormat == TextureFormat_INDEXED) {
+		Uint32* palette = (Uint32*)Memory::TrackedMalloc("Graphics::ConvertTextureFormat.palette", numPaletteColors * sizeof(Uint32));
+		memcpy(palette, palColors, numPaletteColors * sizeof(Uint32));
+		texture->SetPalette(palette, numPaletteColors);
 	}
 
-	return ok;
+	Memory::Free(pixels);
+
+	return true;
 }
 void Graphics::SetTextureMinFilter(Texture* texture, int filterMode) {
 	if (texture && Graphics::GfxFunctions->SetTextureMinFilter) {
@@ -559,7 +668,7 @@ Uint32 Graphics::CreateVertexBuffer(Uint32 maxVertices, int unloadPolicy) {
 	return idx;
 }
 void Graphics::DeleteVertexBuffer(Uint32 vertexBufferIndex) {
-	if (vertexBufferIndex < 0 || vertexBufferIndex >= Graphics::VertexBuffers.size()) {
+	if (vertexBufferIndex >= Graphics::VertexBuffers.size()) {
 		return;
 	}
 	if (!Graphics::VertexBuffers[vertexBufferIndex]) {
@@ -607,7 +716,7 @@ void Graphics::SetUserShader(Shader* shader) {
 		Graphics::GfxFunctions->SetUserShader(shader);
 	} catch (const std::runtime_error& error) {
 		Graphics::CurrentShader = nullptr;
-		throw;
+		throw error;
 	}
 }
 
@@ -639,13 +748,13 @@ void Graphics::SoftwareEnd(int viewIndex) {
 	Graphics::UpdateTexture(Graphics::CurrentRenderTarget,
 		NULL,
 		Graphics::CurrentRenderTarget->Pixels,
-		Graphics::CurrentRenderTarget->Width * 4);
+		Graphics::CurrentRenderTarget->Pitch);
 }
 
 void Graphics::UpdateGlobalPalette() {
 	if (Graphics::PaletteTexture == nullptr) {
-		Graphics::PaletteTexture = CreateTexture(SDL_PIXELFORMAT_ARGB8888,
-			SDL_TEXTUREACCESS_STREAMING,
+		Graphics::PaletteTexture = CreateTexture(Graphics::TextureFormat,
+			TextureAccess_STREAMING,
 			PALETTE_ROW_SIZE,
 			MAX_PALETTE_COUNT);
 
@@ -657,7 +766,7 @@ void Graphics::UpdateGlobalPalette() {
 	Graphics::UpdateTexture(Graphics::PaletteTexture,
 		nullptr,
 		(Uint32*)Graphics::PaletteColors,
-		PALETTE_ROW_SIZE * sizeof(Uint32));
+		Graphics::PaletteTexture->Pitch);
 
 	if (Graphics::GfxFunctions->UpdateGlobalPalette) {
 		Graphics::GfxFunctions->UpdateGlobalPalette(Graphics::PaletteTexture);
@@ -665,8 +774,8 @@ void Graphics::UpdateGlobalPalette() {
 }
 void Graphics::UpdatePaletteIndexTable() {
 	if (Graphics::PaletteIndexTexture == nullptr) {
-		Graphics::PaletteIndexTexture = CreateTexture(SDL_PIXELFORMAT_ARGB8888,
-			SDL_TEXTUREACCESS_STREAMING,
+		Graphics::PaletteIndexTexture = CreateTexture(TextureFormat_RGBA8888,
+			TextureAccess_STREAMING,
 			PALETTE_INDEX_TEXTURE_SIZE,
 			PALETTE_INDEX_TEXTURE_SIZE);
 
@@ -676,7 +785,7 @@ void Graphics::UpdatePaletteIndexTable() {
 	}
 
 	if (Graphics::PaletteIndexTextureData == nullptr) {
-		Graphics::PaletteIndexTextureData = (Uint32*)Memory::Calloc(
+		Graphics::PaletteIndexTextureData = (Uint32*)Memory::TrackedCalloc("Graphics::PaletteIndexTextureData",
 			PALETTE_INDEX_TEXTURE_SIZE * PALETTE_INDEX_TEXTURE_SIZE, sizeof(Uint32));
 	}
 
@@ -687,11 +796,22 @@ void Graphics::UpdatePaletteIndexTable() {
 	Graphics::UpdateTexture(Graphics::PaletteIndexTexture,
 		nullptr,
 		Graphics::PaletteIndexTextureData,
-		PALETTE_INDEX_TEXTURE_SIZE * sizeof(Uint32));
+		Graphics::PaletteIndexTexture->Pitch);
 
 	if (Graphics::GfxFunctions->UpdatePaletteIndexTable) {
 		Graphics::GfxFunctions->UpdatePaletteIndexTable(Graphics::PaletteIndexTexture);
 	}
+}
+int Graphics::GetPaletteTransparentColor(Uint32* palColors, unsigned numPaletteColors) {
+	for (unsigned i = 0; i < numPaletteColors; i++) {
+		Uint8 alpha =
+			ColorUtils::GetAlphaChannel(palColors[i], Graphics::PreferredPixelFormat);
+		if (alpha == 0) {
+			return (int)i;
+		}
+	}
+
+	return -1;
 }
 
 void Graphics::UnloadSceneData() {
@@ -759,7 +879,7 @@ bool Graphics::CreateFramebufferTexture() {
 
 	if (createTexture) {
 		FramebufferTexture = CreateTexture(
-			SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, maxWidth, maxHeight);
+			Graphics::TextureFormat, TextureAccess_STREAMING, maxWidth, maxHeight);
 
 		if (FramebufferTexture == nullptr) {
 			return false;
@@ -778,12 +898,14 @@ bool Graphics::UpdateFramebufferTexture() {
 	}
 
 	Graphics::GfxFunctions->ReadFramebuffer(Graphics::FramebufferTexture->Pixels,
+		0,
+		0,
 		Graphics::FramebufferTexture->Width,
 		Graphics::FramebufferTexture->Height);
 	Graphics::GfxFunctions->UpdateTexture(Graphics::FramebufferTexture,
 		nullptr,
 		(Uint32*)Graphics::FramebufferTexture->Pixels,
-		Graphics::FramebufferTexture->Width * sizeof(Uint32));
+		Graphics::FramebufferTexture->Pitch);
 
 	return true;
 }
@@ -806,7 +928,7 @@ void Graphics::DoScreenPostProcess() {
 	Graphics::UpdateOrthoFlipped(ww, wh);
 	Graphics::SetDepthTesting(false);
 	Graphics::SetBlendMode(BlendMode_NORMAL);
-	Graphics::SetBlendColor(1.0, 0.0, 0.0, 1.0);
+	Graphics::SetBlendColor(1.0, 1.0, 1.0, 1.0);
 	Graphics::TextureBlend = false;
 
 	Graphics::SetUserShader(Graphics::PostProcessShader);
@@ -817,18 +939,18 @@ void Graphics::DoScreenPostProcess() {
 		Graphics::FramebufferTexture->Height,
 		0.0,
 		0.0,
-		Application::WindowWidth,
-		Application::WindowHeight);
+		ww,
+		wh);
 	Graphics::SetUserShader(nullptr);
 }
-void Graphics::CopyScreen(int source_x,
-	int source_y,
-	int source_w,
-	int source_h,
-	int dest_x,
-	int dest_y,
-	int dest_w,
-	int dest_h,
+void Graphics::CopyFramebuffer(int sourceX,
+	int sourceY,
+	int sourceW,
+	int sourceH,
+	int destX,
+	int destY,
+	int destW,
+	int destH,
 	Texture* texture) {
 	if (!Graphics::GfxFunctions->ReadFramebuffer) {
 		return;
@@ -841,47 +963,47 @@ void Graphics::CopyScreen(int source_x,
 	int maxWidth, maxHeight;
 	Graphics::GetScreenSize(maxWidth, maxHeight);
 
-	if (source_x < 0) {
-		source_x = 0;
+	if (sourceX < 0) {
+		sourceX = 0;
 	}
-	if (source_y < 0) {
-		source_y = 0;
+	if (sourceY < 0) {
+		sourceY = 0;
 	}
-	if (source_w > maxWidth) {
-		source_w = maxWidth;
+	if (sourceW < 0 || sourceW > maxWidth) {
+		sourceW = maxWidth;
 	}
-	if (source_h > maxHeight) {
-		source_h = maxHeight;
+	if (sourceH < 0 || sourceH > maxHeight) {
+		sourceH = maxHeight;
 	}
-	if (source_x >= source_w || source_y >= source_h) {
+	if (sourceX >= sourceW || sourceY >= sourceH) {
 		return;
 	}
-	if (source_w <= 0 || source_h <= 0) {
-		return;
-	}
-
-	if (dest_x < 0) {
-		dest_x = 0;
-	}
-	if (dest_y < 0) {
-		dest_y = 0;
-	}
-	if (dest_w > texture->Width) {
-		dest_w = texture->Width;
-	}
-	if (dest_h > texture->Height) {
-		dest_h = texture->Height;
-	}
-	if (dest_x >= dest_w || dest_y >= source_h) {
-		return;
-	}
-	if (dest_w <= 0 || dest_h <= 0) {
+	if (sourceW <= 0 || sourceH <= 0) {
 		return;
 	}
 
-	if (source_x == 0 && source_y == 0 && dest_x == 0 && dest_y == 0 && dest_w == source_w &&
-		dest_h == source_h) {
-		Graphics::GfxFunctions->ReadFramebuffer(texture->Pixels, dest_w, dest_h);
+	if (destX < 0) {
+		destX = 0;
+	}
+	if (destY < 0) {
+		destY = 0;
+	}
+	if (destW > (int)texture->Width) {
+		destW = texture->Width;
+	}
+	if (destH > (int)texture->Height) {
+		destH = texture->Height;
+	}
+	if (destX >= destW || destY >= sourceH) {
+		return;
+	}
+	if (destW <= 0 || destH <= 0) {
+		return;
+	}
+
+	if (sourceX == 0 && sourceY == 0 && destX == 0 && destY == 0 && destW == sourceW &&
+		destH == sourceH) {
+		Graphics::GfxFunctions->ReadFramebuffer(texture->Pixels, 0, 0, destW, destH);
 		return;
 	}
 
@@ -889,31 +1011,40 @@ void Graphics::CopyScreen(int source_x,
 		return;
 	}
 
-	void* fbPixels = FramebufferTexture->Pixels;
+	Graphics::GfxFunctions->ReadFramebuffer(
+		FramebufferTexture->Pixels, sourceX, sourceY, sourceW, sourceH);
 
-	Graphics::GfxFunctions->ReadFramebuffer(fbPixels, source_w, source_h);
-
-	Uint32* d = (Uint32*)texture->Pixels;
-	Uint32* s = (Uint32*)fbPixels;
-
-	int xs = FP16_DIVIDE(0x10000, FP16_DIVIDE(dest_w << 16, source_w << 16));
-	int ys = FP16_DIVIDE(0x10000, FP16_DIVIDE(dest_h << 16, source_h << 16));
-
-	for (int read_y = source_y << 16, write_y = dest_y; write_y < dest_h;
-		write_y++, read_y += ys) {
-		int isy = read_y >> 16;
-		if (isy >= source_h) {
-			return;
-		}
-		for (int read_x = source_x << 16, write_x = dest_x; write_x < dest_w;
-			write_x++, read_x += xs) {
-			int isx = read_x >> 16;
-			if (isx >= source_w) {
-				break;
-			}
-			d[(write_y * texture->Width) + write_x] = s[(isy * source_w) + isx];
-		}
+	Texture::ScaleInto(FramebufferTexture, 0, 0, sourceW, sourceH, texture);
+}
+void Graphics::CopyScreen(int sourceX,
+	int sourceY,
+	int sourceW,
+	int sourceH,
+	int destX,
+	int destY,
+	int destW,
+	int destH,
+	Texture* texture) {
+	if (!texture) {
+		return;
 	}
+
+	GraphicsFunctions* lastGfxFunctions = Graphics::GfxFunctions;
+	Graphics::GfxFunctions = &Graphics::Internal;
+
+	Texture* lastRenderTarget = Graphics::CurrentRenderTarget;
+	if (lastRenderTarget && !Graphics::SetRenderTarget(nullptr)) {
+		Graphics::GfxFunctions = lastGfxFunctions;
+		return;
+	}
+
+	CopyFramebuffer(sourceX, sourceY, sourceW, sourceH, destX, destY, destW, destH, texture);
+
+	if (lastRenderTarget) {
+		Graphics::SetRenderTarget(lastRenderTarget);
+	}
+
+	Graphics::GfxFunctions = lastGfxFunctions;
 }
 void Graphics::UpdateOrtho(float width, float height) {
 	Graphics::GfxFunctions->UpdateOrtho(0.0f, 0.0f, width, height);
@@ -971,12 +1102,12 @@ void Graphics::GetScreenSize(int& outWidth, int& outHeight) {
 void Graphics::SetViewport(float x, float y, float w, float h) {
 	Viewport* vp = &Graphics::CurrentViewport;
 	if (x < 0) {
-		int w, h;
+		int screenW, screenH;
 		vp->X = 0.0;
 		vp->Y = 0.0;
-		Graphics::GetScreenSize(w, h);
-		vp->Width = w;
-		vp->Height = h;
+		Graphics::GetScreenSize(screenW, screenH);
+		vp->Width = screenW;
+		vp->Height = screenH;
 	}
 	else {
 		vp->X = x;
@@ -1107,8 +1238,12 @@ void Graphics::PopState() {
 
 	Graphics::SetDepthTesting(Graphics::UseDepthTesting);
 
-	Graphics::GfxFunctions->UpdateViewport();
-	Graphics::GfxFunctions->UpdateClipRect();
+	if (Graphics::GfxFunctions->UpdateViewport) {
+		Graphics::GfxFunctions->UpdateViewport();
+	}
+	if (Graphics::GfxFunctions->UpdateClipRect) {
+		Graphics::GfxFunctions->UpdateClipRect();
+	}
 
 	StateStack.pop();
 
@@ -1120,7 +1255,10 @@ void Graphics::SetBlendColor(float r, float g, float b, float a) {
 	Graphics::BlendColors[1] = Math::Clamp(g, 0.0f, 1.0f);
 	Graphics::BlendColors[2] = Math::Clamp(b, 0.0f, 1.0f);
 	Graphics::BlendColors[3] = Math::Clamp(a, 0.0f, 1.0f);
-	Graphics::GfxFunctions->SetBlendColor(r, g, b, a);
+
+	if (Graphics::GfxFunctions->SetBlendColor) {
+		Graphics::GfxFunctions->SetBlendColor(r, g, b, a);
+	}
 }
 void Graphics::SetBlendMode(int blendMode) {
 	Graphics::BlendMode = blendMode;
@@ -1156,153 +1294,124 @@ void Graphics::SetBlendMode(int blendMode) {
 			BlendFactor_INV_SRC_ALPHA);
 	}
 }
+
+void Graphics::SetBlendEquation(int equ) {
+	if (Graphics::GfxFunctions->SetBlendEquation) {
+		Graphics::GfxFunctions->SetBlendEquation(equ);
+	}
+}
+
 void Graphics::SetBlendMode(int srcC, int dstC, int srcA, int dstA) {
-	Graphics::GfxFunctions->SetBlendMode(srcC, dstC, srcA, dstA);
+	if (Graphics::GfxFunctions->SetBlendMode) {
+		Graphics::GfxFunctions->SetBlendMode(srcC, dstC, srcA, dstA);
+	}
 }
 void Graphics::SetTintColor(float r, float g, float b, float a) {
 	Graphics::TintColors[0] = Math::Clamp(r, 0.0f, 1.0f);
 	Graphics::TintColors[1] = Math::Clamp(g, 0.0f, 1.0f);
 	Graphics::TintColors[2] = Math::Clamp(b, 0.0f, 1.0f);
 	Graphics::TintColors[3] = Math::Clamp(a, 0.0f, 1.0f);
-	Graphics::GfxFunctions->SetTintColor(r, g, b, a);
+
+	if (Graphics::GfxFunctions->SetTintColor) {
+		Graphics::GfxFunctions->SetTintColor(r, g, b, a);
+	}
 }
 void Graphics::SetTintMode(int mode) {
 	Graphics::TintMode = mode;
-	Graphics::GfxFunctions->SetTintMode(mode);
+
+	if (Graphics::GfxFunctions->SetTintMode) {
+		Graphics::GfxFunctions->SetTintMode(mode);
+	}
 }
 void Graphics::SetTintEnabled(bool enabled) {
 	Graphics::UseTinting = enabled;
-	Graphics::GfxFunctions->SetTintEnabled(enabled);
+
+	if (Graphics::GfxFunctions->SetTintEnabled) {
+		Graphics::GfxFunctions->SetTintEnabled(enabled);
+	}
 }
 void Graphics::SetLineWidth(float n) {
-	Graphics::GfxFunctions->SetLineWidth(n);
+	if (Graphics::GfxFunctions->SetLineWidth) {
+		Graphics::GfxFunctions->SetLineWidth(n);
+	}
 }
 
 void Graphics::StrokeLine(float x1, float y1, float x2, float y2) {
-	Graphics::GfxFunctions->StrokeLine(x1, y1, x2, y2);
+	if (Graphics::GfxFunctions->StrokeLine) {
+		Graphics::GfxFunctions->StrokeLine(x1, y1, x2, y2);
+	}
 }
 void Graphics::StrokeCircle(float x, float y, float rad, float thickness) {
-	Graphics::GfxFunctions->StrokeCircle(x, y, rad, thickness);
+	if (Graphics::GfxFunctions->StrokeCircle) {
+		Graphics::GfxFunctions->StrokeCircle(x, y, rad, thickness);
+	}
 }
 void Graphics::StrokeEllipse(float x, float y, float w, float h) {
-	Graphics::GfxFunctions->StrokeEllipse(x, y, w, h);
+	if (Graphics::GfxFunctions->StrokeEllipse) {
+		Graphics::GfxFunctions->StrokeEllipse(x, y, w, h);
+	}
 }
 void Graphics::StrokeTriangle(float x1, float y1, float x2, float y2, float x3, float y3) {
-	Graphics::GfxFunctions->StrokeLine(x1, y1, x2, y2);
-	Graphics::GfxFunctions->StrokeLine(x2, y2, x3, y3);
-	Graphics::GfxFunctions->StrokeLine(x3, y3, x1, y1);
+	if (Graphics::GfxFunctions->StrokeLine) {
+		Graphics::GfxFunctions->StrokeLine(x1, y1, x2, y2);
+		Graphics::GfxFunctions->StrokeLine(x2, y2, x3, y3);
+		Graphics::GfxFunctions->StrokeLine(x3, y3, x1, y1);
+	}
 }
 void Graphics::StrokeRectangle(float x, float y, float w, float h) {
-	Graphics::GfxFunctions->StrokeRectangle(x, y, w, h);
+	if (Graphics::GfxFunctions->StrokeRectangle) {
+		Graphics::GfxFunctions->StrokeRectangle(x, y, w, h);
+	}
 }
 void Graphics::FillCircle(float x, float y, float rad) {
-	Graphics::GfxFunctions->FillCircle(x, y, rad);
+	if (Graphics::GfxFunctions->FillCircle) {
+		Graphics::GfxFunctions->FillCircle(x, y, rad);
+	}
 }
 void Graphics::FillEllipse(float x, float y, float w, float h) {
-	Graphics::GfxFunctions->FillEllipse(x, y, w, h);
-}
-void Graphics::FillTriangle(float x1, float y1, float x2, float y2, float x3, float y3) {
-	Graphics::GfxFunctions->FillTriangle(x1, y1, x2, y2, x3, y3);
-}
-void Graphics::FillTriangleBlend(float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	int c1,
-	int c2,
-	int c3) {
-	Graphics::GfxFunctions->FillTriangleBlend(x1, y1, x2, y2, x3, y3, c1, c2, c3);
+	if (Graphics::GfxFunctions->FillEllipse) {
+		Graphics::GfxFunctions->FillEllipse(x, y, w, h);
+	}
 }
 void Graphics::FillRectangle(float x, float y, float w, float h) {
-	Graphics::GfxFunctions->FillRectangle(x, y, w, h);
+	if (Graphics::GfxFunctions->FillRectangle) {
+		Graphics::GfxFunctions->FillRectangle(x, y, w, h);
+	}
 }
-void Graphics::FillQuad(float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	float x4,
-	float y4) {
-	Graphics::GfxFunctions->FillQuad(x1, y1, x2, y2, x3, y3, x4, y4);
+void Graphics::FillTriangle(float x1, float y1, float x2, float y2, float x3, float y3) {
+	if (Graphics::GfxFunctions->FillTriangle) {
+		Graphics::GfxFunctions->FillTriangle(x1, y1, x2, y2, x3, y3);
+	}
 }
-void Graphics::FillQuadBlend(float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	float x4,
-	float y4,
-	int c1,
-	int c2,
-	int c3,
-	int c4) {
-	Graphics::GfxFunctions->FillQuadBlend(x1, y1, x2, y2, x3, y3, x4, y4, c1, c2, c3, c4);
+void Graphics::FillTriangleBlend(float* xc, float* yc, int* colors) {
+	if (Graphics::GfxFunctions->FillTriangleBlend) {
+		Graphics::GfxFunctions->FillTriangleBlend(xc, yc, colors);
+	}
 }
-void Graphics::DrawTriangleTextured(Texture* texturePtr,
-	float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	int c1,
-	int c2,
-	int c3,
-	float u1,
-	float v1,
-	float u2,
-	float v2,
-	float u3,
-	float v3) {
-	Graphics::GfxFunctions->DrawTriangleTextured(
-		texturePtr, x1, y1, x2, y2, x3, y3, c1, c2, c3, u1, v1, u2, v2, u3, v3);
+void Graphics::FillQuad(float* xc, float* yc) {
+	if (Graphics::GfxFunctions->FillQuad) {
+		Graphics::GfxFunctions->FillQuad(xc, yc);
+	}
 }
-void Graphics::DrawQuadTextured(Texture* texturePtr,
-	float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	float x4,
-	float y4,
-	int c1,
-	int c2,
-	int c3,
-	int c4,
-	float u1,
-	float v1,
-	float u2,
-	float v2,
-	float u3,
-	float v3,
-	float u4,
-	float v4) {
-	Graphics::GfxFunctions->DrawQuadTextured(texturePtr,
-		x1,
-		y1,
-		x2,
-		y2,
-		x3,
-		y3,
-		x4,
-		y4,
-		c1,
-		c2,
-		c3,
-		c4,
-		u1,
-		v1,
-		u2,
-		v2,
-		u3,
-		v3,
-		u4,
-		v4);
+void Graphics::FillQuadBlend(float* xc, float* yc, int* colors) {
+	if (Graphics::GfxFunctions->FillQuadBlend) {
+		Graphics::GfxFunctions->FillQuadBlend(xc, yc, colors);
+	}
+}
+void Graphics::DrawTriangle(Texture* texture,
+	float* xc,
+	float* yc,
+	float* tu,
+	float* tv,
+	int* colors) {
+	if (Graphics::GfxFunctions->DrawTriangle) {
+		Graphics::GfxFunctions->DrawTriangle(texture, xc, yc, tu, tv, colors);
+	}
+}
+void Graphics::DrawQuad(Texture* texture, float* xc, float* yc, float* tu, float* tv, int* colors) {
+	if (Graphics::GfxFunctions->DrawQuad) {
+		Graphics::GfxFunctions->DrawQuad(texture, xc, yc, tu, tv, colors);
+	}
 }
 
 void Graphics::DrawTexture(Texture* texture,
@@ -1315,11 +1424,13 @@ void Graphics::DrawTexture(Texture* texture,
 	float w,
 	float h,
 	int paletteID) {
-	if (Graphics::UsePaletteIndexLines) {
-		paletteID = PALETTE_INDEX_TABLE_ID;
-	}
+	if (Graphics::GfxFunctions->DrawTexture) {
+		if (Graphics::UsePaletteIndexLines) {
+			paletteID = PALETTE_INDEX_TABLE_ID;
+		}
 
-	Graphics::GfxFunctions->DrawTexture(texture, sx, sy, sw, sh, x, y, w, h, paletteID);
+		Graphics::GfxFunctions->DrawTexture(texture, sx, sy, sw, sh, x, y, w, h, paletteID);
+	}
 }
 void Graphics::DrawSprite(ISprite* sprite,
 	int animation,
@@ -1332,12 +1443,14 @@ void Graphics::DrawSprite(ISprite* sprite,
 	float scaleH,
 	float rotation,
 	int paletteID) {
-	if (Graphics::UsePaletteIndexLines) {
-		paletteID = PALETTE_INDEX_TABLE_ID;
-	}
+	if (Graphics::GfxFunctions->DrawSprite) {
+		if (Graphics::UsePaletteIndexLines) {
+			paletteID = PALETTE_INDEX_TABLE_ID;
+		}
 
-	Graphics::GfxFunctions->DrawSprite(
-		sprite, animation, frame, x, y, flipX, flipY, scaleW, scaleH, rotation, paletteID);
+		Graphics::GfxFunctions->DrawSprite(
+			sprite, animation, frame, x, y, flipX, flipY, scaleW, scaleH, rotation, paletteID);
+	}
 }
 void Graphics::DrawSpritePart(ISprite* sprite,
 	int animation,
@@ -1354,25 +1467,27 @@ void Graphics::DrawSpritePart(ISprite* sprite,
 	float scaleH,
 	float rotation,
 	int paletteID) {
-	if (Graphics::UsePaletteIndexLines) {
-		paletteID = PALETTE_INDEX_TABLE_ID;
-	}
+	if (Graphics::GfxFunctions->DrawSpritePart) {
+		if (Graphics::UsePaletteIndexLines) {
+			paletteID = PALETTE_INDEX_TABLE_ID;
+		}
 
-	Graphics::GfxFunctions->DrawSpritePart(sprite,
-		animation,
-		frame,
-		sx,
-		sy,
-		sw,
-		sh,
-		x,
-		y,
-		flipX,
-		flipY,
-		scaleW,
-		scaleH,
-		rotation,
-		paletteID);
+		Graphics::GfxFunctions->DrawSpritePart(sprite,
+			animation,
+			frame,
+			sx,
+			sy,
+			sw,
+			sh,
+			x,
+			y,
+			flipX,
+			flipY,
+			scaleW,
+			scaleH,
+			rotation,
+			paletteID);
+	}
 }
 void Graphics::DrawTexture(Texture* texture,
 	float sx,
@@ -1383,8 +1498,10 @@ void Graphics::DrawTexture(Texture* texture,
 	float y,
 	float w,
 	float h) {
-	int paletteID = Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0;
-	Graphics::GfxFunctions->DrawTexture(texture, sx, sy, sw, sh, x, y, w, h, paletteID);
+	if (Graphics::GfxFunctions->DrawTexture) {
+		int paletteID = Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0;
+		Graphics::GfxFunctions->DrawTexture(texture, sx, sy, sw, sh, x, y, w, h, paletteID);
+	}
 }
 void Graphics::DrawSprite(ISprite* sprite,
 	int animation,
@@ -1397,7 +1514,7 @@ void Graphics::DrawSprite(ISprite* sprite,
 	float scaleH,
 	float rotation) {
 	int paletteID = Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0;
-	DrawSprite(
+	Graphics::DrawSprite(
 		sprite, animation, frame, x, y, flipX, flipY, scaleW, scaleH, rotation, paletteID);
 }
 void Graphics::DrawSpritePart(ISprite* sprite,
@@ -1415,7 +1532,7 @@ void Graphics::DrawSpritePart(ISprite* sprite,
 	float scaleH,
 	float rotation) {
 	int paletteID = Graphics::UsePaletteIndexLines ? PALETTE_INDEX_TABLE_ID : 0;
-	DrawSpritePart(sprite,
+	Graphics::DrawSpritePart(sprite,
 		animation,
 		frame,
 		sx,
@@ -1440,8 +1557,8 @@ std::vector<Uint32> Graphics::GetTextCodepoints(Font* font, const char* text) {
 
 	for (size_t i = 0; i < codepoints.size(); i++) {
 		Uint32 codepoint = codepoints[i];
-		if (codepoint != (Uint32)-1 && (char)codepoint == '\n' || (char)codepoint == ' ' ||
-			(font->IsValidCodepoint(codepoint) && font->RequestGlyph(codepoint))) {
+		if (codepoint != (Uint32)-1 && ((char)codepoint == '\n' || (char)codepoint == ' ' ||
+			(font->IsValidCodepoint(codepoint) && font->RequestGlyph(codepoint)))) {
 			output.push_back(codepoint);
 		}
 	}
@@ -1514,8 +1631,8 @@ void Graphics::DrawEllipsisLegacy(ISprite* sprite,
 		Graphics::DrawSprite(sprite,
 			0,
 			glyph,
-			x,
-			y - sprite->Animations[0].AnimationSpeed * baseline,
+			std::floor(x),
+			std::floor(y - sprite->Animations[0].AnimationSpeed * baseline),
 			false,
 			false,
 			1.0f,
@@ -1797,8 +1914,6 @@ void Graphics::DrawGlyph(Font* font,
 	bool texBlend = Graphics::TextureBlend;
 	Graphics::TextureBlend = true;
 
-	FontGlyph& glyph = font->Glyphs[codepoint];
-
 	DrawGlyph(font, codepoint, x, y, scale, xyScale, ascent, paletteID);
 
 	Graphics::TextureBlend = texBlend;
@@ -2008,7 +2123,7 @@ void Graphics::DrawTextLegacy(ISprite* sprite,
 		}
 	}
 	line++;
-	lineWidths = (float*)Memory::Malloc(line * sizeof(float));
+	lineWidths = (float*)Memory::TrackedMalloc("Graphics::DrawTextLegacy.lineWidths", line * sizeof(float));
 	if (!lineWidths) {
 		return;
 	}
@@ -2049,8 +2164,8 @@ void Graphics::DrawTextLegacy(ISprite* sprite,
 		Graphics::DrawSprite(sprite,
 			0,
 			l,
-			x - lineWidths[line] * params->Align,
-			y - sprite->Animations[0].AnimationSpeed * params->Baseline,
+			std::floor(x - lineWidths[line] * params->Align),
+			std::floor(y - sprite->Animations[0].AnimationSpeed * params->Baseline),
 			false,
 			false,
 			1.0f,
@@ -2141,10 +2256,8 @@ void Graphics::DrawTextWrappedLegacy(ISprite* sprite,
 					Graphics::DrawSprite(sprite,
 						0,
 						lm,
-						x,
-						y -
-							sprite->Animations[0].AnimationSpeed *
-								params->Baseline,
+						std::floor(x),
+						std::floor(y - sprite->Animations[0].AnimationSpeed * params->Baseline),
 						false,
 						false,
 						1.0f,
@@ -2216,8 +2329,8 @@ void Graphics::DrawTextWrappedLegacy(ISprite* sprite,
 		Graphics::DrawSprite(sprite,
 			0,
 			l,
-			x,
-			y - sprite->Animations[0].AnimationSpeed * params->Baseline,
+			std::floor(x),
+			std::floor(y - sprite->Animations[0].AnimationSpeed * params->Baseline),
 			false,
 			false,
 			1.0f,
@@ -2373,13 +2486,12 @@ void Graphics::MeasureTextWrappedLegacy(ISprite* sprite,
 	}
 }
 
-Sint64 Graphics::CalcHorizontalParallaxPosition(SceneLayer* layer,
+Sint64 Graphics::CalcHorizontalParallaxPosition(TileLayer* layer,
 	float viewX,
 	float constant,
-	float relative) {
-	float offset = Scene::Frame * constant;
-	float viewOffset = viewX + layer->OffsetX;
-	Sint64 position = (Sint64)(offset + (viewOffset * relative));
+	float relative,
+	float lineOffset) {
+	Sint64 position = (Sint64)((Scene::Frame * constant) + (viewX * relative) + layer->OffsetX + lineOffset);
 
 	if (layer->Flags & SceneLayer::FLAGS_REPEAT_X) {
 		int layerWidth = layer->Width * Scene::TileWidth;
@@ -2393,7 +2505,26 @@ Sint64 Graphics::CalcHorizontalParallaxPosition(SceneLayer* layer,
 
 	return position;
 }
-void Graphics::CalcScanlineDeforms(SceneLayer* layer,
+Sint64 Graphics::CalcVerticalParallaxPosition(TileLayer* layer,
+	float viewY,
+	float constant,
+	float relative,
+	float rowOffset) {
+	Sint64 position = (Sint64)((Scene::Frame * constant) + (viewY * relative) + layer->OffsetY + rowOffset);
+
+	if (layer->Flags & SceneLayer::FLAGS_REPEAT_Y) {
+		int layerHeight = layer->Height * Scene::TileHeight;
+
+		position %= layerHeight;
+
+		if (position < 0) {
+			position += layerHeight;
+		}
+	}
+
+	return position;
+}
+void Graphics::CalcScanlineDeforms(TileLayer* layer,
 	int start,
 	int end,
 	float viewX,
@@ -2407,8 +2538,9 @@ void Graphics::CalcScanlineDeforms(SceneLayer* layer,
 		end = MAX_FRAMEBUFFER_HEIGHT - 1;
 	}
 
+	int deformLine = scrollLine + deformOffset;
 	// Iterate lines
-	for (int i = start; i < end; i++, scrollLine++, scanLine++) {
+	for (int i = start; i < end; i++, scrollLine++, deformLine++, scanLine++) {
 		if (i < 0) {
 			continue;
 		}
@@ -2423,14 +2555,12 @@ void Graphics::CalcScanlineDeforms(SceneLayer* layer,
 			ScrollingInfo* info = &layer->ScrollInfos[layer->ScrollIndexes[scrollLine]];
 			scanLine->SrcX = info->Position;
 			if (info->CanDeform) {
-				int deformTableOffset = scrollLine + deformOffset;
-				deformTableOffset &= (MAX_DEFORM_LINES >> 1) - 1;
-				scanLine->SrcX += deformValues[deformTableOffset];
+				scanLine->SrcX += deformValues[deformLine & ((MAX_DEFORM_LINES >> 1) - 1)];
 			}
 		}
 		else {
-			scanLine->SrcX =
-				Graphics::CalcHorizontalParallaxPosition(layer, viewX, 0.0, 1.0);
+			scanLine->SrcX = Graphics::CalcHorizontalParallaxPosition(
+				layer, viewX, layer->ConstantX, layer->RelativeX, 0.0f);
 		}
 		scanLine->SrcX <<= 16;
 		scanLine->SrcY = scrollLine << 16;
@@ -2440,26 +2570,28 @@ void Graphics::CalcScanlineDeforms(SceneLayer* layer,
 	}
 }
 
-void Graphics::DrawSceneLayer_InitTileScanLines(SceneLayer* layer, View* currentView) {
+void Graphics::DrawTileLayer_InitTileScanLines(TileLayer* layer, View* currentView) {
+	float viewX = currentView->X;
+	float viewY = currentView->Y;
+
 	int layerHeight = layer->Height * Scene::TileHeight;
 	int viewHeight = (int)std::ceil(currentView->GetScaledHeight());
 
 	switch (layer->DrawBehavior) {
 	case DrawBehavior_HorizontalParallax: {
-		float viewX = currentView->X;
-		float viewY = currentView->Y;
-
 		// Set parallax positions
 		for (int i = 0; i < layer->ScrollInfoCount; i++) {
 			ScrollingInfo* info = &layer->ScrollInfos[i];
-			info->Position = Graphics::CalcHorizontalParallaxPosition(
-				layer, viewX, info->ConstantParallax, info->RelativeParallax);
+			info->Position = Graphics::CalcHorizontalParallaxPosition(layer,
+				viewX,
+				layer->ConstantX + info->ConstantParallax,
+				layer->RelativeX * info->RelativeParallax,
+				info->Offset);
 		}
 
 		// Create scanlines
-		float scrollOffset = Scene::Frame * layer->ConstantY;
-		int scrollLine =
-			(int)(scrollOffset + ((viewY + layer->OffsetY) * layer->RelativeY));
+		int scrollLine = (int)((Scene::Frame * layer->ConstantY) +
+			(viewY * layer->RelativeY) + layer->OffsetY);
 		scrollLine %= layerHeight;
 		if (scrollLine < 0) {
 			scrollLine += layerHeight;
@@ -2491,16 +2623,78 @@ void Graphics::DrawSceneLayer_InitTileScanLines(SceneLayer* layer, View* current
 		break;
 	}
 	case DrawBehavior_VerticalParallax: {
+		int layerWidth = layer->Width * Scene::TileWidth;
+		int viewWidth = (int)std::ceil(currentView->GetScaledWidth());
+		if (viewWidth > MAX_FRAMEBUFFER_HEIGHT) {
+			viewWidth = MAX_FRAMEBUFFER_HEIGHT;
+		}
+
+		for (int i = 0; i < layer->ScrollInfoCount; i++) {
+			ScrollingInfo* info = &layer->ScrollInfos[i];
+			info->Position = Graphics::CalcVerticalParallaxPosition(layer,
+				viewY,
+				layer->ConstantY + info->ConstantParallax,
+				layer->RelativeY * info->RelativeParallax,
+				info->Offset);
+		}
+
+		Sint64 scrollPos = (Sint64)((Scene::Frame * layer->ConstantY) + (viewX * layer->RelativeY) + layer->OffsetX) % layerWidth;
+		if (scrollPos < 0) {
+			scrollPos += layerWidth;
+		}
+
+		Sint64 defaultPosY = (Sint64)(viewY + layer->OffsetY) % layerHeight;
+		if (defaultPosY < 0) {
+			defaultPosY += layerHeight;
+		}
+
+		int scrollIndexCount;
+		if (layer->WidthData > layer->HeightData) {
+			scrollIndexCount = layer->WidthData * Scene::TileWidth;
+		}
+		else {
+			scrollIndexCount = layer->HeightData * Scene::TileHeight;
+		}
+
+		TileScanLine* scanLine = TileScanLineBuffer;
+		for (int i = 0; i < viewWidth; i++) {
+			Sint64 srcY = defaultPosY;
+			if (layer->ScrollInfoCount) {
+				int index = 0;
+				if (layer->UsingScrollIndexes && scrollPos < scrollIndexCount) {
+					index = layer->ScrollIndexes[scrollPos];
+				}
+				if (index >= layer->ScrollInfoCount) {
+					index = 0;
+				}
+				srcY = (Sint64)layer->ScrollInfos[index].Position;
+			}
+
+			scanLine->SrcX = scrollPos << 16;
+			scanLine->SrcY = srcY << 16;
+			scanLine->DeltaX = 0;
+			scanLine->DeltaY = 0x10000;
+			scanLine->Opacity = 0xFF;
+			scanLine->MaxHorzCells = 0;
+			scanLine->MaxVertCells = 0;
+
+			if (++scrollPos == layerWidth) {
+				scrollPos = 0;
+			}
+			scanLine++;
+		}
 		break;
 	}
 	case DrawBehavior_CustomTileScanLines: {
-		Sint64 scrollPositionX = (Sint64)(currentView->X + layer->OffsetX);
+		Sint64 scrollPositionX = (Sint64)(currentView->X * layer->RelativeX);
+		scrollPositionX += (Sint64)layer->OffsetX;
 		scrollPositionX %= layer->Width * Scene::TileWidth;
 		scrollPositionX <<= 16;
 
 		float scrollOffset = Scene::Frame * layer->ConstantY;
-		float vertOffset = currentView->Y + layer->OffsetY;
-		Sint64 scrollPositionY = (Sint64)(scrollOffset + (vertOffset * layer->RelativeY));
+		Sint64 scrollPositionY =
+			(Sint64)(scrollOffset + (currentView->Y * layer->RelativeY));
+		scrollPositionY += (Sint64)layer->OffsetY;
 		scrollPositionY %= layerHeight;
 		scrollPositionY <<= 16;
 
@@ -2519,8 +2713,10 @@ void Graphics::DrawSceneLayer_InitTileScanLines(SceneLayer* layer, View* current
 	}
 }
 
-void Graphics::DrawTile(int tile, int x, int y, bool flipX, bool flipY, bool usePaletteIndexLines) {
-	TileSpriteInfo info = Scene::TileSpriteInfos[tile];
+void Graphics::DrawTile(TileSpriteInfo& info, int x, int y, bool flipX, bool flipY, bool usePaletteIndexLines) {
+	if (!Graphics::GfxFunctions->DrawSprite) {
+		return;
+	}
 
 	int paletteID;
 	if (usePaletteIndexLines) {
@@ -2542,7 +2738,7 @@ void Graphics::DrawTile(int tile, int x, int y, bool flipX, bool flipY, bool use
 		0.0,
 		(int)paletteID);
 }
-void Graphics::DrawTilePart(int tile,
+void Graphics::DrawTilePart(TileSpriteInfo& info,
 	int sx,
 	int sy,
 	int sw,
@@ -2552,7 +2748,9 @@ void Graphics::DrawTilePart(int tile,
 	bool flipX,
 	bool flipY,
 	bool usePaletteIndexLines) {
-	TileSpriteInfo info = Scene::TileSpriteInfos[tile];
+	if (!Graphics::GfxFunctions->DrawSpritePart) {
+		return;
+	}
 
 	int paletteID;
 	if (usePaletteIndexLines) {
@@ -2578,7 +2776,7 @@ void Graphics::DrawTilePart(int tile,
 		0.0,
 		(int)paletteID);
 }
-void Graphics::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* currentView) {
+void Graphics::DrawTileLayer_Normal(TileLayer* layer, View* currentView, bool onlyAnimated, int drawTileCollision) {
 	float viewX = currentView->X;
 	float viewY = currentView->Y;
 
@@ -2590,8 +2788,6 @@ void Graphics::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* curren
 	int layerWidthInBits = layer->WidthInBits;
 	int layerWidthInPixels = layer->Width * tileWidth;
 	int layerHeightInPixels = layer->Height * tileHeight;
-	int layerWidthTileMask = layer->WidthMask;
-	int layerHeightTileMask = layer->HeightMask;
 
 	float viewWidth = std::ceil(currentView->GetScaledWidth());
 	float viewHeight = std::ceil(currentView->GetScaledHeight());
@@ -2600,9 +2796,11 @@ void Graphics::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* curren
 	int endX = (int)viewWidth + tileWidth;
 	int endY = (int)viewHeight + tileHeight;
 
-	float scrollOffset = Scene::Frame * layer->ConstantY;
-	int srcY = (int)(scrollOffset + ((viewY + layer->OffsetY) * layer->RelativeY));
-	int rowStartX = (int)(viewX + layer->OffsetX);
+	float constantScrollH = Scene::Frame * layer->ConstantX;
+	float constantScrollV = Scene::Frame * layer->ConstantY;
+
+	int rowStartX = (int)(constantScrollH + (viewX * layer->RelativeX) + layer->OffsetX);
+	int srcY = (int)(constantScrollV + (viewY * layer->RelativeY) + layer->OffsetY);
 
 	// Draw more of the view if it is being rotated on the Z axis
 	if (currentView->RotateZ != 0.0f) {
@@ -2634,6 +2832,22 @@ void Graphics::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* curren
 
 	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
 
+	TileConfig* baseTileCfg = nullptr;
+
+	if (drawTileCollision != 0) {
+		size_t collisionPlane = drawTileCollision - 1;
+		if (collisionPlane < Scene::TileCfg.size()) {
+			baseTileCfg = Scene::TileCfg[collisionPlane];
+		}
+
+		// No tile config?
+		if (baseTileCfg == nullptr) {
+			return;
+		}
+	}
+
+	Graphics::BeginTextureBatching();
+
 	for (int dst_y = startY; dst_y < endY; dst_y += tileHeight, srcY += tileHeight) {
 		if (srcY < 0 || srcY >= layerHeightInPixels) {
 			if ((layer->Flags & SceneLayer::FLAGS_REPEAT_Y) == 0) {
@@ -2641,7 +2855,8 @@ void Graphics::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* curren
 			}
 
 			if (srcY < 0) {
-				srcY = -(srcY % layerHeightInPixels);
+				srcY %= layerHeightInPixels;
+				srcY = layerHeightInPixels + srcY;
 			}
 			else {
 				srcY %= layerHeightInPixels;
@@ -2656,15 +2871,16 @@ void Graphics::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* curren
 				}
 
 				if (srcX < 0) {
-					srcX = -(srcX % layerWidthInPixels);
+					srcX %= layerWidthInPixels;
+					srcX = layerWidthInPixels + srcX;
 				}
 				else {
 					srcX %= layerWidthInPixels;
 				}
 			}
 
-			int sourceTileCellX = (srcX / tileWidth) & layerWidthTileMask;
-			int sourceTileCellY = (srcY / tileHeight) & layerHeightTileMask;
+			int sourceTileCellX = (srcX / tileWidth) % layer->Width;
+			int sourceTileCellY = (srcY / tileHeight) % layer->Height;
 			int tile = layer->Tiles[sourceTileCellX +
 				(sourceTileCellY << layerWidthInBits)];
 
@@ -2673,10 +2889,86 @@ void Graphics::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* curren
 				continue;
 			}
 
+			// drawTileCollision != 0 means to exclusively draw tile collision data for this layer
+			if (drawTileCollision != 0) {
+				Uint32 collision = 0;
+
+				if (drawTileCollision == 1) {
+					collision = (tile & TILE_COLLA_MASK) >> 28;
+				}
+				else {
+					collision = (tile & TILE_COLLB_MASK) >> 26;
+				}
+
+				if (collision == 0) {
+					continue;
+				}
+
+				float colorR = 0.0, colorG = 0.0, colorB = 0.0;
+
+				switch (collision) {
+				case 1:
+					colorR = 0.0;
+					colorG = 1.0;
+					colorB = 1.0;
+					break;
+				case 2:
+					colorR = 0.0;
+					colorG = 0.0;
+					colorB = 1.0;
+					break;
+				case 3:
+					colorR = 1.0;
+					colorG = 1.0;
+					colorB = 1.0;
+					break;
+				}
+
+				int flipX = (tile & TILE_FLIPX_MASK) != 0;
+				int flipY = (tile & TILE_FLIPY_MASK) != 0;
+				int tileFlipOffset = ((flipY << 1) | flipX) * Scene::TileCount;
+
+				TileConfig* tileCfg = (&baseTileCfg[tileID] + tileFlipOffset);
+				int xx = viewX + (dst_x - (srcX % tileWidth));
+				int yy = viewY + (dst_y - (srcY % tileHeight));
+
+				if (baseTileCfg[tileID].IsCeiling) {
+					for (int gg = 0; gg < tileWidth; gg++) {
+						int col = tileCfg->CollisionBottom[gg];
+						if (col < 0xF0) {
+							col++;
+							BatchRectangleFill(xx, yy, 1, col, colorR, colorG, colorB, 1.0);
+						}
+						xx++;
+					}
+				}
+				else {
+					for (int gg = 0; gg < tileWidth; gg++) {
+						int col = tileCfg->CollisionTop[gg];
+						if (col < 0xF0) {
+							col = tileHeight - col;
+							BatchRectangleFill(xx, yy + (tileHeight - col), 1, col, colorR, colorG, colorB, 1.0);
+						}
+						xx++;
+					}
+				}
+
+				continue;
+			}
+
+			if ((size_t)tileID >= Scene::TileSpriteInfos.size()) {
+				continue;
+			}
+
+			TileSpriteInfo& info = Scene::TileSpriteInfos[tileID];
+			if (onlyAnimated && !info.IsAnimated) {
+				continue;
+			}
+
 			int srcTX = srcX % tileWidth;
 			int srcTY = srcY % tileHeight;
 
-			Graphics::DrawTile(tileID,
+			Graphics::BatchTile(info,
 				viewX + ((dst_x - srcTX) + tileWidthHalf),
 				viewY + ((dst_y - srcTY) + tileHeightHalf),
 				(tile & TILE_FLIPX_MASK) != 0,
@@ -2684,8 +2976,10 @@ void Graphics::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* curren
 				usePaletteIndexLines);
 		}
 	}
+
+	Graphics::FinishTextureBatching();
 }
-void Graphics::DrawSceneLayer_HorizontalScrollIndexes(SceneLayer* layer, View* currentView) {
+void Graphics::DrawTileLayer_HorizontalScrollIndexes(TileLayer* layer, View* currentView) {
 	int viewWidth = (int)std::ceil(currentView->GetScaledWidth());
 	int max_y = (int)std::ceil(currentView->GetScaledHeight());
 
@@ -2696,10 +2990,10 @@ void Graphics::DrawSceneLayer_HorizontalScrollIndexes(SceneLayer* layer, View* c
 
 	int layerWidthInBits = layer->WidthInBits;
 	int layerWidthInPixels = layer->Width * tileWidth;
-	int layerWidthTileMask = layer->WidthMask;
-	int layerHeightTileMask = layer->HeightMask;
 
 	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
+
+	Graphics::BeginTextureBatching();
 
 	TileScanLine* scanLine = TileScanLineBuffer;
 	for (int dst_y = 0; dst_y < max_y;) {
@@ -2726,7 +3020,8 @@ void Graphics::DrawSceneLayer_HorizontalScrollIndexes(SceneLayer* layer, View* c
 			bool isInLayer = srcX >= 0 && srcX < layerWidthInPixels;
 			if (!isInLayer && layer->Flags & SceneLayer::FLAGS_REPEAT_X) {
 				if (srcX < 0) {
-					srcX = -(srcX % layerWidthInPixels);
+					srcX %= layerWidthInPixels;
+					srcX = layerWidthInPixels + srcX;
 				}
 				else {
 					srcX %= layerWidthInPixels;
@@ -2738,13 +3033,19 @@ void Graphics::DrawSceneLayer_HorizontalScrollIndexes(SceneLayer* layer, View* c
 				continue;
 			}
 
-			int sourceTileCellX = (srcX / Scene::TileWidth) & layerWidthTileMask;
-			int sourceTileCellY = (srcY / Scene::TileHeight) & layerHeightTileMask;
+			int sourceTileCellX = (srcX / tileWidth) % layer->Width;
+			int sourceTileCellY = (srcY / tileHeight) % layer->Height;
 			int tile = layer->Tiles[sourceTileCellX +
 				(sourceTileCellY << layerWidthInBits)];
 
 			if ((tile & TILE_IDENT_MASK) != Scene::EmptyTile) {
 				int tileID = tile & TILE_IDENT_MASK;
+				if ((size_t)tileID >= Scene::TileSpriteInfos.size()) {
+					continue;
+				}
+
+				TileSpriteInfo& info = Scene::TileSpriteInfos[tileID];
+
 				bool flipX = (tile & TILE_FLIPX_MASK) != 0;
 				bool flipY = (tile & TILE_FLIPY_MASK) != 0;
 
@@ -2756,7 +3057,7 @@ void Graphics::DrawSceneLayer_HorizontalScrollIndexes(SceneLayer* layer, View* c
 					textureSrcTY = tileHeight - srcTY - tileDrawHeight;
 				}
 
-				Graphics::DrawTilePart(tileID,
+				Graphics::BatchTilePart(info,
 					0,
 					textureSrcTY,
 					tileWidth,
@@ -2772,19 +3073,137 @@ void Graphics::DrawSceneLayer_HorizontalScrollIndexes(SceneLayer* layer, View* c
 		scanLine += tileDrawHeight;
 		dst_y += tileDrawHeight;
 	}
+
+	Graphics::FinishTextureBatching();
+}
+void Graphics::DrawTileLayer_VerticalScrollIndexes(TileLayer* layer, View* currentView) {
+	int viewHeight = (int)std::ceil(currentView->GetScaledHeight());
+	int max_x = (int)std::ceil(currentView->GetScaledWidth());
+
+	int tileWidth = Scene::TileWidth;
+	int tileWidthHalf = tileWidth / 2;
+	int tileHeight = Scene::TileHeight;
+	int tileHeightHalf = tileHeight / 2;
+
+	int layerWidthInBits = layer->WidthInBits;
+	int layerHeightInPixels = layer->Height * tileWidth;
+
+	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
+
+	Graphics::BeginTextureBatching();
+
+	TileScanLine* scanLine = TileScanLineBuffer;
+	for (int dst_x = 0; dst_x < max_x;) {
+		Sint64 srcX = scanLine->SrcX >> 16;
+		Sint64 srcY = scanLine->SrcY >> 16;
+
+		int tileDrawWidth = 1;
+		int check_x = dst_x + 1;
+		while (check_x < max_x) {
+			if (srcY != TileScanLineBuffer[check_x].SrcY >> 16) {
+				break;
+			}
+
+			if ((srcX + tileDrawWidth) % tileWidth == 0) {
+				break;
+			}
+
+			tileDrawWidth++;
+			check_x++;
+		}
+
+		for (int dst_y = 0; dst_y < viewHeight + tileHeight; dst_y += tileHeight, srcY += tileHeight) {
+			bool isInLayer = srcY >= 0 && srcY < layerHeightInPixels;
+			if (!isInLayer && layer->Flags & SceneLayer::FLAGS_REPEAT_X) {
+				if (srcY < 0) {
+					srcY %= layerHeightInPixels;
+					srcY = layerHeightInPixels + srcY;
+				}
+				else {
+					srcY %= layerHeightInPixels;
+				}
+				isInLayer = true;
+			}
+
+			if (!isInLayer) {
+				continue;
+			}
+
+			int sourceTileCellX = (srcX / tileWidth) % layer->Width;
+			int sourceTileCellY = (srcY / tileHeight) % layer->Height;
+			int tile = layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+
+			if ((tile & TILE_IDENT_MASK) != Scene::EmptyTile) {
+				int tileID = tile & TILE_IDENT_MASK;
+				if ((size_t)tileID >= Scene::TileSpriteInfos.size()) {
+					continue;
+				}
+
+				TileSpriteInfo& info = Scene::TileSpriteInfos[tileID];
+
+				bool flipX = (tile & TILE_FLIPX_MASK) != 0;
+				bool flipY = (tile & TILE_FLIPY_MASK) != 0;
+
+				int srcTX = srcX % tileWidth;
+				int srcTY = srcY % tileHeight;
+
+				int textureSrcTX = srcTX;
+				if (flipX) {
+					textureSrcTX = tileWidth - srcTX - tileDrawWidth;
+				}
+
+				Graphics::BatchTilePart(info,
+					textureSrcTX,
+					0,
+					tileDrawWidth,
+					tileHeight,
+					currentView->X + ((dst_x - srcTX) + tileWidthHalf),
+					currentView->Y + ((dst_y - srcTY) + tileHeightHalf),
+					flipX,
+					flipY,
+					usePaletteIndexLines);
+			}
+		}
+
+		scanLine += tileDrawWidth;
+		dst_x += tileDrawWidth;
+	}
+
+	Graphics::FinishTextureBatching();
+}
+bool Graphics::CanDrawBufferedTileLayer(TileLayer* layer) {
+	if (!Graphics::GfxFunctions->DrawBufferedTileLayer) {
+		return false;
+	}
+
+	if (!layer->UsingTileBuffers || layer->UsingScrollIndexes) {
+		return false;
+	}
+
+	if ((layer->Flags & (SceneLayer::FLAGS_REPEAT_X | SceneLayer::FLAGS_REPEAT_Y)) != 0) {
+		return false;
+	}
+
+	return true;
+}
+void Graphics::DrawBufferedTileLayer(TileLayer* layer, View* currentView) {
+	Graphics::GfxFunctions->DrawBufferedTileLayer(layer);
+
+	Graphics::DrawTileLayer_Normal(layer, currentView, true);
 }
 void Graphics::DrawSceneLayer(SceneLayer* layer,
 	View* currentView,
 	int layerIndex,
 	bool useCustomFunction) {
-	// If possible, uses optimized software-renderer call instead.
-	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions) {
-		SoftwareRenderer::DrawSceneLayer(layer, currentView, layerIndex, useCustomFunction);
+	if (layer->UsingCustomRenderFunction && useCustomFunction) {
+		Graphics::RunCustomSceneLayerFunction(&layer->CustomRenderFunction, layerIndex);
 		return;
 	}
 
-	if (layer->UsingCustomRenderFunction && useCustomFunction) {
-		Graphics::RunCustomSceneLayerFunction(&layer->CustomRenderFunction, layerIndex);
+	// If possible, uses optimized software-renderer call instead.
+	if (Graphics::GfxFunctions == &SoftwareRenderer::BackendFunctions &&
+		layer->Type == SceneLayer::TYPE_TILE) {
+		SoftwareRenderer::DrawTileLayer((TileLayer*)layer, layerIndex, currentView);
 		return;
 	}
 
@@ -2793,16 +3212,230 @@ void Graphics::DrawSceneLayer(SceneLayer* layer,
 		Graphics::SetUserShader(shader);
 	}
 
-	if (layer->UsingScrollIndexes) {
-		Graphics::DrawSceneLayer_InitTileScanLines(layer, currentView);
-		Graphics::DrawSceneLayer_HorizontalScrollIndexes(layer, currentView);
-	}
-	else {
-		Graphics::DrawSceneLayer_HorizontalParallax(layer, currentView);
+	switch (layer->Type) {
+	case SceneLayer::TYPE_TILE:
+		DrawTileLayer((TileLayer*)layer, currentView);
+		break;
+	case SceneLayer::TYPE_IMAGE:
+		DrawImageLayer((ImageLayer*)layer, currentView);
+		break;
 	}
 
 	if (shader) {
 		Graphics::SetUserShader(nullptr);
+	}
+}
+void Graphics::DrawTileLayer(TileLayer* layer, View* currentView) {
+	if (Scene::Tilesets.size() == 0) {
+		return;
+	}
+
+	if (Graphics::CanDrawBufferedTileLayer(layer)) {
+		bool updateViewMatrix = layer->RelativeX != 1.0f || layer->RelativeY != 1.0f ||
+			layer->ConstantX != 0.0f || layer->ConstantX != 0.0f ||
+			layer->OffsetX != 0.0f || layer->OffsetY != 0.0f;
+		if (updateViewMatrix) {
+			float constantScrollH = Scene::Frame * layer->ConstantX;
+			float constantScrollV = Scene::Frame * layer->ConstantY;
+
+			float viewX = (int)(constantScrollH + (currentView->X * layer->RelativeX) +
+				layer->OffsetX);
+			float viewY = (int)(constantScrollV + (currentView->Y * layer->RelativeY) +
+				layer->OffsetY);
+
+			Graphics::Save();
+			Scene::SetupViewMatrices(currentView, viewX, viewY, currentView->Z);
+		}
+
+		Graphics::DrawBufferedTileLayer(layer, currentView);
+
+		if (updateViewMatrix) {
+			Graphics::Restore();
+		}
+	}
+	else if (layer->UsingScrollIndexes) {
+		Graphics::DrawTileLayer_InitTileScanLines(layer, currentView);
+
+		switch (layer->DrawBehavior) {
+		case DrawBehavior_HorizontalParallax:
+			Graphics::DrawTileLayer_HorizontalScrollIndexes(layer, currentView);
+			break;
+		case DrawBehavior_VerticalParallax:
+			Graphics::DrawTileLayer_VerticalScrollIndexes(layer, currentView);
+			break;
+		case DrawBehavior_CustomTileScanLines:
+			break;
+		}
+	}
+	else {
+		Graphics::DrawTileLayer_Normal(layer, currentView, false);
+	}
+
+	if ((layer->Flags & SceneLayer::FLAGS_COLLIDEABLE) != 0 && Scene::ShowTileCollisionFlag != 0) {
+		DrawTileLayer_Normal(layer, currentView, false, Scene::ShowTileCollisionFlag);
+	}
+}
+void Graphics::DrawImageLayer(ImageLayer* layer, View* currentView) {
+	Image* image = layer->ImagePtr;
+	if (!image || !image->TexturePtr) {
+		return;
+	}
+
+	float viewX = currentView->X;
+	float viewY = currentView->Y;
+
+	float constantScrollH = Scene::Frame * layer->ConstantX;
+	float constantScrollV = Scene::Frame * layer->ConstantY;
+
+	float x = -(constantScrollH + (viewX * layer->RelativeX) + layer->OffsetX);
+	float y = -(constantScrollV + (viewY * layer->RelativeY) + layer->OffsetY);
+
+	Uint32 repeatFlags =
+		layer->Flags & (SceneLayer::FLAGS_REPEAT_X | SceneLayer::FLAGS_REPEAT_Y);
+	if (repeatFlags == 0) {
+		Graphics::DrawTexture(image->TexturePtr,
+			0,
+			0,
+			image->TexturePtr->Width,
+			image->TexturePtr->Height,
+			viewX + x,
+			viewY + y,
+			image->TexturePtr->Width,
+			image->TexturePtr->Height,
+			0);
+		return;
+	}
+
+	float viewWidth, viewHeight;
+
+	Translate(viewX, viewY, 0.0f);
+
+	switch (repeatFlags) {
+	case SceneLayer::FLAGS_REPEAT_X:
+		viewWidth = std::ceil(currentView->GetScaledWidth());
+		DrawTextureLoopHorizontal(image->TexturePtr, x, y, viewWidth);
+		break;
+	case SceneLayer::FLAGS_REPEAT_Y:
+		viewHeight = std::ceil(currentView->GetScaledHeight());
+		DrawTextureLoopVertical(image->TexturePtr, x, y, viewHeight);
+		break;
+	case SceneLayer::FLAGS_REPEAT_X | SceneLayer::FLAGS_REPEAT_Y:
+		viewWidth = std::ceil(currentView->GetScaledWidth());
+		viewHeight = std::ceil(currentView->GetScaledHeight());
+		DrawTextureLoopHV(image->TexturePtr, x, y, viewWidth, viewHeight);
+		break;
+	}
+
+	Translate(-viewX, -viewY, 0.0f);
+}
+void Graphics::DrawTextureLoopHorizontal(Texture* texture, float x, float y, float maxWidth) {
+	int max = std::ceil(maxWidth / texture->Width) + 1;
+
+	if (x > 0) {
+		x = fmod(x, texture->Width);
+		x -= texture->Width;
+	}
+	else {
+		x = fmod(x, texture->Width);
+	}
+
+	for (int i = 0; i < max; i++) {
+		if (x > maxWidth) {
+			break;
+		}
+
+		Graphics::DrawTexture(texture,
+			0,
+			0,
+			texture->Width,
+			texture->Height,
+			x,
+			y,
+			texture->Width,
+			texture->Height,
+			0);
+
+		x += texture->Width;
+	}
+}
+void Graphics::DrawTextureLoopVertical(Texture* texture, float x, float y, float maxHeight) {
+	int max = std::ceil(maxHeight / texture->Height) + 1;
+
+	if (y > 0) {
+		y = fmod(y, texture->Height);
+		y -= texture->Height;
+	}
+	else {
+		y = fmod(y, texture->Height);
+	}
+
+	for (int i = 0; i < max; i++) {
+		if (y > maxHeight) {
+			break;
+		}
+
+		Graphics::DrawTexture(texture,
+			0,
+			0,
+			texture->Width,
+			texture->Height,
+			x,
+			y,
+			texture->Width,
+			texture->Height,
+			0);
+
+		y += texture->Height;
+	}
+}
+void Graphics::DrawTextureLoopHV(Texture* texture,
+	float x,
+	float y,
+	float maxWidth,
+	float maxHeight) {
+	int maxW = std::ceil(maxWidth / texture->Width) + 1;
+	int maxH = std::ceil(maxHeight / texture->Height) + 1;
+
+	float xStart = fmod(x, texture->Width);
+	if (x > 0) {
+		xStart -= texture->Width;
+	}
+
+	if (y > 0) {
+		y = fmod(y, texture->Height);
+		y -= texture->Height;
+	}
+	else {
+		y = fmod(y, texture->Height);
+	}
+
+	for (int ly = 0; ly < maxH; ly++) {
+		if (y > maxHeight) {
+			break;
+		}
+
+		float drawX = xStart;
+
+		for (int lx = 0; lx < maxW; lx++) {
+			if (drawX > maxWidth) {
+				break;
+			}
+
+			Graphics::DrawTexture(texture,
+				0,
+				0,
+				texture->Width,
+				texture->Height,
+				drawX,
+				y,
+				texture->Width,
+				texture->Height,
+				0);
+
+			drawX += texture->Width;
+		}
+
+		y += texture->Height;
 	}
 }
 void Graphics::RunCustomSceneLayerFunction(ObjFunction* func, int layerIndex) {
@@ -2820,6 +3453,114 @@ void Graphics::RunCustomSceneLayerFunction(ObjFunction* func, int layerIndex) {
 		thread->RunEntityFunction(func, 1);
 	}
 #endif
+}
+
+void Graphics::BeginTextureBatching() {
+	if (Graphics::SupportsBatching && Graphics::GfxFunctions->BeginTextureBatching) {
+		Graphics::GfxFunctions->BeginTextureBatching();
+	}
+}
+void Graphics::BatchRectangleFill(float x, float y, float w, float h, float r, float g, float b, float a) {
+	if (Graphics::SupportsBatching && Graphics::GfxFunctions->BatchRectangleFill) {
+		Graphics::GfxFunctions->BatchRectangleFill(x, y, w, h, r, g, b, a);
+	}
+	else if (Graphics::GfxFunctions->FillRectangle) {
+		SetBlendColor(r, g, b, a);
+
+		Graphics::GfxFunctions->FillRectangle(x, y, w, h);
+	}
+}
+void Graphics::BatchTile(TileSpriteInfo& info, int x, int y, bool flipX, bool flipY, bool usePaletteIndexLines) {
+	int paletteID;
+	if (usePaletteIndexLines) {
+		paletteID = PALETTE_INDEX_TABLE_ID;
+	}
+	else {
+		paletteID = Scene::Tilesets[info.TilesetID].PaletteID;
+	}
+
+	if (Graphics::SupportsBatching && Graphics::GfxFunctions->BatchSprite) {
+		Graphics::GfxFunctions->BatchSprite(info.Sprite,
+			info.AnimationIndex,
+			info.FrameIndex,
+			x,
+			y,
+			flipX,
+			flipY,
+			1.0f,
+			1.0f,
+			(int)paletteID);
+	}
+	else if (Graphics::GfxFunctions->DrawSprite) {
+		Graphics::GfxFunctions->DrawSprite(info.Sprite,
+			info.AnimationIndex,
+			info.FrameIndex,
+			x,
+			y,
+			flipX,
+			flipY,
+			1.0f,
+			1.0f,
+			0.0f,
+			(int)paletteID);
+	}
+}
+void Graphics::BatchTilePart(TileSpriteInfo& info,
+	int sx,
+	int sy,
+	int sw,
+	int sh,
+	int x,
+	int y,
+	bool flipX,
+	bool flipY,
+	bool usePaletteIndexLines) {
+	int paletteID;
+	if (usePaletteIndexLines) {
+		paletteID = PALETTE_INDEX_TABLE_ID;
+	}
+	else {
+		paletteID = Scene::Tilesets[info.TilesetID].PaletteID;
+	}
+
+	if (Graphics::SupportsBatching && Graphics::GfxFunctions->BatchSpritePart) {
+		Graphics::GfxFunctions->BatchSpritePart(info.Sprite,
+			info.AnimationIndex,
+			info.FrameIndex,
+			sx,
+			sy,
+			sw,
+			sh,
+			x,
+			y,
+			flipX,
+			flipY,
+			1.0f,
+			1.0f,
+			(int)paletteID);
+	}
+	else {
+		Graphics::GfxFunctions->DrawSpritePart(info.Sprite,
+			info.AnimationIndex,
+			info.FrameIndex,
+			sx,
+			sy,
+			sw,
+			sh,
+			x,
+			y,
+			flipX,
+			flipY,
+			1.0f,
+			1.0f,
+			0.0f,
+			(int)paletteID);
+	}
+}
+void Graphics::FinishTextureBatching() {
+	if (Graphics::SupportsBatching && Graphics::GfxFunctions->FinishTextureBatching) {
+		Graphics::GfxFunctions->FinishTextureBatching();
+	}
 }
 
 // 3D drawing
@@ -2874,7 +3615,7 @@ void Graphics::DrawVertexBuffer(Uint32 vertexBufferIndex,
 	}
 }
 void Graphics::BindVertexBuffer(Uint32 vertexBufferIndex) {
-	if (vertexBufferIndex < 0 || vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
+	if (vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
 		UnbindVertexBuffer();
 		return;
 	}
@@ -2891,7 +3632,7 @@ void Graphics::UnbindVertexBuffer() {
 	CurrentVertexBuffer = -1;
 }
 void Graphics::BindScene3D(Uint32 sceneIndex) {
-	if (sceneIndex < 0 || sceneIndex >= MAX_3D_SCENES) {
+	if (sceneIndex >= MAX_3D_SCENES) {
 		return;
 	}
 
@@ -2916,7 +3657,7 @@ void Graphics::BindScene3D(Uint32 sceneIndex) {
 	CurrentScene3D = sceneIndex;
 }
 void Graphics::ClearScene3D(Uint32 sceneIndex) {
-	if (sceneIndex < 0 || sceneIndex >= MAX_3D_SCENES) {
+	if (sceneIndex >= MAX_3D_SCENES) {
 		return;
 	}
 
@@ -2933,19 +3674,19 @@ void Graphics::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	}
 }
 
-Uint32 Graphics::CreateScene3D(int unloadPolicy) {
+int Graphics::CreateScene3D(int unloadPolicy) {
 	for (Uint32 i = 0; i < MAX_3D_SCENES; i++) {
 		if (!Graphics::Scene3Ds[i].Initialized) {
 			Graphics::InitScene3D(i, 0);
 			Graphics::Scene3Ds[i].UnloadPolicy = unloadPolicy;
-			return i;
+			return (int)i;
 		}
 	}
 
-	return 0xFFFFFFFF;
+	return -1;
 }
 void Graphics::DeleteScene3D(Uint32 sceneIndex) {
-	if (sceneIndex < 0 || sceneIndex >= MAX_3D_SCENES) {
+	if (sceneIndex >= MAX_3D_SCENES) {
 		return;
 	}
 
@@ -2962,7 +3703,7 @@ void Graphics::DeleteScene3D(Uint32 sceneIndex) {
 	}
 }
 void Graphics::InitScene3D(Uint32 sceneIndex, Uint32 numVertices) {
-	if (sceneIndex < 0 || sceneIndex >= MAX_3D_SCENES) {
+	if (sceneIndex >= MAX_3D_SCENES) {
 		return;
 	}
 
@@ -3042,37 +3783,45 @@ void Graphics::MakeSpritePolygonUVs(VertexAttribute data[4],
 	int uv_top = frameY;
 	int uv_bottom = frameY + frameH;
 
-	int left_u, right_u, top_v, bottom_v;
+	Sint64 insetU = FP16_DIVIDE(FP16_TO(1), textureWidth) >> 2;
+	Sint64 insetV = FP16_DIVIDE(FP16_TO(1), textureHeight) >> 2;
+
+	Sint64 frameLeft = FP16_DIVIDE(FP16_TO(uv_left), textureWidth) + insetU;
+	Sint64 frameRight = FP16_DIVIDE(FP16_TO(uv_right), textureWidth) - insetU;
+	Sint64 frameTop = FP16_DIVIDE(FP16_TO(uv_top), textureHeight) + insetV;
+	Sint64 frameBottom = FP16_DIVIDE(FP16_TO(uv_bottom), textureHeight) - insetV;
+
+	Sint64 left_u, right_u, top_v, bottom_v;
 
 	if (flipX) {
-		left_u = uv_right;
-		right_u = uv_left;
+		left_u = frameRight;
+		right_u = frameLeft;
 	}
 	else {
-		left_u = uv_left;
-		right_u = uv_right;
+		left_u = frameLeft;
+		right_u = frameRight;
 	}
 
 	if (flipY) {
-		top_v = uv_bottom;
-		bottom_v = uv_top;
+		top_v = frameBottom;
+		bottom_v = frameTop;
 	}
 	else {
-		top_v = uv_top;
-		bottom_v = uv_bottom;
+		top_v = frameTop;
+		bottom_v = frameBottom;
 	}
 
-	data[3].UV.X = FP16_DIVIDE(FP16_TO(left_u), textureWidth);
-	data[3].UV.Y = FP16_DIVIDE(FP16_TO(bottom_v), textureHeight);
+	data[3].UV.X = left_u;
+	data[3].UV.Y = bottom_v;
 
-	data[2].UV.X = FP16_DIVIDE(FP16_TO(right_u), textureWidth);
-	data[2].UV.Y = FP16_DIVIDE(FP16_TO(bottom_v), textureHeight);
+	data[2].UV.X = right_u;
+	data[2].UV.Y = bottom_v;
 
-	data[1].UV.X = FP16_DIVIDE(FP16_TO(right_u), textureWidth);
-	data[1].UV.Y = FP16_DIVIDE(FP16_TO(top_v), textureHeight);
+	data[1].UV.X = right_u;
+	data[1].UV.Y = top_v;
 
-	data[0].UV.X = FP16_DIVIDE(FP16_TO(left_u), textureWidth);
-	data[0].UV.Y = FP16_DIVIDE(FP16_TO(top_v), textureHeight);
+	data[0].UV.X = left_u;
+	data[0].UV.Y = top_v;
 }
 
 void Graphics::MakeFrameBufferID(ISprite* sprite) {
@@ -3084,6 +3833,96 @@ void Graphics::DeleteFrameBufferID(ISprite* sprite) {
 	if (Graphics::GfxFunctions->DeleteFrameBufferID) {
 		Graphics::GfxFunctions->DeleteFrameBufferID(sprite);
 	}
+}
+
+bool Graphics::CanBuildLayerTileBuffers(TileLayer* layer) {
+	if (Scene::Tilesets.size() == 0) {
+		return false;
+	}
+
+	if (layer->UsingScrollIndexes) {
+		return false;
+	}
+
+	if ((layer->Flags & (SceneLayer::FLAGS_REPEAT_X | SceneLayer::FLAGS_REPEAT_Y)) != 0) {
+		return false;
+	}
+
+	return true;
+}
+
+void Graphics::MakeLayerTileBuffers(SceneLayer* layer) {
+	if (!Graphics::GfxFunctions->MakeLayerTileBuffers) {
+		return;
+	}
+
+	if (layer->Type != SceneLayer::TYPE_TILE) {
+		return;
+	}
+
+	if (!Graphics::CanBuildLayerTileBuffers((TileLayer*)layer)) {
+		return;
+	}
+
+	if (Graphics::GfxFunctions->MakeLayerTileBuffers) {
+		Graphics::GfxFunctions->MakeLayerTileBuffers((TileLayer*)layer);
+	}
+}
+void Graphics::DeleteLayerTileBuffers(SceneLayer* layer) {
+	if (!Graphics::GfxFunctions->DeleteLayerTileBuffers) {
+		return;
+	}
+
+	if (layer->Type != SceneLayer::TYPE_TILE) {
+		return;
+	}
+
+	Graphics::GfxFunctions->DeleteLayerTileBuffers((TileLayer*)layer);
+}
+
+void Graphics::RefreshTileBuffersForTileset(SceneLayer* layer, size_t tilesetIndex) {
+	if (!Graphics::GfxFunctions->RefreshTileBuffersForTileset) {
+		return;
+	}
+
+	if (layer->Type != SceneLayer::TYPE_TILE) {
+		return;
+	}
+
+	Graphics::GfxFunctions->RefreshTileBuffersForTileset((TileLayer*)layer, tilesetIndex);
+}
+void Graphics::DeleteTileBuffersForTileset(SceneLayer* layer, size_t tilesetIndex) {
+	if (!Graphics::GfxFunctions->DeleteTileBuffersForTileset) {
+		return;
+	}
+
+	if (layer->Type != SceneLayer::TYPE_TILE) {
+		return;
+	}
+
+	Graphics::GfxFunctions->DeleteTileBuffersForTileset((TileLayer*)layer, tilesetIndex);
+}
+void Graphics::UpdateBufferedLayerTile(SceneLayer* layer, int x, int y) {
+	if (!Graphics::GfxFunctions->UpdateBufferedLayerTile) {
+		return;
+	}
+
+	if (layer->Type != SceneLayer::TYPE_TILE) {
+		return;
+	}
+
+	Graphics::GfxFunctions->UpdateBufferedLayerTile((TileLayer*)layer, x, y);
+}
+void Graphics::RefreshLayerTileAnimations(SceneLayer* layer) {
+	if (!Graphics::GfxFunctions->RefreshLayerTileAnimations) {
+		return;
+	}
+
+	if (layer->Type != SceneLayer::TYPE_TILE) {
+		return;
+	}
+
+	Graphics::GfxFunctions->RefreshLayerTileAnimations((TileLayer*)layer);
 }
 
 void Graphics::SetDepthTesting(bool enabled) {
@@ -3120,15 +3959,11 @@ bool Graphics::SpriteRangeCheck(ISprite* sprite, int animation, int frame) {
 	return false;
 }
 
-void Graphics::ConvertFromARGBtoNative(Uint32* argb, int count) {
-	if (Graphics::PreferredPixelFormat == SDL_PIXELFORMAT_ABGR8888) {
-		ColorUtils::ConvertFromARGBtoABGR(argb, count);
-	}
+void Graphics::ConvertFromARGBtoNative(Uint32* colors, int count) {
+	ColorUtils::Convert(colors, count, PixelFormat_ARGB8888, Graphics::PreferredPixelFormat);
 }
-void Graphics::ConvertFromNativeToARGB(Uint32* argb, int count) {
-	if (Graphics::PreferredPixelFormat == SDL_PIXELFORMAT_ABGR8888) {
-		ColorUtils::ConvertFromABGRtoARGB(argb, count);
-	}
+void Graphics::ConvertFromNativeToARGB(Uint32* colors, int count) {
+	ColorUtils::Convert(colors, count, Graphics::PreferredPixelFormat, PixelFormat_ARGB8888);
 }
 
 void Graphics::SetStencilEnabled(bool enabled) {
@@ -3188,4 +4023,28 @@ void Graphics::ClearStencil() {
 	if (Graphics::GfxFunctions->ClearStencil) {
 		Graphics::GfxFunctions->ClearStencil();
 	}
+}
+void Graphics::SetDotPattern(int mask) {
+	SetDotPatternX(mask);
+	SetDotPatternY(mask);
+}
+void Graphics::SetDotPatternX(int mask) {
+	if (mask < 0) {
+		mask = 0;
+	}
+
+	DotPatternX = mask;
+}
+void Graphics::SetDotPatternY(int mask) {
+	if (mask < 0) {
+		mask = 0;
+	}
+
+	DotPatternY = mask;
+}
+void Graphics::SetDotPatternOffsetX(int offset) {
+	DotPatternOffsetX = offset;
+}
+void Graphics::SetDotPatternOffsetY(int offset) {
+	DotPatternOffsetY = offset;
 }

@@ -84,6 +84,7 @@ void ScriptManager::ResetStack() {
 // #region Life Cycle
 ScriptManager::ScriptManager() {
 	Constants = new HashMap<VMValue>(NULL, 8);
+	Strings = new ankerl::unordered_dense::map<std::string_view, ObjString*>();
 
 #ifdef HSL_VM
 	Globals = new HashMap<VMValue>(NULL, 8);
@@ -101,6 +102,9 @@ ScriptManager::ScriptManager() {
 
 	ImplClasses = new HashMap<ObjClass*>(NULL, 8);
 
+	// This has to be first
+	ImplNativeFunction = new NativeFunctionImpl(this);
+
 	ImplArray = new ArrayImpl(this);
 	ImplFunction = new FunctionImpl(this);
 	ImplInstance = new InstanceImpl(this);
@@ -109,10 +113,12 @@ ScriptManager::ScriptManager() {
 	ImplString = new StringImpl(this);
 
 #ifndef HSL_STANDALONE
+	ImplAnimator = new AnimatorImpl(this);
 	ImplFont = new FontImpl(this);
 	ImplEntity = new EntityImpl(this);
 	ImplMaterial = new MaterialImpl(this);
 	ImplShader = new ShaderImpl(this);
+	ImplTexture = new TextureImpl(this);
 #endif
 
 #ifdef HSL_VM
@@ -140,8 +146,6 @@ ScriptManager::ScriptManager() {
 #endif
 }
 void ScriptManager::Init() {
-	TypeImpl::Init();
-
 #ifndef HSL_STANDALONE
 	ScriptEntity::Init();
 #endif
@@ -179,6 +183,12 @@ ScriptManager::~ScriptManager() {
 		Constants = nullptr;
 	}
 
+	delete Strings;
+	Strings = nullptr;
+
+	Registry.clear();
+	UserdataMap.clear();
+
 #ifdef HSL_LIBRARY
 	ImportScriptHandler = NULL;
 	ImportClassHandler = NULL;
@@ -209,7 +219,7 @@ ScriptManager::~ScriptManager() {
 	TempModuleList.clear();
 
 	if (ThreadCount) {
-		for (int i = 0; i < ThreadCount; i++) {
+		for (Uint32 i = 0; i < ThreadCount; i++) {
 			if (!Threads[i].Active) {
 				continue;
 			}
@@ -231,7 +241,7 @@ ScriptManager::~ScriptManager() {
 #endif
 
 	if (Sources) {
-		Sources->WithAll([](Uint32 hash, BytecodeContainer bytecode) -> void {
+		Sources->WithAll([](Uint32, BytecodeContainer bytecode) -> void {
 			Memory::Free(bytecode.Data);
 		});
 		Sources->Clear();
@@ -249,7 +259,7 @@ ScriptManager::~ScriptManager() {
 		Modules = NULL;
 	}
 	if (Tokens) {
-		Tokens->WithAll([](Uint32 hash, char* token) -> void {
+		Tokens->WithAll([](Uint32, char* token) -> void {
 			Memory::Free(token);
 		});
 		Tokens->Clear();
@@ -291,6 +301,10 @@ ScriptManager::~ScriptManager() {
 		delete ImplMap;
 		ImplMap = nullptr;
 	}
+	if (ImplNativeFunction) {
+		delete ImplNativeFunction;
+		ImplNativeFunction = nullptr;
+	}
 	if (ImplStream) {
 		delete ImplStream;
 		ImplStream = nullptr;
@@ -301,6 +315,10 @@ ScriptManager::~ScriptManager() {
 	}
 
 #ifndef HSL_STANDALONE
+	if (ImplAnimator) {
+		delete ImplAnimator;
+		ImplAnimator = nullptr;
+	}
 	if (ImplFont) {
 		delete ImplFont;
 		ImplFont = nullptr;
@@ -317,6 +335,10 @@ ScriptManager::~ScriptManager() {
 		delete ImplShader;
 		ImplShader = nullptr;
 	}
+	if (ImplTexture) {
+		delete ImplTexture;
+		ImplTexture = nullptr;
+	}
 #endif
 
 #ifdef USE_SDL
@@ -325,9 +347,6 @@ ScriptManager::~ScriptManager() {
 		GlobalLock = nullptr;
 	}
 #endif
-}
-void ScriptManager::Dispose() {
-	TypeImpl::Dispose();
 }
 void ScriptManager::FreeFunction(Obj* object) {
 	ObjFunction* function = (ObjFunction*)object;
@@ -374,14 +393,19 @@ void ScriptManager::FreeNamespace(Obj* object) {
 
 	delete ns->Fields;
 }
+void ScriptManager::FreeBoundMethod(Obj* object) {
+	ObjBoundMethod* boundMethod = (ObjBoundMethod*)object;
+
+	Memory::Free(boundMethod->Arguments);
+}
 #ifdef HSL_VM
 void ScriptManager::RemoveTemporaryModules() {
 	for (size_t i = 0; i < TempModuleList.size(); i++) {
 		ObjModule* module = TempModuleList[i];
 
 #ifdef VM_DEBUG
-		for (int i = 0; i < ThreadCount; i++) {
-			Threads[i].RemoveBreakpointsForModule(module);
+		for (Uint32 j = 0; j < ThreadCount; j++) {
+			Threads[j].RemoveBreakpointsForModule(module);
 		}
 #endif
 
@@ -428,10 +452,53 @@ void ScriptManager::DisposeThread(VMThread* thread) {
 	thread->ResetStack();
 	thread->Active = false;
 }
+#endif
+// #endregion
+
+// #region Registry
+Obj* ScriptManager::RegistryAdd(void* ptr, Obj* obj) {
+	if (ptr == nullptr || obj == nullptr) {
+		return nullptr;
+	}
+
+	if (Registry.count(ptr)) {
+		return RegistryGet(ptr);
+	}
+
+	Registry[ptr] = obj;
+	UserdataMap[obj] = ptr;
+
+	return obj;
+}
+Obj* ScriptManager::RegistryGet(void* ptr) {
+	if (ptr == nullptr || Registry.count(ptr) == 0) {
+		return nullptr;
+	}
+
+	return Registry[ptr];
+}
+void* ScriptManager::RegistryGet(Obj* obj) {
+	if (obj == nullptr || UserdataMap.count(obj) == 0) {
+		return nullptr;
+	}
+
+	return UserdataMap[obj];
+}
+void ScriptManager::RegistryRemove(void* ptr) {
+	if (ptr != nullptr && Registry.count(ptr)) {
+		UserdataMap.erase(Registry[ptr]);
+		Registry.erase(ptr);
+	}
+}
+void ScriptManager::RegistryRemove(Obj* obj) {
+	if (obj != nullptr && UserdataMap.count(obj)) {
+		Registry.erase(UserdataMap[obj]);
+		UserdataMap.erase(obj);
+	}
+}
 // #endregion
 
 // #region ValueFuncs
-#endif
 void ScriptManager::DestroyObject(Obj* object) {
 	switch (object->Type) {
 	case OBJ_STRING:
@@ -455,6 +522,9 @@ void ScriptManager::DestroyObject(Obj* object) {
 	case OBJ_ENUM:
 		FreeEnumeration(object);
 		break;
+	case OBJ_BOUND_METHOD:
+		FreeBoundMethod(object);
+		break;
 	case OBJ_INSTANCE:
 	case OBJ_NATIVE_INSTANCE:
 	case OBJ_ENTITY: {
@@ -467,6 +537,8 @@ void ScriptManager::DestroyObject(Obj* object) {
 	default:
 		break;
 	}
+
+	RegistryRemove(object);
 
 #ifdef HSL_VM
 	if (GC) {
@@ -757,18 +829,62 @@ void ScriptManager::AddModuleBreakpoints(VMThread* thread, ObjModule* module) {
 	}
 }
 #endif
-bool ScriptManager::CallFunction(const char* functionName) {
-	if (!Globals->Exists(functionName)) {
+bool ScriptManager::CallGlobalFunction(const char* functionName) {
+	VMValue callable;
+	if (!Globals->GetIfExists(functionName, &callable)) {
 		return false;
 	}
 
-	VMValue callable = Globals->Get(functionName);
 	if (!IS_CALLABLE(callable)) {
 		return false;
 	}
 
-	Threads[0].InvokeForEntity(callable, 0);
+	Threads[0].RunValue(callable, 0);
 	return true;
+}
+bool ScriptManager::CallStaticClassFunction(ObjClass* klass, const char* functionName) {
+	VMValue callable;
+	if (!klass || !klass->Methods->GetIfExists(functionName, &callable)) {
+		return false;
+	}
+
+	VMThread* thread = &Threads[0];
+	VMValue* stackTop = thread->StackTop;
+	thread->RunValue(callable, 0);
+	thread->StackTop = stackTop;
+
+	return true;
+}
+bool ScriptManager::CallStaticClassFunction(const char* className, const char* functionName) {
+	return CallStaticClassFunction(GetGlobalClass(className), functionName);
+}
+bool ScriptManager::CallStaticClassFunction(ObjClass* klass, const char* functionName, std::vector<VMValue> args) {
+	VMValue callable;
+	if (!klass || !klass->Methods->GetIfExists(functionName, &callable)) {
+		return false;
+	}
+
+	VMThread* thread = &Threads[0];
+	VMValue* stackTop = thread->StackTop;
+
+	for (size_t i = 0; i < args.size(); i++) {
+		thread->Push(args[i]);
+	}
+
+	int numArgs = thread->StackTop - stackTop;
+	int minArity, maxArity;
+	if (GetArity(callable, minArity, maxArity) && numArgs > maxArity) {
+		numArgs = maxArity;
+		thread->StackTop = stackTop + numArgs;
+	}
+
+	thread->RunValue(callable, numArgs);
+	thread->StackTop = stackTop;
+
+	return true;
+}
+bool ScriptManager::CallStaticClassFunction(const char* className, const char* functionName, std::vector<VMValue> args) {
+	return CallStaticClassFunction(GetGlobalClass(className), functionName, args);
 }
 VMValue ScriptManager::FindFunction(const char* functionName) {
 	VMValue callable;
@@ -888,7 +1004,7 @@ bool ScriptManager::ClassExists(Uint32 hash) {
 #endif
 }
 bool ScriptManager::IsClassLoaded(const char* className) {
-	return ScriptManager::Classes->Exists(className);
+	return Classes->Exists(className);
 }
 bool ScriptManager::IsStandardLibraryClass(const char* className) {
 	return IS_CLASS(Constants->Get(className));
@@ -1063,7 +1179,7 @@ ObjFunction* ScriptManager::GetFunctionAtScriptLine(ObjModule* module, int lineN
 			continue;
 		}
 
-		for (int offset = 0; offset < chunk->Count;) {
+		for (size_t offset = 0; offset < chunk->Count;) {
 			int line = chunk->Lines[offset] & 0xFFFF;
 			if (line == lineNum) {
 				return function;
@@ -1141,7 +1257,7 @@ bool ScriptManager::LoadObjectClass(VMThread* thread, const char* objectName) {
 #endif
 
 	if (succeeded && !IsStandardLibraryClass(objectName) && !Classes->Exists(objectName)) {
-		ObjClass* klass = GetObjectClass(objectName);
+		ObjClass* klass = GetClass(objectName);
 		if (!klass) {
 			Log::Print(Log::LOG_ERROR, "Could not find class of %s!", objectName);
 			return false;
@@ -1151,9 +1267,22 @@ bool ScriptManager::LoadObjectClass(VMThread* thread, const char* objectName) {
 
 	return succeeded;
 }
-ObjClass* ScriptManager::GetObjectClass(const char* className) {
+ObjClass* ScriptManager::GetClass(const char* className) {
 	VMValue value = Globals->Get(className);
 
+	if (IS_CLASS(value)) {
+		return AS_CLASS(value);
+	}
+
+	return nullptr;
+}
+ObjClass* ScriptManager::GetGlobalClass(const char* className) {
+	ObjClass* klass = GetClass(className);
+	if (klass) {
+		return klass;
+	}
+
+	VMValue value = Constants->Get(className);
 	if (IS_CLASS(value)) {
 		return AS_CLASS(value);
 	}
@@ -1238,7 +1367,7 @@ char* ScriptManager::GetSourceCodeLine(const char* sourceFilename, int line) {
 		sourceFile = SourceFiles->Get(sourceFilename);
 	}
 
-	if (!sourceFile->Exists || line < 1 || line > sourceFile->Lines.size()) {
+	if (!sourceFile->Exists || line < 1 || (size_t)line > sourceFile->Lines.size()) {
 		return nullptr;
 	}
 
@@ -1427,6 +1556,24 @@ ObjFunction* GetFunction(VMValue* args, int index, VMThread* thread) {
 	}
 	return value;
 }
+ObjNativeFunction* GetNativeFunction(VMValue* args, int index, VMThread* thread) {
+	ObjNativeFunction* value = NULL;
+	if (thread->Manager->Lock()) {
+		if (IS_NATIVE_FUNCTION(args[index])) {
+			value = (ObjNativeFunction*)(AS_OBJECT(args[index]));
+		}
+		else {
+			if (VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    GetObjectTypeString(OBJ_NATIVE_FUNCTION),
+				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
+				thread->ReturnFromNative();
+			}
+		}
+		thread->Manager->Unlock();
+	}
+	return value;
+}
 VMValue GetCallable(VMValue* args, int index, VMThread* thread) {
 	VMValue value = NULL_VAL;
 	if (thread->Manager->Lock()) {
@@ -1472,7 +1619,7 @@ ObjStream* GetStream(VMValue* args, int index, VMThread* thread) {
 		else {
 			if (VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
 				    index + 1,
-				    Value::GetClassObjectName(thread->Manager->ImplStream->Class),
+				    Value::GetObjectTypeName(thread->Manager->ImplStream->Class),
 				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
 				thread->ReturnFromNative();
 			}
@@ -1566,7 +1713,7 @@ ObjShader* GetShader(VMValue* args, int index, VMThread* thread) {
 		else {
 			if (VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
 				    index + 1,
-				    Value::GetClassObjectName(thread->Manager->ImplShader->Class),
+				    Value::GetObjectTypeName(thread->Manager->ImplShader->Class),
 				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
 				thread->ReturnFromNative();
 			}
@@ -1584,7 +1731,7 @@ ObjFont* GetFont(VMValue* args, int index, VMThread* thread) {
 		else {
 			if (VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
 				    index + 1,
-				    Value::GetClassObjectName(thread->Manager->ImplFont->Class),
+				    Value::GetObjectTypeName(thread->Manager->ImplFont->Class),
 				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
 				thread->ReturnFromNative();
 			}
@@ -1630,22 +1777,57 @@ Image* GetImage(VMValue* args, int index, VMThread* thread) {
 
 	return Scene::ImageList[where]->AsImage;
 }
-GameTexture* GetTexture(VMValue* args, int index, VMThread* thread) {
-	int where = GetInteger(args, index, thread);
-	if (where < 0 || where >= (int)Scene::TextureList.size()) {
-		if (VM_THROW_ERROR("Texture index \"%d\" outside bounds of list.", where) ==
-			ERROR_RES_CONTINUE) {
-			thread->ReturnFromNative();
+ObjTexture* GetTexture(VMValue* args, int index, VMThread* thread) {
+	ObjTexture* value = nullptr;
+	if (thread->Manager->Lock()) {
+		if (IS_TEXTURE(args[index])) {
+			value = AS_TEXTURE(args[index]);
 		}
-
-		return NULL;
+		else {
+			if (VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    Value::GetObjectTypeName(thread->Manager->ImplTexture->Class),
+				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
+				thread->ReturnFromNative();
+			}
+		}
+		thread->Manager->Unlock();
 	}
+	return value;
+}
+Texture* GetDrawable(VMValue* args, int index, VMThread* thread) {
+	Texture* texture = nullptr;
+	if (thread->Manager->Lock()) {
+		if (IS_TEXTURE(args[index])) {
+			ObjTexture* textureObj = AS_TEXTURE(args[index]);
 
-	if (!Scene::TextureList[where]) {
-		return NULL;
+			texture = (Texture*)thread->Manager->ImplTexture->GetTexture(textureObj);
+
+			if (texture == nullptr) {
+				VM_THROW_ERROR("Texture is no longer valid!");
+			}
+		}
+		else if (IS_INTEGER(args[index])) {
+			thread->Manager->Unlock();
+
+			Image* image = GetImage(args, index, thread);
+			if (!image) {
+				return nullptr;
+			}
+
+			return image->TexturePtr;
+		}
+		else {
+			if (VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    Value::GetObjectTypeName(thread->Manager->ImplTexture->Class),
+				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
+				thread->ReturnFromNative();
+			}
+		}
+		thread->Manager->Unlock();
 	}
-
-	return Scene::TextureList[where];
+	return texture;
 }
 ISound* GetSound(VMValue* args, int index, VMThread* thread) {
 	int where = GetInteger(args, index, thread);
@@ -1716,6 +1898,10 @@ MediaBag* GetVideo(VMValue* args, int index, VMThread* thread) {
 	return Scene::MediaList[where]->AsMedia;
 }
 Animator* GetAnimator(VMValue* args, int index, VMThread* thread) {
+	if (IS_ANIMATOR(args[index])) {
+		return AS_ANIMATOR(args[index])->AnimatorPtr;
+	}
+
 	int where = GetInteger(args, index, thread);
 	if (where < 0 || where >= (int)Scene::AnimatorList.size()) {
 		if (VM_THROW_ERROR("Animator index \"%d\" outside bounds of list.", where) ==
@@ -1762,6 +1948,9 @@ ObjInstance* ScriptManager::GetInstance(VMValue* args, int index, VMThread* thre
 ObjFunction* ScriptManager::GetFunction(VMValue* args, int index, VMThread* thread) {
 	return ScriptTypes::GetFunction(args, index, thread);
 }
+ObjNativeFunction* ScriptManager::GetNativeFunction(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetNativeFunction(args, index, thread);
+}
 #ifndef HSL_STANDALONE
 ISprite* ScriptManager::GetSprite(VMValue* args, int index, VMThread* thread) {
 	return ScriptTypes::GetSprite(args, index, thread);
@@ -1780,6 +1969,12 @@ ObjShader* ScriptManager::GetShader(VMValue* args, int index, VMThread* thread) 
 }
 ObjFont* ScriptManager::GetFont(VMValue* args, int index, VMThread* thread) {
 	return ScriptTypes::GetFont(args, index, thread);
+}
+ObjTexture* ScriptManager::GetTexture(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetTexture(args, index, thread);
+}
+Texture* ScriptManager::GetDrawable(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetDrawable(args, index, thread);
 }
 #endif
 
@@ -1823,13 +2018,48 @@ Obj* ScriptManager::AllocateObject(size_t size, ObjType type) {
 	return object;
 }
 
+ObjString* ScriptManager::GetInternedString(std::string_view view) {
+	if (Strings->count(view) > 0) {
+		return (*Strings)[view];
+	}
+
+	return nullptr;
+}
+
+ObjString* ScriptManager::CreateInternedString(std::string_view view) {
+	ObjString* string = (ObjString*)ImplString->New((char*)view.data(), view.length());
+
+	(*Strings)[view] = string;
+
+	return string;
+}
+
 ObjString* ScriptManager::AllocateString(char* chars, size_t length) {
-	return (ObjString*)ImplString->New(chars, length);
+	std::string_view view(chars, length);
+
+	ObjString* string = GetInternedString(view);
+	if (string) {
+		// This string was already interned, so we have to free chars
+		Memory::Free(chars);
+		return string;
+	}
+
+	return CreateInternedString(view);
 }
 
 ObjString* ScriptManager::TakeString(char* chars, size_t length) {
-	return AllocateString(chars, length);
+	std::string_view view(chars, length);
+
+	ObjString* string = GetInternedString(view);
+	if (string) {
+		// This string was already interned, so we have to free chars
+		Memory::Free(chars);
+		return string;
+	}
+
+	return CreateInternedString(view);
 }
+
 ObjString* ScriptManager::TakeString(char* chars) {
 	return TakeString(chars, strlen(chars));
 }
@@ -1845,7 +2075,7 @@ ObjString* ScriptManager::CopyString(const char* chars, size_t length) {
 
 	heapChars[length] = '\0';
 
-	return AllocateString(heapChars, length);
+	return TakeString(heapChars, length);
 }
 ObjString* ScriptManager::CopyString(const char* chars) {
 	return CopyString(chars, strlen(chars));
@@ -1862,13 +2092,7 @@ ObjString* ScriptManager::CopyString(ObjString* string) {
 	memcpy(heapChars, string->Chars, string->Length);
 	heapChars[string->Length] = '\0';
 
-	return AllocateString(heapChars, string->Length);
-}
-ObjString* ScriptManager::AllocString(size_t length) {
-	char* heapChars = ALLOCATE(char, length + 1);
-	heapChars[length] = '\0';
-
-	return AllocateString(heapChars, length);
+	return TakeString(heapChars, string->Length);
 }
 
 #ifdef HSL_VM
@@ -1881,16 +2105,42 @@ VMValue ScriptManager::VM_GetClass(int argCount, VMValue* args, VMThread* thread
 
 	return NULL_VAL;
 }
+VMValue ScriptManager::VM_HasField(int argCount, VMValue* args, VMThread* thread) {
+	CheckArgCount(argCount, 2, thread);
+
+	const char* name = ScriptTypes::GetString(args, 1, thread);
+	Uint32 hash = Murmur::EncryptString(name);
+
+	return INTEGER_VAL(thread->HasProperty(args[0], hash));
+}
+VMValue ScriptManager::VM_GetField(int argCount, VMValue* args, VMThread* thread) {
+	CheckArgCount(argCount, 2, thread);
+
+	const char* name = ScriptTypes::GetString(args, 1, thread);
+	Uint32 hash = Murmur::EncryptString(name);
+
+	if (thread->HasProperty(args[0], hash)) {
+		return thread->GetProperty(args[0], hash);
+	}
+
+	thread->ThrowRuntimeError(false, "Could not find %s in %s!", name, GetValueTypeString(args[0]));
+	return NULL_VAL;
+}
+VMValue ScriptManager::VM_SetField(int argCount, VMValue* args, VMThread* thread) {
+	CheckArgCount(argCount, 3, thread);
+
+	const char* name = ScriptTypes::GetString(args, 1, thread);
+	Uint32 hash = Murmur::EncryptString(name);
+
+	return thread->SetProperty(args[0], hash, args[2]);
+}
 #endif
 
 ObjFunction* ScriptManager::NewFunction() {
 	return (ObjFunction*)ImplFunction->New();
 }
-ObjNative* ScriptManager::NewNative(NativeFn function) {
-	ObjNative* native = ALLOCATE_OBJ(ObjNative, OBJ_NATIVE_FUNCTION);
-	Memory::Track(native, "NewNative");
-	native->Function = function;
-	return native;
+ObjNativeFunction* ScriptManager::NewNative(NativeFn function) {
+	return (ObjNativeFunction*)ImplNativeFunction->New(function);
 }
 ObjAPINative* ScriptManager::NewAPINative(APINativeFn function) {
 	ObjAPINative* native = ALLOCATE_OBJ(ObjAPINative, OBJ_API_NATIVE_FUNCTION);
@@ -1930,6 +2180,9 @@ ObjClass* ScriptManager::NewClass(Uint32 hash) {
 	klass->Name = StringUtils::Create(GetClassName(hash));
 #ifdef HSL_VM
 	DefineNative(klass, "GetClass", VM_GetClass);
+	DefineNative(klass, "HasField", VM_HasField);
+	DefineNative(klass, "GetField", VM_GetField);
+	DefineNative(klass, "SetField", VM_SetField);
 #endif
 	return klass;
 }
@@ -1951,18 +2204,20 @@ ObjEntity* ScriptManager::NewEntity(ObjClass* klass) {
 	return nullptr;
 #endif
 }
-ObjBoundMethod* ScriptManager::NewBoundMethod(VMValue receiver, ObjFunction* method) {
+ObjBoundMethod* ScriptManager::NewBoundMethod(Obj* method, VMValue* args, Uint8 argCount) {
 	ObjBoundMethod* bound = ALLOCATE_OBJ(ObjBoundMethod, OBJ_BOUND_METHOD);
 	Memory::Track(bound, "NewBoundMethod");
-	bound->Receiver = receiver;
 	bound->Method = method;
+	bound->Arguments = (VMValue*)Memory::Malloc(argCount * sizeof(VMValue));
+	bound->ArgumentCount = argCount;
+	memcpy(bound->Arguments, args, argCount * sizeof(VMValue));
 	return bound;
 }
 ObjArray* ScriptManager::NewArray() {
-	return (ObjArray*)ImplArray->New();
+	return (ObjArray*)ImplArray->Allocate();
 }
 ObjMap* ScriptManager::NewMap() {
-	return (ObjMap*)ImplMap->New();
+	return (ObjMap*)ImplMap->Allocate();
 }
 ObjNamespace* ScriptManager::NewNamespace(Uint32 hash) {
 	ObjNamespace* ns = ALLOCATE_OBJ(ObjNamespace, OBJ_NAMESPACE);
@@ -2002,8 +2257,13 @@ bool ScriptManager::GetArity(VMValue callee, int& minArity, int& maxArity) {
 		switch (OBJECT_TYPE(callee)) {
 		case OBJ_BOUND_METHOD: {
 			ObjBoundMethod* bound = AS_BOUND_METHOD(callee);
-			minArity = bound->Method->MinArity;
-			maxArity = bound->Method->Arity;
+			if (bound->IsBoundToNative()) {
+				break;
+			}
+
+			ObjFunction* function = (ObjFunction*)bound->Method;
+			minArity = function->MinArity;
+			maxArity = function->Arity;
 			return true;
 		}
 		case OBJ_FUNCTION: {
@@ -2057,11 +2317,16 @@ VMValue ScriptManager::ConcatenateValues(VMValue va, VMValue vb) {
 	ObjString* b = AS_STRING(vb);
 
 	size_t length = a->Length + b->Length;
-	ObjString* result = AllocString(length);
+	char* chars = (char*)Memory::Malloc(length + 1);
+	if (!chars) {
+		return NULL_VAL;
+	}
 
-	memcpy(result->Chars, a->Chars, a->Length);
-	memcpy(result->Chars + a->Length, b->Chars, b->Length);
-	result->Chars[length] = 0;
+	memcpy(chars, a->Chars, a->Length);
+	memcpy(chars + a->Length, b->Chars, b->Length);
+	chars[length] = 0;
+
+	ObjString* result = TakeString(chars, length);
 	return OBJECT_VAL(result);
 }
 VMValue ScriptManager::ValueFromProperty(Property property) {
@@ -2077,13 +2342,13 @@ VMValue ScriptManager::ValueFromProperty(Property property) {
 	case PROPERTY_STRING:
 		return OBJECT_VAL(CopyString(property.as.String));
 	case PROPERTY_ARRAY: {
-		if (ScriptManager::Lock()) {
+		if (Lock()) {
 			ObjArray* array = NewArray();
 			for (size_t i = 0; i < property.as.Array.Count; i++) {
 				Property* data = (Property*)property.as.Array.Data;
 				array->Values->push_back(ValueFromProperty(data[i]));
 			}
-			ScriptManager::Unlock();
+			Unlock();
 			return OBJECT_VAL(array);
 		}
 		return NULL_VAL;

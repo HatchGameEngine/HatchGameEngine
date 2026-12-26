@@ -51,7 +51,7 @@ Entity* ScriptEntity::SpawnNamed(void* managerPtr, const char* objectName) {
 bool ScriptEntity::SpawnForClass(void* managerPtr, ScriptEntity* entity, const char* objectName) {
 	ScriptManager* manager = (ScriptManager*)managerPtr;
 
-	ObjClass* klass = manager->GetObjectClass(objectName);
+	ObjClass* klass = manager->GetClass(objectName);
 	if (!klass) {
 		return false;
 	}
@@ -375,9 +375,9 @@ void ScriptEntity::LinkFields() {
     * \type boolean
     * \default true
     * \ns Entity
-    * \desc See <ref Entity.InRange>.
+    * \desc Alias for <ref Entity.InRange>.
     */
-	LINK_INT(OnScreen);
+    Instance->InstanceObj.Fields->Put("OnScreen", INTEGER_LINK_VAL(&InRange));
 	/***
     * \field WasOffScreen
     * \type boolean
@@ -872,7 +872,7 @@ bool ScriptEntity::ChangeClass(const char* className) {
 		return false;
 	}
 
-	ObjClass* newClass = Manager->GetObjectClass(className);
+	ObjClass* newClass = Manager->GetClass(className);
 	if (!newClass) {
 		return false;
 	}
@@ -904,17 +904,14 @@ void ScriptEntity::Copy(ScriptEntity* other, bool copyClass) {
 
 	// Copy properties
 	if (other->Properties) {
-		other->Properties->WithAll([](Uint32 key, Property value) -> void {
-			Property::Delete(value);
-		});
 		other->Properties->Clear();
 	}
 
 	if (Properties) {
 		other->InitProperties();
 
-		Properties->WithAll([other](Uint32 key, Property value) -> void {
-			other->Properties->Put(key, value);
+		Properties->WithAll([other](char* key, Property value) -> void {
+			other->Properties->Put(key, Property::Duplicate(value));
 		});
 	}
 }
@@ -923,6 +920,40 @@ void ScriptEntity::CopyFields(ScriptEntity* other) {
 	Entity::CopyFields(other);
 
 	CopyVMFields(other);
+}
+
+void ScriptEntity::CopyFieldsFromInstance(ObjInstance* instance, VMThread* thread) {
+	Table* srcFields = instance->Fields;
+	Table* destFields = Instance->InstanceObj.Fields;
+
+	// Clear our fields
+	destFields->Clear();
+
+	// Link the built-in fields again, since they have been removed
+	LinkFields();
+
+	// Also re-add Entity's methods
+	AddEntityClassMethods();
+
+	// Copy the fields from the source
+	ValueSetFn setter = Instance->InstanceObj.PropertySet;
+
+	srcFields->WithAll([this, destFields, setter, thread](Uint32 hash, VMValue value) -> void {
+		VMValue field;
+
+		// If the field is already in the entity, it must be a linked field. So call SetProperty.
+		if (destFields->GetIfExists(hash, &field)) {
+			thread->SetProperty(destFields, hash, field, value);
+		}
+		// Else, call the setter, if it exists.
+		else if (setter && setter((Obj*)Instance, hash, value, thread)) {
+			// Handled
+		}
+		// Else, put the field directly.
+		else {
+			destFields->Put(hash, value);
+		}
+	});
 }
 
 void ScriptEntity::CopyVMFields(ScriptEntity* other) {
@@ -945,20 +976,20 @@ void ScriptEntity::CopyVMFields(ScriptEntity* other) {
 	other->AddEntityClassMethods();
 }
 
-void ScriptEntity::MarkForGarbageCollection() {
-	if (Manager->GC) {
-		Manager->GC->GrayHashMap(Instance->InstanceObj.Fields);
-	}
-}
+void ScriptEntity::MarkForGarbageCollection() {}
 
 // Events called from C++
 void ScriptEntity::Initialize() {
 	Entity::Initialize();
 
+	Instance->InstanceObj.Fields->Clear();
+	AddEntityClassMethods();
+	LinkFields();
+
 	RunInitializer();
 }
 void ScriptEntity::Create(VMValue flag) {
-	if (!Instance) {
+	if (!Instance || !Active) {
 		return;
 	}
 
@@ -973,7 +1004,7 @@ void ScriptEntity::Create() {
 	Create(INTEGER_VAL(0));
 }
 void ScriptEntity::PostCreate() {
-	if (!Instance) {
+	if (!Instance || !Active) {
 		return;
 	}
 
@@ -1051,6 +1082,10 @@ void ScriptEntity::RenderLate() {
 		(IS_NATIVE_FUNCTION(callable) && \
 			AS_NATIVE_FUNCTION(callable) == EntityImpl::VM_##fnName))
 void ScriptEntity::SetAnimation(int animation, int frame) {
+	if (!Active) {
+		return;
+	}
+
 	VMValue callable;
 	if (CAN_CALL_ENTITY_IMPL(SetAnimation)) {
 		Entity::SetAnimation(animation, frame);
@@ -1066,6 +1101,10 @@ void ScriptEntity::SetAnimation(int animation, int frame) {
 	thread->StackTop = stackTop;
 }
 void ScriptEntity::ResetAnimation(int animation, int frame) {
+	if (!Active) {
+		return;
+	}
+
 	VMValue callable;
 	if (CAN_CALL_ENTITY_IMPL(ResetAnimation)) {
 		Entity::ResetAnimation(animation, frame);
@@ -1082,6 +1121,10 @@ void ScriptEntity::ResetAnimation(int animation, int frame) {
 }
 #undef CAN_CALL_ENTITY_IMPL
 void ScriptEntity::OnAnimationFinish() {
+	if (!Active) {
+		return;
+	}
+
 	RunFunction(Hash_OnAnimationFinish);
 }
 void ScriptEntity::OnSceneLoad() {
@@ -1099,6 +1142,7 @@ void ScriptEntity::OnSceneRestart() {
 	RunFunction(Hash_OnSceneRestart);
 }
 void ScriptEntity::GameStart() {
+	// NOTE: Intentionally no Active check here
 	RunFunction(Hash_GameStart);
 }
 void ScriptEntity::Remove() {
@@ -1128,10 +1172,6 @@ void ScriptEntity::Unlink() {
 	}
 }
 void ScriptEntity::Dispose() {
-	if (Instance) {
-		Unlink();
-	}
-
 	Entity::Dispose();
 }
 bool ScriptEntity::IsValid() {

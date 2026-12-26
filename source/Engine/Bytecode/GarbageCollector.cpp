@@ -86,6 +86,19 @@ void GarbageCollector::Collect(bool doLog) {
 		BlackenObject(GrayList[i]);
 	}
 
+	// Remove interned strings that were not marked
+	if (Manager->Strings) {
+		for (auto it = Manager->Strings->begin(); it != Manager->Strings->end();) {
+			ObjString* string = (ObjString*)it->second;
+			if (!string->Object.IsDark) {
+				it = Manager->Strings->erase(it);
+			}
+			else {
+				it++;
+			}
+		}
+	}
+
 #ifdef USE_CLOCK
 	blackenElapsed = Clock::GetTicks() - blackenElapsed;
 
@@ -192,7 +205,9 @@ void GarbageCollector::BlackenObject(Obj* object) {
 	switch (object->Type) {
 	case OBJ_BOUND_METHOD: {
 		ObjBoundMethod* bound = (ObjBoundMethod*)object;
-		GrayValue(bound->Receiver);
+		for (Uint8 i = 0; i < bound->ArgumentCount; i++) {
+			GrayValue(bound->Arguments[i]);
+		}
 		GrayObject(bound->Method);
 		break;
 	}
@@ -241,6 +256,7 @@ void GarbageCollector::BlackenObject(Obj* object) {
 #ifndef HSL_STANDALONE
 	case OBJ_ENTITY: {
 		ObjEntity* entity = (ObjEntity*)object;
+		GrayHashMap(entity->InstanceObj.Fields);
 		if (entity->EntityPtr) {
 			((ScriptEntity*)entity->EntityPtr)->MarkForGarbageCollection();
 		}
@@ -256,6 +272,9 @@ void GarbageCollector::BlackenObject(Obj* object) {
 	}
 	case OBJ_MAP: {
 		ObjMap* map = (ObjMap*)object;
+		map->Keys->WithAll([this](Uint32, VMValue v) -> void {
+			GrayValue(v);
+		});
 		map->Values->WithAll([this](Uint32, VMValue v) -> void {
 			GrayValue(v);
 		});

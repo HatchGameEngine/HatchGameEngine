@@ -40,6 +40,10 @@ void GLShaderBuilder::AddUniformsToShaderText() {
 	}
 	if (Uniforms.u_tintColor) {
 		AddUniform("u_tintColor", Shader::DATATYPE_FLOAT_VEC4);
+		AddUniform("u_tintMode", Shader::DATATYPE_INT);
+	}
+	if (Uniforms.u_compareColor) {
+		AddUniform("u_compareColor", Shader::DATATYPE_FLOAT_VEC3);
 	}
 	if (Uniforms.u_materialColors) {
 		AddUniform("u_diffuseColor", Shader::DATATYPE_FLOAT_VEC4);
@@ -69,6 +73,14 @@ void GLShaderBuilder::AddUniformsToShaderText() {
 			AddUniform("u_fogLinearStart", Shader::DATATYPE_FLOAT);
 			AddUniform("u_fogLinearEnd", Shader::DATATYPE_FLOAT);
 		}
+	}
+	if (Options.DotPatternX) {
+		AddUniform(UNIFORM_DOTPATTERNX, Shader::DATATYPE_INT);
+		AddUniform(UNIFORM_DOTPATTERNOFFSETX, Shader::DATATYPE_INT);
+	}
+	if (Options.DotPatternY) {
+		AddUniform(UNIFORM_DOTPATTERNY, Shader::DATATYPE_INT);
+		AddUniform(UNIFORM_DOTPATTERNOFFSETY, Shader::DATATYPE_INT);
 	}
 }
 void GLShaderBuilder::AddInputsToVertexShaderText() {
@@ -131,6 +143,25 @@ void GLShaderBuilder::BuildFragmentShaderMainFunc() {
 
 	if (Uniforms.u_color) {
 		AddText("if (u_color.a == 0.0) discard;\n");
+	}
+
+	// Apply dot pattern
+	if (Options.DotPatternX) {
+		AddText("int pixelX = int(gl_FragCoord.x + " UNIFORM_DOTPATTERNOFFSETX ");\n");
+		AddText("if (mod(floor(pixelX / " UNIFORM_DOTPATTERNX "), 2.0) * " UNIFORM_DOTPATTERNX " != 0) {\n");
+			AddText("discard;\n");
+		AddText("}\n");
+	}
+	if (Options.DotPatternY) {
+		AddText("int pixelY = int(gl_FragCoord.y + " UNIFORM_DOTPATTERNOFFSETY ");\n");
+		AddText("if (mod(floor(pixelY / " UNIFORM_DOTPATTERNY "), 2.0) * " UNIFORM_DOTPATTERNY " != 0) {\n");
+			AddText("discard;\n");
+		AddText("}\n");
+	}
+
+	if (Options.MatchMode) {
+		AddText("bool matchColor = all(lessThan(abs(hatch_sampleScreenTexture().rgb - u_compareColor) * 255.0, vec3(3.5)));\n");
+		if (Options.MatchMode == BlendMode_MATCH_EQUAL) AddText("if (!matchColor) discard;\n"); else AddText("if (matchColor) discard;\n");
 	}
 
 	// Sample screen texture if enabled

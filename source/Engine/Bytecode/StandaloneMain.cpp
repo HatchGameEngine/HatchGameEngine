@@ -109,7 +109,6 @@ void InitSubsystems() {
 }
 
 void DisposeSubsystems() {
-	ScriptManager::Dispose();
 #ifdef HSL_COMPILER
 	SourceFileMap::Dispose();
 	Compiler::Dispose();

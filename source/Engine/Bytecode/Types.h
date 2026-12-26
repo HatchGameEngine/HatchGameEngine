@@ -12,6 +12,8 @@
 
 class VMThread;
 
+struct Animator;
+
 #define FRAMES_MAX 64
 #define STACK_SIZE_MAX (FRAMES_MAX * 256)
 #define THREAD_NAME_MAX 64
@@ -23,7 +25,7 @@ class VMThread;
 enum {
 	INVOKE_OK,
 	INVOKE_FAIL,
-	INVOKE_RUNTIME_ERROR,
+	INVOKE_DOES_NOT_EXIST
 };
 
 typedef enum {
@@ -33,7 +35,6 @@ typedef enum {
 
 enum ThreadReturnCodes {
 	INTERPRET_EXIT_FROM_DEBUGGER = -200,
-	INTERPRET_RUNTIME_ERROR = -100,
 	INTERPRET_FINISHED = -1,
 	INTERPRET_OK = 0,
 };
@@ -102,8 +103,8 @@ struct ChunkLocal {
 };
 
 struct Chunk {
-	int Count;
-	int Capacity;
+	size_t Count;
+	size_t Capacity;
 	Uint8* Code;
 	Uint32* Breakpoints;
 	Uint16 BreakpointCount;
@@ -113,7 +114,7 @@ struct Chunk {
 	vector<ChunkLocal>* ModuleLocals;
 	bool OwnsMemory;
 
-	int OpcodeCount;
+	size_t OpcodeCount;
 #if USING_VM_FUNCPTRS
 	OpcodeFunc* OpcodeFuncs;
 	int* IPToOpcode;
@@ -318,17 +319,6 @@ enum ObjType {
 	MAX_OBJ_TYPE
 };
 
-#define CLASS_ARRAY "ArrayImpl"
-#define CLASS_ENTITY "EntityImpl"
-#define CLASS_FONT "Font"
-#define CLASS_FUNCTION "FunctionImpl"
-#define CLASS_INSTANCE "InstanceImpl"
-#define CLASS_MAP "MapImpl"
-#define CLASS_MATERIAL "Material"
-#define CLASS_SHADER "Shader"
-#define CLASS_STREAM "StreamImpl"
-#define CLASS_STRING "StringImpl"
-
 #define OBJECT_TYPE(value) (AS_OBJECT(value)->Type)
 #define IS_BOUND_METHOD(value) IsObjectType(value, OBJ_BOUND_METHOD)
 #define IS_CLASS(value) IsObjectType(value, OBJ_CLASS)
@@ -355,7 +345,7 @@ enum ObjType {
 #define AS_CLOSURE(value) ((ObjClosure*)AS_OBJECT(value))
 #define AS_FUNCTION(value) ((ObjFunction*)AS_OBJECT(value))
 #define AS_INSTANCE(value) ((ObjInstance*)AS_OBJECT(value))
-#define AS_NATIVE_FUNCTION(value) (((ObjNative*)AS_OBJECT(value))->Function)
+#define AS_NATIVE_FUNCTION(value) (((ObjNativeFunction*)AS_OBJECT(value))->Function)
 #define AS_API_NATIVE_FUNCTION(value) (((ObjAPINative*)AS_OBJECT(value))->Function)
 #define AS_STRING(value) ((ObjString*)AS_OBJECT(value))
 #define AS_CSTRING(value) (((ObjString*)AS_OBJECT(value))->Chars)
@@ -397,7 +387,7 @@ struct ObjFunction {
 	struct ObjClass* Class;
 	size_t Index;
 };
-struct ObjNative {
+struct ObjNativeFunction {
 	Obj Object;
 	NativeFn Function;
 };
@@ -442,8 +432,14 @@ struct ObjInstance {
 };
 struct ObjBoundMethod {
 	Obj Object;
-	VMValue Receiver;
-	ObjFunction* Method;
+	Obj* Method; // Can be either an ObjFunction or an ObjNativeFunction
+	VMValue* Arguments;
+	Uint8 ArgumentCount;
+	bool HasReceiver;
+
+	bool IsBoundToNative() {
+		return Method->Type == OBJ_NATIVE_FUNCTION;
+	}
 };
 struct ObjArray {
 	Obj Object;
@@ -452,7 +448,7 @@ struct ObjArray {
 struct ObjMap {
 	Obj Object;
 	OrderedHashMap<VMValue>* Values;
-	OrderedHashMap<char*>* Keys;
+	OrderedHashMap<VMValue>* Keys;
 };
 struct ObjNamespace {
 	Obj Object;
@@ -493,6 +489,14 @@ struct ObjShader {
 struct ObjFont {
 	UNION_INSTANCEABLE;
 	Font* FontPtr;
+};
+struct ObjTexture {
+	UNION_INSTANCEABLE;
+	bool IsViewTexture;
+};
+struct ObjAnimator {
+	UNION_INSTANCEABLE;
+	Animator* AnimatorPtr;
 };
 
 #undef UNION_INSTANCEABLE
@@ -561,6 +565,7 @@ struct CallFrame {
 	Uint8* IPLast;
 	Uint8* IPStart;
 	VMValue* Slots;
+	Uint8 ArgCount;
 	ObjModule* Module;
 	std::vector<VMValue>* ModuleLocals;
 
@@ -652,7 +657,7 @@ enum OpCode : uint8_t {
 	OP_NEW_MAP,
 	//
 	OP_SWITCH_TABLE,
-	OP_UNUSED_2, // Formerly OP_FAILSAFE
+	OP_SET_ARGUMENT_SLOT,
 	OP_EVENT_V4,
 	OP_TYPEOF,
 	OP_NEW,

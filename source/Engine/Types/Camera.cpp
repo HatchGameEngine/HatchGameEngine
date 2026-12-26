@@ -86,8 +86,15 @@ void Camera::Initialize() {
 	MaxZ = 0.0;
 
 	if (Scene::Layers.size() > 0) {
-		MaxX = Scene::Layers[0].Width * Scene::TileWidth;
-		MaxY = Scene::Layers[0].Height * Scene::TileHeight;
+		SceneLayer* layer = Scene::Layers[0];
+
+		MaxX = layer->Width;
+		MaxY = layer->Height;
+
+		if (layer->Type == SceneLayer::TYPE_TILE) {
+			MaxX *= Scene::TileWidth;
+			MaxY *= Scene::TileHeight;
+		}
 	}
 
 #ifdef SCRIPTABLE_ENTITY
@@ -97,8 +104,6 @@ void Camera::Initialize() {
 
 #ifdef SCRIPTABLE_ENTITY
 void Camera::MarkForGarbageCollection() {
-	ScriptEntity::MarkForGarbageCollection();
-
 	if (TargetEntity) {
 		Manager->GC->GrayObject(((ScriptEntity*)TargetEntity)->Instance);
 	}
@@ -176,7 +181,7 @@ void Camera::FixedUpdateLate() {
 
 #ifdef SCRIPTABLE_ENTITY
 VMValue Camera_FieldGet_TargetEntity(Camera* camera, VMThread* thread) {
-	if (camera->TargetEntity) {
+	if (camera && camera->TargetEntity) {
 		return OBJECT_VAL(((ScriptEntity*)camera->TargetEntity)->Instance);
 	}
 	else {
@@ -185,9 +190,17 @@ VMValue Camera_FieldGet_TargetEntity(Camera* camera, VMThread* thread) {
 }
 void Camera_FieldSet_TargetEntity(Camera* camera, VMValue value, VMThread* thread) {
 	if (IS_NULL(value)) {
+		if (!camera) {
+			return;
+		}
+
 		camera->TargetEntity = nullptr;
 	}
 	else if (IS_ENTITY(value)) {
+		if (!camera) {
+			return;
+		}
+
 		camera->TargetEntity = (Entity*)AS_ENTITY(value)->EntityPtr;
 	}
 	else {
@@ -196,15 +209,23 @@ void Camera_FieldSet_TargetEntity(Camera* camera, VMValue value, VMThread* threa
 }
 
 VMValue Camera_FieldGet_ViewIndex(Camera* camera, VMThread* thread) {
+	if (!camera) {
+		return INTEGER_VAL(0);
+	}
+
 	return INTEGER_VAL(camera->ViewIndex);
 }
 void Camera_FieldSet_ViewIndex(Camera* camera, VMValue value, VMThread* thread) {
-	if (!thread->DoIntegerConversion(value)) {
+	if (!thread->DoIntegerConversion(value, Camera_Hash_ViewIndex)) {
 		return;
 	}
 
 	int viewIndex = AS_INTEGER(value);
 	if (viewIndex >= 0 && viewIndex < MAX_SCENE_VIEWS) {
+		if (!camera) {
+			return;
+		}
+
 		camera->ViewIndex = viewIndex;
 	}
 	else {
@@ -217,10 +238,14 @@ void Camera_FieldSet_ViewIndex(Camera* camera, VMValue value, VMThread* thread) 
 }
 
 VMValue Camera_FieldGet_UseBounds(Camera* camera, VMThread* thread) {
+	if (!camera) {
+		return INTEGER_VAL(false);
+	}
+
 	return INTEGER_VAL(camera->UseBounds);
 }
 void Camera_FieldSet_UseBounds(Camera* camera, VMValue value, VMThread* thread) {
-	if (!thread->DoIntegerConversion(value)) {
+	if (!thread->DoIntegerConversion(value, Camera_Hash_UseBounds)) {
 		return;
 	}
 

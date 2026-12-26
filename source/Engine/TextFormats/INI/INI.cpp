@@ -69,7 +69,7 @@ bool INI::Save() {
 	return Save(Filename);
 }
 bool INI::IsPersisted() {
-	return File::ProtectedExists(Filename, true);
+	return FileStream::Exists(Filename, true);
 }
 void INI::SetFilename(const char* filename) {
 	Memory::Free(Filename);
@@ -80,7 +80,7 @@ bool INI::Read(Stream* stream) {
 	INISection* section = nullptr;
 
 	size_t length = stream->Length();
-	void* data = Memory::Malloc(length + 1);
+	void* data = Memory::TrackedMalloc("INI::Read.data", length + 1);
 	stream->ReadBytes(data, length);
 
 	char* ptr = (char*)data;

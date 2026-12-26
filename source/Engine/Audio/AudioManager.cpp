@@ -118,7 +118,7 @@ float AudioManager::ProcessSampleFloat(float inSample, int channel) {
 void AudioManager::Init() {
 	CalculateCoeffs();
 
-	SoundArray = (AudioChannel*)Memory::Calloc(SoundArrayLength, sizeof(AudioChannel));
+	SoundArray = (AudioChannel*)Memory::TrackedCalloc("AudioManager::SoundArray", SoundArrayLength, sizeof(AudioChannel));
 	for (int i = 0; i < SoundArrayLength; i++) {
 		SoundArray[i].Paused = true;
 	}
@@ -139,6 +139,11 @@ void AudioManager::Init() {
 		break;
 	default:
 		break;
+	}
+
+	if (SDL_Init(SDL_INIT_AUDIO) < 0) {
+		Log::Print(Log::LOG_INFO, "SDL_Init(SDL_INIT_AUDIO) failed with error: %s", SDL_GetError());
+		return;
 	}
 
 	if (Application::Platform != Platforms::Android) {
@@ -179,15 +184,12 @@ void AudioManager::Init() {
 
 	if (DeviceFormat.channels == 2) {
 		MixBufferSize = DeviceFormat.samples;
-		MixBuffer = (Uint8*)Memory::Malloc(MixBufferSize * BytesPerSample);
+		MixBuffer = (Uint8*)Memory::TrackedMalloc("AudioManager::MixBuffer", MixBufferSize * BytesPerSample);
 	}
 
-	// AudioQueueMaxSize = DeviceFormat.samples *
-	// DeviceFormat.channels *
-	// (SDL_AUDIO_BITSIZE(DeviceFormat.format) >> 3);
 	AudioQueueMaxSize = 0x1000;
 	AudioQueueSize = 0;
-	AudioQueue = (Uint8*)Memory::Calloc(8, AudioQueueMaxSize);
+	AudioQueue = (Uint8*)Memory::TrackedCalloc("AudioManager::AudioQueue", 8, AudioQueueMaxSize);
 }
 
 void AudioManager::ClampParams(float& pan, float& speed, float& volume) {

@@ -15,7 +15,7 @@
 MaterialImpl::MaterialImpl(ScriptManager* manager) {
 	Manager = manager;
 	Class = Manager->NewClass(CLASS_MATERIAL);
-	Class->NewFn = New;
+	Class->NewFn = Constructor;
 	Class->Initializer = OBJECT_VAL(Manager->NewNative(VM_Initializer));
 
 	Hash_Name = Murmur::EncryptString("Name");
@@ -137,9 +137,7 @@ MaterialImpl::MaterialImpl(ScriptManager* manager) {
 #endif
 
 	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::ExposeClass(manager, CLASS_MATERIAL, Class);
-
-	TypeImpl::DefinePrintableName(Class, "material");
+	TypeImpl::ExposeClass(manager, Class);
 }
 
 #define GET_ARG(argIndex, argFunction) (thread->Manager->argFunction(args, argIndex, thread))
@@ -149,7 +147,7 @@ MaterialImpl::MaterialImpl(ScriptManager* manager) {
  * \desc Creates a material.
  * \ns Material
  */
-Obj* MaterialImpl::New(VMThread* thread) {
+Obj* MaterialImpl::Constructor(VMThread* thread) {
 	Material* materialPtr = Material::Create(nullptr);
 	return (Obj*)thread->Manager->ImplMaterial->New((void*)materialPtr);
 }
@@ -266,7 +264,7 @@ bool MaterialImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMT
 #define SET_COLOR(type, col, idx) \
 	{ \
 		if (hash == thread->Manager->ImplMaterial->Hash_##type##col) { \
-			if (thread->DoDecimalConversion(value)) \
+			if (thread->DoDecimalConversion(value, hash)) \
 				material->Color##type[idx] = AS_DECIMAL(value); \
 			return true; \
 		} \
@@ -303,7 +301,7 @@ static void DoTextureReplacement(int imageID, Image** image, VMThread* thread) {
 			if (IS_NULL(value)) { \
 				DoTextureRemoval(&material->Texture##type); \
 			} \
-			else if (thread->DoIntegerConversion(value)) { \
+			else if (thread->DoIntegerConversion(value, hash)) { \
 				DoTextureReplacement( \
 					AS_INTEGER(value), &material->Texture##type, thread); \
 			} \

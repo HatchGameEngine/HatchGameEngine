@@ -45,13 +45,18 @@ float Math::Asin(float x) {
 float Math::Acos(float x) {
 	return std::acos(x);
 }
-float Math::Atan(float x, float y) {
-	if (x == 0.0f && y == 0.0f) {
-		return 0.0f;
-	}
-
+float Math::Atan(float n) {
+	return std::atan(n);
+}
+float Math::Atan2(float x, float y) {
 	return std::atan2(y, x);
 }
+
+float Math::AngleDifference(float from, float to) {
+	float difference = fmod(from - to, M_PI * 2.0);
+	return (fmod(2.0f * difference, M_PI * 2.0f) - difference);
+}
+
 float Math::Distance(float x1, float y1, float x2, float y2) {
 	x2 -= x1;
 	x2 *= x2;
@@ -121,9 +126,9 @@ void Math::CalculateTrigAngles() {
 	Sin512LookupTable[0x180] = -0x200;
 
 	for (int i = 0; i < 0x100; i++) {
-		Sin256LookupTable[i] = (int)((Sin512LookupTable[i * 2] >> 1));
-		Cos256LookupTable[i] = (int)((Cos512LookupTable[i * 2] >> 1));
-		Tan256LookupTable[i] = (int)((Tan512LookupTable[i * 2] >> 1));
+		Sin256LookupTable[i] = Sin512LookupTable[i * 2] >> 1;
+		Cos256LookupTable[i] = Cos512LookupTable[i * 2] >> 1;
+		Tan256LookupTable[i] = Tan512LookupTable[i * 2] >> 1;
 		ASin256LookupTable[i] = (int)((asinf(i / 255.0) * 128.0) / RSDK_PI);
 		ACos256LookupTable[i] = (int)((acosf(i / 255.0) * 128.0) / RSDK_PI);
 	}
@@ -243,7 +248,7 @@ unsigned int Math::ArcTanLookup(int X, int Y) {
 		}
 	}
 	else if (Y <= 0) {
-		return -ArcTan256LookupTable[(x << 8) + y];
+		return (0x100 - ArcTan256LookupTable[(x << 8) + y]) & 0xFF;
 	}
 	else {
 		return ArcTan256LookupTable[(x << 8) + y];
@@ -260,6 +265,14 @@ int Math::CeilPOT(int n) {
 	n |= n >> 16;
 	n++;
 	return n;
+}
+
+int Math::RoundDown(int x, int y) {
+	int n = x % y;
+	if (n < 0) {
+		n += y;
+	}
+	return x - n;
 }
 
 // Deterministic functions

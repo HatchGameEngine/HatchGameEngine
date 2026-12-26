@@ -3,6 +3,41 @@
 #include <Engine/Bytecode/Value.h>
 #include <Engine/Bytecode/ValuePrinter.h>
 
+Uint32 Value::Hash(VMValue value) {
+	switch (value.Type) {
+	case VAL_NULL:
+		return 0;
+	case VAL_INTEGER:
+	case VAL_LINKED_INTEGER: {
+		float val = (float)AS_INTEGER(value);
+		return HashDecimal(val);
+	}
+	case VAL_DECIMAL:
+	case VAL_LINKED_DECIMAL:
+		return HashDecimal(AS_DECIMAL(value));
+	case VAL_HITBOX:
+		return Murmur::EncryptData(AS_HITBOX(value), sizeof(Sint16) * NUM_HITBOX_SIDES);
+	case VAL_OBJECT:
+		switch (OBJECT_TYPE(value)) {
+		case OBJ_STRING: {
+			ObjString* str = AS_STRING(value);
+			return Murmur::EncryptData(str->Chars, str->Length);
+		}
+		default:
+			return (uintptr_t)value.as.Object;
+		}
+		break;
+	default:
+		break;
+	}
+
+	return 0xFFFFFFFF;
+}
+
+Uint32 Value::HashDecimal(float val) {
+	return Murmur::EncryptData(&val, sizeof(float));
+}
+
 const char* Value::GetObjectTypeName(Uint32 type) {
 	switch (type) {
 	case OBJ_FUNCTION:
@@ -38,35 +73,40 @@ const char* Value::GetObjectTypeName(Uint32 type) {
 		return "module";
 	}
 
-	return "unknown object type";
+	return nullptr;
 }
 
-const char* Value::GetClassObjectName(ObjClass* klass) {
-	const char* printableName = TypeImpl::GetPrintableName(klass);
-	if (printableName != nullptr) {
-		return printableName;
-	}
-	return "unknown";
+const char* Value::GetObjectTypeName(ObjClass* klass) {
+	return klass->Name;
 }
 
 const char* Value::GetObjectTypeName(VMValue value) {
-	if (!IS_OBJECT(value)) {
-		return nullptr;
+	const char* typeString = GetObjectTypeName(OBJECT_TYPE(value));
+	if (typeString) {
+		return typeString;
 	}
+
 	Obj* object = AS_OBJECT(value);
-	const char* printableName = TypeImpl::GetPrintableName(object->Class);
-	if (printableName != nullptr) {
-		return printableName;
+	if (object->Class != nullptr) {
+		return GetObjectTypeName(object->Class);
 	}
-	return GetObjectTypeName(OBJECT_TYPE(value));
+
+	return "object";
 }
 
 const char* Value::GetPrintableObjectName(VMValue value) {
 	switch (OBJECT_TYPE(value)) {
 	case OBJ_CLASS:
 		return AS_CLASS(value)->Name;
-	case OBJ_BOUND_METHOD:
-		return AS_BOUND_METHOD(value)->Method->Name;
+	case OBJ_BOUND_METHOD: {
+		ObjBoundMethod* bound = AS_BOUND_METHOD(value);
+
+		if (bound->IsBoundToNative()) {
+			return "native";
+		}
+
+		return ((ObjFunction*)bound->Method)->Name;
+	}
 	case OBJ_CLOSURE:
 		return AS_CLOSURE(value)->Function->Name;
 	case OBJ_FUNCTION:
@@ -147,17 +187,25 @@ bool Value::SortaEqual(VMValue a, VMValue b) {
 	}
 
 	if (IS_STRING(a) && IS_STRING(b)) {
-		ObjString* astr = AS_STRING(a);
-		ObjString* bstr = AS_STRING(b);
-		return astr->Length == bstr->Length &&
-			!memcmp(astr->Chars, bstr->Chars, astr->Length);
+		return AS_OBJECT(a) == AS_OBJECT(b);
 	}
 
 	if (IS_BOUND_METHOD(a) && IS_BOUND_METHOD(b)) {
 		ObjBoundMethod* abm = AS_BOUND_METHOD(a);
 		ObjBoundMethod* bbm = AS_BOUND_METHOD(b);
-		return Value::ExactlyEqual(abm->Receiver, bbm->Receiver) &&
-			abm->Method == bbm->Method;
+
+		if (abm->Method != bbm->Method || abm->ArgumentCount != bbm->ArgumentCount ||
+			abm->HasReceiver != bbm->HasReceiver) {
+			return false;
+		}
+
+		for (Uint8 i = 0; i < abm->ArgumentCount; i++) {
+			if (!Value::ExactlyEqual(abm->Arguments[i], bbm->Arguments[i])) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	return Value::Equal(a, b);

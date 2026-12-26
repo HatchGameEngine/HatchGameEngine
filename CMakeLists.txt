@@ -169,7 +169,6 @@ endif()
 
 # Add needed directories
 target_include_directories(${PROJECT_NAME} PUBLIC
-  include
   source
   ${SDL2_INCLUDE_DIRS}
 )
@@ -203,6 +202,7 @@ set(HSL_MAIN_SOURCES
   source/Engine/Bytecode/TypeImpl/FunctionImpl.cpp
   source/Engine/Bytecode/TypeImpl/InstanceImpl.cpp
   source/Engine/Bytecode/TypeImpl/MapImpl.cpp
+  source/Engine/Bytecode/TypeImpl/NativeFunctionImpl.cpp
   source/Engine/Bytecode/TypeImpl/StreamImpl.cpp
   source/Engine/Bytecode/TypeImpl/StringImpl.cpp
   source/Engine/Bytecode/TypeImpl/TypeImpl.cpp
@@ -256,7 +256,6 @@ if(BUILD_HSL_PROGRAM)
     target_compile_definitions(hsl PRIVATE "-DGIT_COMMIT_HASH=\"${GIT_COMMIT_HASH}\"")
   endif()
   target_include_directories(hsl PUBLIC
-    include
     source
   )
   if(ENABLE_LOG_FILE)
@@ -301,7 +300,6 @@ if(BUILD_HSLC_PROGRAM)
     target_compile_definitions(hslc PRIVATE "-DGIT_COMMIT_HASH=\"${GIT_COMMIT_HASH}\"")
   endif()
   target_include_directories(hslc PUBLIC
-    include
     source
   )
 endif()
@@ -336,7 +334,6 @@ if(BUILD_LIBHSL)
     target_compile_definitions(libhsl PRIVATE "-DGIT_COMMIT_HASH=\"${GIT_COMMIT_HASH}\"")
   endif()
   target_include_directories(libhsl PUBLIC
-    include
     source
   )
   target_compile_definitions(libhsl PRIVATE)

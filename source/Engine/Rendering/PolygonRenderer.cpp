@@ -1,14 +1,58 @@
 #include <Engine/Graphics.h>
 #include <Engine/Math/Clipper.h>
+#include <Engine/Math/Math.h>
 #include <Engine/Rendering/Material.h>
 #include <Engine/Rendering/ModelRenderer.h>
 #include <Engine/Rendering/PolygonRenderer.h>
 #include <Engine/Rendering/Texture.h>
+#include <Engine/Utilities/ColorUtils.h>
 
 int PolygonRenderer::FaceSortFunction(const void* a, const void* b) {
 	const FaceInfo* faceA = (const FaceInfo*)a;
 	const FaceInfo* faceB = (const FaceInfo*)b;
 	return faceB->Depth - faceA->Depth;
+}
+
+// Lights a color the way RSDK's shaded 3D draw types do. normalY is the vertex normal's Y shifted down by 8.
+// The diffuse and specular lighting are powers of two, used as shifts.
+// TODO: Material support
+Uint32 PolygonRenderer::CalcLightingColor(Scene3D* scene, Uint32 color, int normalY) {
+	Uint8 rgb[3];
+	ColorUtils::SeparateRGB(color, rgb);
+
+	int ambient[3] = {(int)(scene->Lighting.Ambient.R * 0x100), (int)(scene->Lighting.Ambient.G * 0x100), (int)(scene->Lighting.Ambient.B * 0x100)};
+	int diffuse[3] = {Math::CeilPOT((int)(scene->Lighting.Diffuse.R * 0x100)), Math::CeilPOT((int)(scene->Lighting.Diffuse.G * 0x100)), Math::CeilPOT((int)(scene->Lighting.Diffuse.B * 0x100))};
+	int specular[3] = {Math::CeilPOT((int)(scene->Lighting.Specular.R * 0x100)), Math::CeilPOT((int)(scene->Lighting.Specular.G * 0x100)), Math::CeilPOT((int)(scene->Lighting.Specular.B * 0x100))};
+
+	int ambientNormalY = normalY >> 10;
+	int reweightedNormal = (normalY >> 2) * (abs(normalY) >> 2);
+
+	int lit[3];
+	for (int i = 0; i < 3; i++) {
+		// Turn the powers of two into shifts
+		int diffuseShift = -1;
+		while (diffuse[i]) {
+			diffuse[i] >>= 1;
+			diffuseShift++;
+		}
+		int specularShift = -1;
+		while (specular[i]) {
+			specular[i] >>= 1;
+			specularShift++;
+		}
+
+		int col = (rgb[i] * (ambientNormalY + ambient[i])) >> diffuseShift;
+		int spec = reweightedNormal >> 6 >> specularShift;
+		if (spec < 0x00) {
+			spec = 0x00;
+		}
+		else if (spec > 0xFF) {
+			spec = 0xFF;
+		}
+		lit[i] = spec + col;
+	}
+
+	return ColorUtils::ToRGB(lit[0], lit[1], lit[2]);
 }
 
 void PolygonRenderer::BuildFrustumPlanes(float nearClippingPlane, float farClippingPlane) {
@@ -23,6 +67,16 @@ void PolygonRenderer::BuildFrustumPlanes(float nearClippingPlane, float farClipp
 	NumFrustumPlanes = 2;
 }
 
+// Orthographic scenes are drawn straight from world space, so they skip the scene's projection
+Matrix4x4* PolygonRenderer::GetProjectionMatrix(Scene3D* scene) {
+	static Matrix4x4 identity = [] { Matrix4x4 mat; Matrix4x4::Identity(&mat); return mat; }();
+
+	if (scene->DrawMode & DrawMode_ORTHOGRAPHIC) {
+		return &identity;
+	}
+
+	return &scene->ProjectionMatrix;
+}
 bool PolygonRenderer::SetBuffers() {
 	VertexBuf = nullptr;
 	ScenePtr = nullptr;
@@ -48,7 +102,7 @@ bool PolygonRenderer::SetBuffers() {
 		VertexBuf = scene->Buffer;
 		ScenePtr = scene;
 		ViewMatrix = &scene->ViewMatrix;
-		ProjectionMatrix = &scene->ProjectionMatrix;
+		ProjectionMatrix = GetProjectionMatrix(scene);
 	}
 
 	return true;
@@ -135,9 +189,9 @@ void PolygonRenderer::DrawPolygon3D(VertexAttribute* data,
 				return;
 			}
 
-			Uint32 maxVertexCount = arrayVertexCount + vertexCount;
-			if (maxVertexCount > vertexBuffer->Capacity) {
-				vertexBuffer->Resize(maxVertexCount);
+			Uint32 maxCount = arrayVertexCount + vertexCount;
+			if (maxCount > vertexBuffer->Capacity) {
+				vertexBuffer->Resize(maxCount);
 				arrayVertexBuffer = &vertexBuffer->Vertices[arrayVertexCount];
 			}
 
@@ -158,7 +212,7 @@ void PolygonRenderer::DrawPolygon3D(VertexAttribute* data,
 	vertexBuffer->VertexCount += vertexCount;
 	vertexBuffer->FaceCount++;
 }
-void PolygonRenderer::DrawSceneLayer3D(SceneLayer* layer, int sx, int sy, int sw, int sh) {
+void PolygonRenderer::DrawSceneLayer3D(TileLayer* layer, int sx, int sy, int sw, int sh) {
 	static vector<AnimFrame> animFrames;
 	static vector<Texture*> textureSources;
 	animFrames.clear();
@@ -331,9 +385,9 @@ void PolygonRenderer::DrawSceneLayer3D(SceneLayer* layer, int sx, int sy, int sw
 						continue;
 					}
 
-					Uint32 maxVertexCount = arrayVertexCount + vertexCount;
-					if (maxVertexCount > vertexBuffer->Capacity) {
-						vertexBuffer->Resize(maxVertexCount);
+					Uint32 maxCount = arrayVertexCount + vertexCount;
+					if (maxCount > vertexBuffer->Capacity) {
+						vertexBuffer->Resize(maxCount);
 						faceInfoItem =
 							&vertexBuffer
 								 ->FaceInfoBuffer[arrayFaceCount];
@@ -362,10 +416,7 @@ void PolygonRenderer::DrawSceneLayer3D(SceneLayer* layer, int sx, int sy, int sw
 	vertexBuffer->FaceCount = arrayFaceCount;
 }
 void PolygonRenderer::DrawModel(IModel* model, Uint16 animation, Uint32 frame) {
-	if (animation < 0 || frame < 0) {
-		return;
-	}
-	else if (model->Animations.size() > 0 && animation >= model->Animations.size()) {
+	if (model->Animations.size() > 0 && animation >= model->Animations.size()) {
 		return;
 	}
 
@@ -377,10 +428,15 @@ void PolygonRenderer::DrawModel(IModel* model, Uint16 animation, Uint32 frame) {
 	ModelRenderer rend = ModelRenderer(this);
 
 	rend.DrawMode = ScenePtr != nullptr ? ScenePtr->DrawMode : 0;
-	rend.FaceCullMode = ScenePtr != nullptr ? ScenePtr->FaceCullMode : FaceCull_None;
+	if (ScenePtr != nullptr) {
+		rend.FaceCullMode = ScenePtr->FaceCullMode;
+	}
+	else {
+		rend.FaceCullMode = FaceCull_None;
+	}
 	rend.CurrentColor = CurrentColor;
 	rend.DoProjection = DoProjection;
-	rend.ClipFaces = DoProjection;
+	rend.ClipFaces = DoProjection && DoClipping;
 	rend.SetMatrices(ModelMatrix, ViewMatrix, ProjectionMatrix, NormalMatrix);
 	rend.DrawModel(model, animation, frame);
 }
@@ -402,10 +458,15 @@ void PolygonRenderer::DrawModelSkinned(IModel* model, Uint16 armature) {
 	ModelRenderer rend = ModelRenderer(this);
 
 	rend.DrawMode = ScenePtr != nullptr ? ScenePtr->DrawMode : 0;
-	rend.FaceCullMode = ScenePtr != nullptr ? ScenePtr->FaceCullMode : FaceCull_None;
+	if (ScenePtr != nullptr) {
+		rend.FaceCullMode = ScenePtr->FaceCullMode;
+	}
+	else {
+		rend.FaceCullMode = FaceCull_None;
+	}
 	rend.CurrentColor = CurrentColor;
 	rend.DoProjection = DoProjection;
-	rend.ClipFaces = DoProjection;
+	rend.ClipFaces = DoProjection && DoClipping;
 	rend.ArmaturePtr = model->Armatures[armature];
 	rend.SetMatrices(ModelMatrix, ViewMatrix, ProjectionMatrix, NormalMatrix);
 	rend.DrawModel(model, 0, 0);
@@ -437,7 +498,7 @@ void PolygonRenderer::DrawVertexBuffer() {
 	// Copy the vertices into the vertex buffer
 	VertexAttribute* srcVertexItem = &VertexBuf->Vertices[0];
 
-	for (int f = 0; f < VertexBuf->FaceCount; f++) {
+	for (Uint32 f = 0; f < VertexBuf->FaceCount; f++) {
 		FaceInfo* srcFaceInfoItem = &VertexBuf->FaceInfoBuffer[f];
 		int vertexCount = srcFaceInfoItem->NumVertices;
 		int vertexCountPerFace = vertexCount;
@@ -480,9 +541,9 @@ void PolygonRenderer::DrawVertexBuffer() {
 					continue;
 				}
 
-				Uint32 maxVertexCount = arrayVertexCount + vertexCount;
-				if (maxVertexCount > destVertexBuffer->Capacity) {
-					destVertexBuffer->Resize(maxVertexCount + 256);
+				Uint32 maxCount = arrayVertexCount + vertexCount;
+				if (maxCount > destVertexBuffer->Capacity) {
+					destVertexBuffer->Resize(maxCount + 256);
 					faceInfoItem =
 						&destVertexBuffer->FaceInfoBuffer[arrayFaceCount];
 					arrayVertexBuffer =
@@ -528,26 +589,29 @@ int PolygonRenderer::ClipPolygon(PolygonClipBuffer& clipper,
 	return numOutVertices;
 }
 bool PolygonRenderer::CheckPolygonVisible(VertexAttribute* vertex, int vertexCount) {
-	int numBehind[3] = {0, 0, 0};
+	int numLeft = 0, numRight = 0, numTop = 0, numBottom = 0, numBehind = 0;
 	int numVertices = vertexCount;
 	while (numVertices--) {
-		if (vertex->Position.X < -vertex->Position.W ||
-			vertex->Position.X > vertex->Position.W) {
-			numBehind[0]++;
+		if (vertex->Position.X < -vertex->Position.W) {
+			numLeft++;
 		}
-		if (vertex->Position.Y < -vertex->Position.W ||
-			vertex->Position.Y > vertex->Position.W) {
-			numBehind[1]++;
+		else if (vertex->Position.X > vertex->Position.W) {
+			numRight++;
+		}
+		if (vertex->Position.Y < -vertex->Position.W) {
+			numTop++;
+		}
+		else if (vertex->Position.Y > vertex->Position.W) {
+			numBottom++;
 		}
 		if (vertex->Position.Z <= 0) {
-			numBehind[2]++;
+			numBehind++;
 		}
 
 		vertex++;
 	}
 
-	if (numBehind[0] == vertexCount || numBehind[1] == vertexCount ||
-		numBehind[2] == vertexCount) {
+	if (numLeft == vertexCount || numRight == vertexCount || numTop == vertexCount || numBottom == vertexCount || numBehind == vertexCount) {
 		return false;
 	}
 

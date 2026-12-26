@@ -78,7 +78,7 @@ Uint32 DoColorTint(Uint32 color, Uint32 colorMult) {
 	drawPolygonMacro(placePixelMacro, dpR, dpW)
 
 #define DRAW_POLYGON_SCANLINE_DEPTH(drawPolygonMacro, placePixel, placePixelPaletted) \
-	if (Graphics::UsePalettes && texture->Paletted) { \
+	if (Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED) { \
 		if (UseDepthBuffer) { \
 			POLYGON_BLENDFLAGS_DEPTH(drawPolygonMacro, \
 				placePixelPaletted, \
@@ -171,7 +171,7 @@ Uint32 DoColorTint(Uint32 color, Uint32 colorMult) {
 	CLAMP_VAL(colR, 0x00, 0xFF0000); \
 	CLAMP_VAL(colG, 0x00, 0xFF0000); \
 	CLAMP_VAL(colB, 0x00, 0xFF0000); \
-	col = 0xFF000000U | ((colR) & 0xFF0000) | ((colG >> 8) & 0xFF00) | ((colB >> 16) & 0xFF)
+	col = 0xFF000000U | ((colB) & 0xFF0000) | ((colG >> 8) & 0xFF00) | ((colR >> 16) & 0xFF)
 
 #define SCANLINE_WRITE_PIXEL(px) \
 	pixelFunction((Uint32*)&px, \
@@ -362,6 +362,7 @@ void PolygonRasterizer::DrawBasicBlend(Vector2* positions,
 			dst_strideY += dstStride;
 			continue;
 		}
+		contLen = contour.MapRight - contour.MapLeft;
 		SCANLINE_INIT_RGB();
 		if (contour.MapLeft < contour.MinX) {
 			int diff = contour.MinX - contour.MapLeft;
@@ -441,11 +442,12 @@ void PolygonRasterizer::DrawShaded(Vector3* positions,
 	for (int dst_y = dst_y1; dst_y < dst_y2; dst_y++) { \
 		Contour contour = ContourField[dst_y]; \
 		contLen = contour.MaxX - contour.MinX; \
-		if (contLen <= 0) { \
+		if (contLen < 0) { \
 			dst_strideY += dstStride; \
 			continue; \
 		} \
-		for (int dst_x = contour.MinX; dst_x < contour.MaxX; dst_x++) { \
+		int spanEnd = contour.MaxX + lastPixel < spanRight ? contour.MaxX + lastPixel : spanRight; \
+		for (int dst_x = contour.MinX; dst_x < spanEnd; dst_x++) { \
 			pixelRead(); \
 		} \
 		dst_strideY += dstStride; \
@@ -454,21 +456,32 @@ void PolygonRasterizer::DrawShaded(Vector3* positions,
 	for (int dst_y = dst_y1; dst_y < dst_y2; dst_y++) { \
 		Contour contour = ContourField[dst_y]; \
 		contLen = contour.MaxX - contour.MinX; \
-		if (contLen <= 0) { \
+		if (contLen < 0) { \
 			dst_strideY += dstStride; \
 			continue; \
 		} \
+		contLen = contour.MapRight - contour.MapLeft; \
+		if (contLen == 0) \
+			contLen = 1; \
 		SCANLINE_INIT_Z(); \
 		if (contour.MapLeft < contour.MinX) { \
 			SCANLINE_STEP_Z_BY(contour.MinX - contour.MapLeft); \
 		} \
-		for (int dst_x = contour.MinX; dst_x < contour.MaxX; dst_x++) { \
+		int spanEnd = contour.MaxX + lastPixel < spanRight ? contour.MaxX + lastPixel : spanRight; \
+		for (int dst_x = contour.MinX; dst_x < spanEnd; dst_x++) { \
 			SCANLINE_GET_MAPZ(); \
 			pixelRead(); \
 			SCANLINE_STEP_Z(); \
 		} \
 		dst_strideY += dstStride; \
 	}
+
+	int spanRight = (int)Graphics::CurrentRenderTarget->Width;
+	if (Graphics::CurrentClip.Enabled && Graphics::CurrentClip.X + Graphics::CurrentClip.Width < spanRight) {
+		spanRight = Graphics::CurrentClip.X + Graphics::CurrentClip.Width;
+	}
+
+	int lastPixel = (blendFlag & BlendFlag_MODE_MASK) == BlendFlag_OPAQUE;
 
 	if (blendFlag & (BlendFlag_TINT_BIT | BlendFlag_FILTER_BIT)) {
 		SoftwareRenderer::SetTintFunction(blendFlag);
@@ -570,6 +583,7 @@ void PolygonRasterizer::DrawBlendShaded(Vector3* positions,
 			dst_strideY += dstStride; \
 			continue; \
 		} \
+		contLen = contour.MapRight - contour.MapLeft; \
 		SCANLINE_INIT_Z(); \
 		SCANLINE_INIT_RGB(); \
 		if (contour.MapLeft < contour.MinX) { \
@@ -622,7 +636,7 @@ void PolygonRasterizer::DrawAffine(Texture* texture,
 
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
-	Uint32* srcPx = (Uint32*)texture->Pixels;
+	Uint32* srcPx = SoftwareRenderer::GetTextureData(texture);
 	Uint32 srcStride = texture->Width;
 
 	int dst_y1, dst_y2;
@@ -782,7 +796,7 @@ void PolygonRasterizer::DrawBlendAffine(Texture* texture,
 
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
-	Uint32* srcPx = (Uint32*)texture->Pixels;
+	Uint32* srcPx = SoftwareRenderer::GetTextureData(texture);
 	Uint32 srcStride = texture->Width;
 
 	int dst_y1, dst_y2;
@@ -1004,6 +1018,7 @@ void PolygonRasterizer::DrawBlendAffine(Texture* texture,
 		} \
 	}
 #else
+/* clang-format off */
 #define DO_PERSP_MAPPING(placePixelMacro, dpR, dpW) \
 	for (int dst_x = contour.MinX; dst_x < contour.MaxX; dst_x++) { \
 		SCANLINE_GET_MAPZ(); \
@@ -1016,6 +1031,7 @@ void PolygonRasterizer::DrawBlendAffine(Texture* texture,
 		SCANLINE_STEP_UV(); \
 		DRAW_PERSP_STEP(); \
 	}
+/* clang-format on */
 #endif
 void PolygonRasterizer::DrawPerspective(Texture* texture,
 	Vector3* positions,
@@ -1029,7 +1045,7 @@ void PolygonRasterizer::DrawPerspective(Texture* texture,
 
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
-	Uint32* srcPx = (Uint32*)texture->Pixels;
+	Uint32* srcPx = SoftwareRenderer::GetTextureData(texture);
 	Uint32 srcStride = texture->Width;
 
 	int dst_y1, dst_y2;
@@ -1175,7 +1191,7 @@ void PolygonRasterizer::DrawBlendPerspective(Texture* texture,
 
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
-	Uint32* srcPx = (Uint32*)texture->Pixels;
+	Uint32* srcPx = SoftwareRenderer::GetTextureData(texture);
 	Uint32 srcStride = texture->Width;
 
 	int dst_y1, dst_y2;
@@ -1401,6 +1417,7 @@ void PolygonRasterizer::DrawDepth(Vector3* positions,
 			dst_strideY += dstStride; \
 			continue; \
 		} \
+		contLen = contour.MapRight - contour.MapLeft; \
 		SCANLINE_INIT_Z(); \
 		if (contour.MapLeft < contour.MinX) { \
 			SCANLINE_STEP_Z_BY(contour.MinX - contour.MapLeft); \
@@ -1523,6 +1540,7 @@ void PolygonRasterizer::DrawBlendDepth(Vector3* positions,
 			dst_strideY += dstStride; \
 			continue; \
 		} \
+		contLen = contour.MapRight - contour.MapLeft; \
 		SCANLINE_INIT_Z(); \
 		SCANLINE_INIT_RGB(); \
 		if (contour.MapLeft < contour.MinX) { \

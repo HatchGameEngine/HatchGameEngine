@@ -9,7 +9,7 @@ class OrderedHashMap : public HashMap<T> {
 public:
 	std::vector<Uint32> Keys;
 
-	OrderedHashMap<T>(Uint32 (*hashFunc)(const void*, size_t) = nullptr, int capacity = 16) : HashMap<T>(hashFunc, capacity) {}
+	OrderedHashMap(Uint32 (*hashFunc)(const void*, size_t) = nullptr, int capacity = 16) : HashMap<T>(hashFunc, capacity) {}
 
 	void Put(Uint32 hash, T data) {
 		if (!HashMap<T>::Exists(hash)) {
@@ -78,17 +78,17 @@ public:
 		if (Keys.size() > 0) {
 			return Keys[0];
 		}
-		return 0;
+		return 0xFFFFFFFF;
 	}
 	Uint32 GetNextKey(Uint32 key) {
 		auto it = std::find(Keys.begin(), Keys.end(), key);
 		if (it != Keys.end() && it + 1 != Keys.end()) {
 			return *(it + 1);
 		}
-		return 0;
+		return 0xFFFFFFFF;
 	}
 
-	~OrderedHashMap<T>() {
+	~OrderedHashMap() {
 		Clear();
 	}
 };

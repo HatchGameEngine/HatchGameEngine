@@ -190,6 +190,19 @@ std::string SceneInfo::GetID(int categoryID, int entryID) {
 	return std::string(entry.ID);
 }
 
+std::string SceneInfo::GetResourceFolder(int categoryID, int entryID) {
+	if (!SceneInfo::IsEntryValid(categoryID, entryID)) {
+		return "";
+	}
+
+	SceneListEntry& entry = Categories[categoryID].Entries[entryID];
+	if (entry.ResourceFolder == nullptr) {
+		return "";
+	}
+
+	return entry.ResourceFolder;
+}
+
 int SceneInfo::GetFilter(int categoryID, int entryID) {
 	if (!SceneInfo::IsEntryValid(categoryID, entryID)) {
 		return 0xFF;
@@ -357,12 +370,10 @@ bool SceneInfo::Load(XMLNode* node) {
 			FillAttributesHashMap(&listElement->attributes, category->Properties);
 
 			for (size_t s = 0; s < listElement->children.size(); ++s) {
-				XMLNode* node = listElement->children[s];
-				if (XMLParser::MatchToken(node->name, "scene") ||
-					XMLParser::MatchToken(node->name,
-						"stage")) { // backwards
-					// compat
-					SceneListEntry entry = ParseEntry(node, s);
+				XMLNode* listElementNode = listElement->children[s];
+				if (XMLParser::MatchToken(listElementNode->name, "scene") ||
+					XMLParser::MatchToken(listElementNode->name, "stage")) { // backwards compat
+					SceneListEntry entry = ParseEntry(listElementNode, s);
 
 					category->Entries.push_back(entry);
 

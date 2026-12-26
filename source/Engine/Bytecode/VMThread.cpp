@@ -52,26 +52,23 @@ std::string VMThread::GetFunctionName(ObjFunction* function) {
 }
 
 char* VMThread::GetToken(Uint32 hash) {
-	static char GetTokenBuffer[256];
+	static char GetTokenBuffer[9];
 
 	if (Manager->Tokens && Manager->Tokens->Exists(hash)) {
 		return Manager->Tokens->Get(hash);
 	}
 
-	snprintf(GetTokenBuffer, 15, "%X", hash);
+	snprintf(GetTokenBuffer, sizeof GetTokenBuffer, "%X", hash);
 	return GetTokenBuffer;
 }
 char* VMThread::GetVariableOrMethodName(Uint32 hash) {
-	static char GetTokenBuffer[256];
+	static char GetTokenBuffer[16];
 
 	if (Manager->Tokens && Manager->Tokens->Exists(hash)) {
-		char* hashStr = Manager->Tokens->Get(hash);
-		snprintf(GetTokenBuffer, sizeof GetTokenBuffer, "\"%s\"", hashStr);
-	}
-	else {
-		snprintf(GetTokenBuffer, sizeof GetTokenBuffer, "$[%08X]", hash);
+		return Manager->Tokens->Get(hash);
 	}
 
+	snprintf(GetTokenBuffer, sizeof GetTokenBuffer, "$[%08X]", hash);
 	return GetTokenBuffer;
 }
 void VMThread::PrintCallTraceFrame(CallFrame* frame, PrintBuffer* buffer, const char* errorString) {
@@ -139,7 +136,7 @@ void VMThread::PrintFunctionArgs(CallFrame* frame, PrintBuffer* buffer) {
 	for (size_t i = 0; i < maxLocals; i++) {
 		buffer_printf(buffer, "%s=", (*function->Chunk.Locals)[i].Name);
 
-		if (i < StackTop - frame->Slots) {
+		if (i < (size_t)(StackTop - frame->Slots)) {
 			VMValue value = frame->Slots[i];
 			if (IS_STRING(value)) {
 				buffer_printf(buffer, "\"");
@@ -164,31 +161,33 @@ void VMThread::MakeErrorMessage(PrintBuffer* buffer, const char* errorString) {
 		PrintStackTrace(buffer);
 	}
 	else if (IS_OBJECT(FunctionToInvoke)) {
-		if (IS_NATIVE_FUNCTION(FunctionToInvoke) || IS_API_NATIVE_FUNCTION(FunctionToInvoke)) {
-			buffer_printf(
-				buffer, "While calling native function:\n\n    %s\n", errorString);
+		Obj* callable = NULL;
+
+		switch (OBJECT_TYPE(FunctionToInvoke)) {
+		case OBJ_FUNCTION:
+		case OBJ_NATIVE_FUNCTION:
+			callable = AS_OBJECT(FunctionToInvoke);
+			break;
+		case OBJ_BOUND_METHOD:
+			callable = AS_BOUND_METHOD(FunctionToInvoke)->Method;
+			break;
+		default:
+			break;
 		}
-		else {
-			ObjFunction* function = NULL;
 
-			if (OBJECT_TYPE(FunctionToInvoke) == OBJ_BOUND_METHOD) {
-				ObjBoundMethod* bound = AS_BOUND_METHOD(FunctionToInvoke);
-				function = bound->Method;
-			}
-			else if (OBJECT_TYPE(FunctionToInvoke) == OBJ_FUNCTION) {
-				function = AS_FUNCTION(FunctionToInvoke);
-			}
-
-			if (function) {
-				std::string functionName = GetFunctionName(function);
-				buffer_printf(buffer,
-					"While calling %s of %s",
-					functionName.c_str(),
-					GetModuleName(function->Module));
-			}
-			else {
-				buffer_printf(buffer, "While calling value");
-			}
+		if (callable == NULL) {
+			buffer_printf(buffer, "While calling value");
+		}
+		else if (callable->Type == OBJ_FUNCTION) {
+			ObjFunction* function = (ObjFunction*)callable;
+			std::string functionName = GetFunctionName(function);
+			buffer_printf(buffer,
+				"While calling %s of %s",
+				functionName.c_str(),
+				GetModuleName(function->Module));
+		}
+		else if (callable->Type == OBJ_NATIVE_FUNCTION) {
+			buffer_printf(buffer, "While calling native function");
 		}
 
 		if (errorString) {
@@ -505,6 +504,7 @@ bool VMThread::ShowBranchLimitMessage(const char* errorMessage, ...) {
 	// Ignore All
 	case 2:
 		InstructionIgnoreMap[000000001] = true;
+		return false;
 	// Break Out
 	case 0:
 		return false;
@@ -786,7 +786,7 @@ bool VMThread::DoJumpBack(CallFrame* frame, int offset) {
 
 int VMThread::RunInstruction() {
 #if USING_VM_FUNCPTRS
-#define VM_START(ins) \
+#define VM_START() \
 	return RunOpcodeFunc(frame); \
 	}
 #define VM_END() \
@@ -860,7 +860,7 @@ int VMThread::RunInstruction() {
 		VM_ADD_DISPATCH(OP_NEW_ARRAY),
 		VM_ADD_DISPATCH(OP_NEW_MAP),
 		VM_ADD_DISPATCH(OP_SWITCH_TABLE),
-		VM_ADD_DISPATCH_NULL(OP_UNUSED_2),
+		VM_ADD_DISPATCH(OP_SET_ARGUMENT_SLOT),
 		VM_ADD_DISPATCH(OP_EVENT_V4),
 		VM_ADD_DISPATCH(OP_TYPEOF),
 		VM_ADD_DISPATCH(OP_NEW),
@@ -912,7 +912,9 @@ int VMThread::RunInstruction() {
 #endif
 
 	CallFrame* frame;
+#ifndef USING_VM_FUNCPTRS
 	Uint8 instruction;
+#endif
 
 	frame = &Frames[FrameCount - 1];
 	frame->IPLast = frame->IP;
@@ -949,7 +951,12 @@ int VMThread::RunInstruction() {
 	}
 #endif
 
+#ifdef USING_VM_FUNCPTRS
+	VM_START()
+#else
 	VM_START(instruction = ReadByte(frame))
+#endif
+
 	// Globals (heap)
 	VM_CASE(OP_GET_GLOBAL) {
 		Uint32 hash = ReadUInt32(frame);
@@ -1101,9 +1108,20 @@ int VMThread::RunInstruction() {
 		// Otherwise, if it's a class,
 		else if (IS_CLASS(object)) {
 			ObjClass* klass = AS_CLASS(object);
-
 			if (Manager->Lock()) {
 				if (HasProperty(klass, hash)) {
+					Pop();
+					Push(INTEGER_VAL(true));
+					Manager->Unlock();
+					VM_BREAK;
+				}
+			}
+		}
+		// Otherwise, if it's an enumeration,
+		else if (IS_ENUM(object)) {
+			ObjEnum* enumeration = AS_ENUM(object);
+			if (Manager->Lock()) {
+				if (enumeration->Fields->Exists(hash)) {
 					Pop();
 					Push(INTEGER_VAL(true));
 					Manager->Unlock();
@@ -1174,6 +1192,14 @@ int VMThread::RunInstruction() {
 		frame->Slots[slot] = Peek(0);
 		VM_BREAK;
 	}
+	VM_CASE(OP_SET_ARGUMENT_SLOT) {
+		Uint8 slot = ReadByte(frame);
+		VMValue value = Pop();
+		if (slot > frame->ArgCount) {
+			frame->Slots[slot] = value;
+		}
+		VM_BREAK;
+	}
 
 	// Object Allocations (heap)
 	VM_CASE(OP_NEW_ARRAY) {
@@ -1197,9 +1223,10 @@ int VMThread::RunInstruction() {
 		if (Manager->Lock()) {
 			ObjMap* map = Manager->NewMap();
 			for (int i = count - 1; i >= 0; i--) {
-				char* keystr = AS_CSTRING(Peek(i * 2 + 1));
-				map->Values->Put(keystr, Peek(i * 2));
-				map->Keys->Put(keystr, StringUtils::Duplicate(keystr));
+				VMValue key = Peek(i * 2 + 1);
+				Uint32 hash = Value::Hash(key);
+				map->Values->Put(hash, Peek(i * 2));
+				map->Keys->Put(hash, key);
 			}
 			for (int i = count - 1; i >= 0; i--) {
 				Pop();
@@ -1686,19 +1713,10 @@ int VMThread::RunInstruction() {
 				frame->Slots[receiverSlot] = OBJECT_VAL(objectStart->Instance);
 				break;
 			}
-			else if (IS_INSTANCEABLE(receiver)) {
-				// Backup original receiver
-				*frame->WithReceiverStackTop = frame->Slots[receiverSlot];
-				frame->WithReceiverStackTop++;
-				// Replace receiver
-				frame->Slots[receiverSlot] = receiver;
-
+			else {
+				ThrowRuntimeError(false, "Not a valid value for 'with'!");
+				JUMP(offset);
 				Pop(); // pop receiver
-
-				// Add dummy iterator
-				*frame->WithIteratorStackTop =
-					NEW_STRUCT_MACRO(WithIter){NULL, NULL, 0, NULL};
-				frame->WithIteratorStackTop++;
 				break;
 			}
 			break;
@@ -1780,14 +1798,6 @@ int VMThread::RunInstruction() {
 					frame->Slots[receiverSlot] = OBJECT_VAL(object->Instance);
 				}
 			}
-			else {
-				Log::Print(Log::LOG_ERROR,
-					"hey you might need to handle the stack here (receiverStack: %d, iterator: %d)",
-					frame->WithReceiverStackTop - frame->WithReceiverStack,
-					frame->WithIteratorStackTop - frame->WithIteratorStack);
-				PrintStack();
-				assert(false);
-			}
 #endif
 			break;
 		}
@@ -1815,16 +1825,12 @@ int VMThread::RunInstruction() {
 	VM_CASE(OP_CALL) {
 		int argCount = ReadByte(frame);
 		if (!CallValue(Peek(argCount), argCount)) {
-			if (ThrowRuntimeError(false, "Could not call value!") ==
-				ERROR_RES_CONTINUE) {
-				goto FAIL_OP_CALL;
-			}
-			return INTERPRET_RUNTIME_ERROR;
+			ThrowRuntimeError(false, "Could not call value!");
+			VM_BREAK;
 		}
 #ifndef USING_VM_FUNCPTRS
 		frame = &Frames[FrameCount - 1];
 #endif
-	FAIL_OP_CALL:
 		VM_BREAK;
 	}
 	VM_CASE(OP_INVOKE) {
@@ -1836,9 +1842,6 @@ int VMThread::RunInstruction() {
 #ifndef USING_VM_FUNCPTRS
 			frame = &Frames[FrameCount - 1];
 #endif
-		}
-		else if (status == INVOKE_RUNTIME_ERROR) {
-			return INTERPRET_RUNTIME_ERROR;
 		}
 
 		VM_BREAK;
@@ -1855,9 +1858,6 @@ int VMThread::RunInstruction() {
 #ifndef USING_VM_FUNCPTRS
 			frame = &Frames[FrameCount - 1];
 #endif
-		}
-		else if (status == INVOKE_RUNTIME_ERROR) {
-			return INTERPRET_RUNTIME_ERROR;
 		}
 
 		VM_BREAK;
@@ -1884,15 +1884,12 @@ int VMThread::RunInstruction() {
 			frame = &Frames[FrameCount - 1];
 #endif
 		}
-		else if (status == INVOKE_RUNTIME_ERROR) {
-			return INTERPRET_RUNTIME_ERROR;
-		}
 
 		VM_BREAK;
 	}
 	VM_CASE(OP_CLASS) {
 		Uint32 hash = ReadUInt32(frame);
-		Uint8 type = ReadByte(frame); // Unused
+		ReadByte(frame); // Unused
 
 		ObjClass* klass = Manager->NewClass(hash);
 
@@ -1905,62 +1902,47 @@ int VMThread::RunInstruction() {
 
 		if (!Manager->ClassExists(hashSuper)) {
 			const char* className = GetVariableOrMethodName(hashSuper);
-			if (ThrowRuntimeError(false, "Class %s does not exist!", className) ==
-				ERROR_RES_CONTINUE) {
-				goto FAIL_OP_INHERIT;
-			}
-			return INTERPRET_RUNTIME_ERROR;
+			ThrowRuntimeError(false, "Class %s does not exist!", className);
+			VM_BREAK;
 		}
 
 		if (klass->Hash == hashSuper) {
-			if (ThrowRuntimeError(false,
-				    "Class \"%s\" cannot inherit from itself!",
-				    klass->Name) == ERROR_RES_CONTINUE) {
-				goto FAIL_OP_INHERIT;
-			}
-			return INTERPRET_RUNTIME_ERROR;
+			ThrowRuntimeError(false,
+				"Class %s cannot inherit from itself!",
+				klass->Name);
+			VM_BREAK;
 		}
 
 		VMValue parent;
 		if (Manager->Globals->GetIfExists(hashSuper, &parent) && IS_CLASS(parent)) {
 			if (klass->Parent != nullptr) {
-				if (ThrowRuntimeError(false,
-					    "Class \"%s\" already has a parent!",
-					    klass->Name) == ERROR_RES_CONTINUE) {
-					goto FAIL_OP_INHERIT;
-				}
-				return INTERPRET_RUNTIME_ERROR;
+				ThrowRuntimeError(false,
+					"Class %s already has a parent!",
+					klass->Name);
+				VM_BREAK;
 			}
 
 			klass->Parent = AS_CLASS(parent);
 		}
 		else {
 			const char* className = GetVariableOrMethodName(hashSuper);
-			if (ThrowRuntimeError(false,
-				    "Class %s must be imported before \"%s\" can inherit it!",
-				    className,
-				    klass->Name) == ERROR_RES_CONTINUE) {
-				goto FAIL_OP_INHERIT;
-			}
-			return INTERPRET_RUNTIME_ERROR;
+			ThrowRuntimeError(false,
+				"Class %s must be imported before %s can inherit it!",
+				className,
+				klass->Name);
 		}
 
-	FAIL_OP_INHERIT:
 		VM_BREAK;
 	}
 	VM_CASE(OP_NEW) {
 		int argCount = ReadByte(frame);
 		if (!InstantiateClass(Peek(argCount), argCount)) {
-			if (ThrowRuntimeError(false, "Could not instantiate class!") ==
-				ERROR_RES_CONTINUE) {
-				goto FAIL_OP_NEW;
-			}
-			return INTERPRET_RUNTIME_ERROR;
+			ThrowRuntimeError(false, "Could not instantiate class!");
+			VM_BREAK;
 		}
 #ifndef USING_VM_FUNCPTRS
 		frame = &Frames[FrameCount - 1];
 #endif
-	FAIL_OP_NEW:
 		VM_BREAK;
 	}
 	VM_CASE(OP_EVENT) {
@@ -2020,8 +2002,7 @@ int VMThread::RunInstruction() {
 		VMValue a = Peek(1);
 
 		if (IS_NOT_NUMBER(a) || IS_NOT_NUMBER(b)) {
-			Pop();
-			Pop();
+			Pop(2);
 			Push(NULL_VAL);
 			VM_BREAK;
 		}
@@ -2030,24 +2011,23 @@ int VMThread::RunInstruction() {
 		VM_BREAK;
 	}
 	VM_CASE(OP_ADD_ENUM) {
-		ObjEnum* enumeration = nullptr;
+		ObjEnum* enumeration;
 		VMValue object = Peek(1);
 		Uint32 hash = ReadUInt32(frame);
 
 		if (IS_ENUM(object)) {
 			enumeration = AS_ENUM(object);
 		}
-		else if (ThrowRuntimeError(false,
-				 "Unexpected value type; value was of type %s.",
-				 GetValueTypeString(object)) == ERROR_RES_CONTINUE) {
+		else {
+			ThrowRuntimeError(false,
+				 "Expected an enumeration, but value was of type %s.",
+				 GetValueTypeString(object));
 			goto FAIL_OP_ADD_ENUM;
 		}
 
 		if (Manager->Lock()) {
 			VMValue value = Pop();
 			enumeration->Fields->Put(hash, value);
-			Pop();
-			Push(value);
 			Manager->Unlock();
 			VM_BREAK;
 		}
@@ -2088,7 +2068,7 @@ int VMThread::RunInstruction() {
 		}
 		else {
 			ThrowRuntimeError(
-				false, "Class '%s' has no superclass!", klass->Name);
+				false, "Class %s has no superclass!", klass->Name);
 		}
 
 	FAIL_OP_GET_SUPERCLASS:
@@ -2147,14 +2127,14 @@ int VMThread::RunInstruction() {
 				VM_BREAK;
 			}
 
-			ns->Fields->WithAll([this](Uint32 hash, VMValue value) -> void {
+			ns->Fields->WithAll([this](Uint32 itHash, VMValue value) -> void {
 				VMValue originalValue;
 
 				bool replace = true;
 
-				if (Manager->Globals->GetIfExists(hash, &originalValue) ||
+				if (Manager->Globals->GetIfExists(itHash, &originalValue) ||
 					Manager->Constants->GetIfExists(
-						hash, &originalValue)) {
+						itHash, &originalValue)) {
 					if (IS_CLASS(value) && IS_CLASS(originalValue)) {
 						DoClassExtension(value, originalValue, false);
 						replace = false;
@@ -2162,7 +2142,7 @@ int VMThread::RunInstruction() {
 				}
 
 				if (replace) {
-					Manager->Globals->Put(hash, value);
+					Manager->Globals->Put(itHash, value);
 				}
 			});
 
@@ -2298,7 +2278,7 @@ int VMThread::RunInstruction() {
 		}
 		else if (!klass->Parent) {
 			ThrowRuntimeError(
-				false, "Class '%s' has no superclass!", klass->Name);
+				false, "Class %s has no superclass!", klass->Name);
 			Push(NULL_VAL);
 			VM_BREAK;
 		}
@@ -2420,9 +2400,6 @@ int VMThread::RunInstruction() {
 	VM_CASE(OP_UNUSED_1) {
 		VM_BREAK;
 	}
-	VM_CASE(OP_UNUSED_2) {
-		VM_BREAK;
-	}
 	VM_END();
 
 #ifdef VM_DEBUG_INSTRUCTIONS
@@ -2489,17 +2466,22 @@ void VMThread::RunFunction(ObjFunction* func, int argCount) {
 int VMThread::Invoke(VMValue receiver, Uint8 argCount, Uint32 hash) {
 	if (IS_INSTANCEABLE(receiver)) {
 		ObjInstance* instance = AS_INSTANCE(receiver);
-		if (InvokeForInstance(instance, instance->Object.Class, hash, argCount)) {
-			return INVOKE_OK;
+
+		int status = InvokeForInstance(instance, instance->Object.Class, hash, argCount);
+		if (status == INVOKE_DOES_NOT_EXIST) {
+			ThrowRuntimeError(false,
+				"Method %s does not exist in %s!",
+				GetVariableOrMethodName(hash),
+				instance->Object.Class->Name);
+		}
+		else if (status != INVOKE_OK) {
+			ThrowRuntimeError(false,
+				"Could not call %s in %s!",
+				GetVariableOrMethodName(hash),
+				instance->Object.Class->Name);
 		}
 
-		if (ThrowRuntimeError(false,
-			    "Could not invoke %s!",
-			    GetVariableOrMethodName(hash)) == ERROR_RES_CONTINUE) {
-			return INVOKE_FAIL;
-		}
-
-		return INVOKE_RUNTIME_ERROR;
+		return status;
 	}
 	else if (IS_CLASS(receiver)) {
 		VMValue result;
@@ -2509,26 +2491,24 @@ int VMThread::Invoke(VMValue receiver, Uint8 argCount, Uint32 hash) {
 				return INVOKE_OK;
 			}
 
-			if (ThrowRuntimeError(false,
-				    "Could not invoke %s!",
-				    GetVariableOrMethodName(hash)) == ERROR_RES_CONTINUE) {
-				return INVOKE_FAIL;
-			}
+			ThrowRuntimeError(false,
+				"Could not call %s in %s!",
+				GetVariableOrMethodName(hash),
+				klass->Name);
 
-			return INVOKE_RUNTIME_ERROR;
-		}
-
-		if (ThrowRuntimeError(false,
-			    "Method %s does not exist in class '%s'!",
-			    GetVariableOrMethodName(hash),
-			    klass->Name) == ERROR_RES_CONTINUE) {
 			return INVOKE_FAIL;
 		}
 
-		return INVOKE_RUNTIME_ERROR;
+		ThrowRuntimeError(false,
+			"Method %s does not exist in %s!",
+			GetVariableOrMethodName(hash),
+			klass->Name);
+
+		return INVOKE_DOES_NOT_EXIST;
 	}
 	else if (IS_OBJECT(receiver)) {
-		ObjClass* klass = AS_OBJECT(receiver)->Class;
+		Obj* obj = AS_OBJECT(receiver);
+		ObjClass* klass = obj->Class;
 		if (klass != nullptr) {
 			VMValue result;
 			if (klass->Methods->GetIfExists(hash, &result)) {
@@ -2536,42 +2516,41 @@ int VMThread::Invoke(VMValue receiver, Uint8 argCount, Uint32 hash) {
 					return INVOKE_OK;
 				}
 
-				if (ThrowRuntimeError(false,
-					    "Could not invoke %s!",
-					    GetVariableOrMethodName(hash)) == ERROR_RES_CONTINUE) {
-					return INVOKE_FAIL;
-				}
+				ThrowRuntimeError(false,
+					"Could not call %s in %s!",
+					GetVariableOrMethodName(hash),
+					klass->Name);
 
-				return INVOKE_RUNTIME_ERROR;
+				return INVOKE_FAIL;
 			}
+
+			ThrowRuntimeError(false,
+				"Method %s does not exist in %s!",
+				GetVariableOrMethodName(hash),
+				klass->Name);
+		}
+		else {
+			ThrowRuntimeError(false,
+				"Method %s does not exist in value of type %s!",
+				GetVariableOrMethodName(hash),
+				Value::GetObjectTypeName(obj->Type));
 		}
 
-		if (ThrowRuntimeError(false,
-			    "Method %s does not exist in object.",
-			    GetVariableOrMethodName(hash)) == ERROR_RES_CONTINUE) {
-			return INVOKE_FAIL;
-		}
-
-		return INVOKE_RUNTIME_ERROR;
+		return INVOKE_DOES_NOT_EXIST;
 	}
 
-	if (ThrowRuntimeError(false, "Only instances and classes have methods.") ==
-		ERROR_RES_CONTINUE) {
-		return INVOKE_FAIL;
-	}
+	ThrowRuntimeError(false, "Only instances and classes have methods.");
 
-	return INVOKE_RUNTIME_ERROR;
+	return INVOKE_FAIL;
 }
 int VMThread::SuperInvoke(VMValue receiver, ObjClass* klass, Uint8 argCount, Uint32 hash) {
 	if (!IS_INSTANCEABLE(receiver)) {
-		if (ThrowRuntimeError(false,
-			    "Cannot invoke %s in value of type %s!",
-			    GetVariableOrMethodName(hash),
-			    GetValueTypeString(receiver)) == ERROR_RES_CONTINUE) {
-			return INVOKE_FAIL;
-		}
+		ThrowRuntimeError(false,
+			"Cannot call %s in value of type %s!",
+			GetVariableOrMethodName(hash),
+			GetValueTypeString(receiver));
 
-		return INVOKE_RUNTIME_ERROR;
+		return INVOKE_FAIL;
 	}
 
 	Obj* obj = AS_OBJECT(receiver);
@@ -2584,7 +2563,7 @@ int VMThread::SuperInvoke(VMValue receiver, ObjClass* klass, Uint8 argCount, Uin
 	ObjClass* parentClass = Manager->GetClassParent(obj, klass);
 	if (!parentClass) {
 		ThrowRuntimeError(false,
-			"Class '%s' does not have a parent to call method from!",
+			"Class %s does not have a parent to call method from!",
 			klass->Name);
 		return INVOKE_FAIL;
 	}
@@ -2598,12 +2577,12 @@ int VMThread::SuperInvoke(VMValue receiver, ObjClass* klass, Uint8 argCount, Uin
 		return INVOKE_OK;
 	}
 
-	if (ThrowRuntimeError(false, "Could not invoke %s!", GetVariableOrMethodName(hash)) ==
-		ERROR_RES_CONTINUE) {
-		return INVOKE_FAIL;
-	}
+	ThrowRuntimeError(false,
+		"Could not call %s in %s!",
+		GetVariableOrMethodName(hash),
+		klass->Name);
 
-	return INVOKE_RUNTIME_ERROR;
+	return INVOKE_FAIL;
 }
 void VMThread::InvokeForEntity(VMValue value, int argCount) {
 	VMValue* lastStackTop = StackTop;
@@ -2666,6 +2645,41 @@ void VMThread::CallInitializer(VMValue value) {
 	FunctionToInvoke = NULL_VAL;
 }
 
+bool VMThread::HasProperty(VMValue object, Uint32 hash) {
+
+	if (IS_INSTANCEABLE(object)) {
+		ObjInstance* instance = AS_INSTANCE(object);
+
+		if (Manager->Lock()) {
+			// Fields have priority over methods
+			if (instance->Fields->Exists(hash)) {
+				Manager->Unlock();
+				return true;
+			}
+
+			ObjClass* klass = instance->Object.Class;
+
+			Manager->Unlock();
+			return HasProperty((Obj*)instance,
+				klass,
+				hash,
+				false,
+				instance->PropertyGet);
+		}
+	}
+	else if (IS_CLASS(object)) {
+		ObjClass* klass = AS_CLASS(object);
+
+		return HasProperty(klass, hash);
+	}
+	if (IS_OBJECT(object) && AS_OBJECT(object)->Class) {
+		Obj* objPtr = AS_OBJECT(object);
+
+		return HasProperty(objPtr, objPtr->Class, hash, false, objPtr->Class->PropertyGet);
+	}
+
+	return false;
+}
 VMValue VMThread::GetProperty(VMValue object, Uint32 hash) {
 	VMValue result;
 
@@ -2712,6 +2726,24 @@ VMValue VMThread::GetProperty(VMValue object, Uint32 hash) {
 
 			ThrowRuntimeError(false,
 				"Could not find %s in class!",
+				GetVariableOrMethodName(hash));
+			Manager->Unlock();
+			return NULL_VAL;
+		}
+	}
+	// Otherwise, if it's an enumeration,
+	else if (IS_ENUM(object)) {
+		ObjEnum* enumeration = AS_ENUM(object);
+
+		if (Manager->Lock()) {
+			if (enumeration->Fields->GetIfExists(hash, &result)) {
+				result = Value::Delink(result);
+				Manager->Unlock();
+				return result;
+			}
+
+			ThrowRuntimeError(false,
+				"Could not find %s in enumeration!",
 				GetVariableOrMethodName(hash));
 			Manager->Unlock();
 			return NULL_VAL;
@@ -2834,7 +2866,7 @@ VMValue VMThread::GetElement(VMValue object, VMValue at) {
 		if (Manager->Lock()) {
 			ObjArray* array = AS_ARRAY(object);
 			int index = AS_INTEGER(at);
-			if (index < 0 || (Uint32)index >= array->Values->size()) {
+			if (index < 0 || (size_t)index >= array->Values->size()) {
 				ThrowRuntimeError(false,
 					"Index %d is out of bounds of array of size %d.",
 					index,
@@ -2848,23 +2880,12 @@ VMValue VMThread::GetElement(VMValue object, VMValue at) {
 		}
 	}
 	else if (IS_MAP(object)) {
-		if (!IS_STRING(at)) {
-			ThrowRuntimeError(false,
-				"Cannot get value from map using non-String value as an index.");
-			return NULL_VAL;
-		}
-
 		if (Manager->Lock()) {
 			ObjMap* map = AS_MAP(object);
-			char* index = AS_CSTRING(at);
-			if (!*index) {
-				ThrowRuntimeError(false, "Cannot find value at empty key.");
-				Manager->Unlock();
-				return NULL_VAL;
-			}
+			Uint32 hash = Value::Hash(at);
 
 			VMValue result;
-			if (!map->Values->GetIfExists(index, &result)) {
+			if (!map->Values->GetIfExists(hash, &result)) {
 				result = NULL_VAL;
 			}
 
@@ -2934,7 +2955,7 @@ VMValue VMThread::SetElement(VMValue object, VMValue at, VMValue value) {
 		if (Manager->Lock()) {
 			ObjArray* array = AS_ARRAY(object);
 			int index = AS_INTEGER(at);
-			if (index < 0 || (Uint32)index >= array->Values->size()) {
+			if (index < 0 || (size_t)index >= array->Values->size()) {
 				ThrowRuntimeError(false,
 					"Index %d is out of bounds of array of size %d.",
 					index,
@@ -2947,23 +2968,11 @@ VMValue VMThread::SetElement(VMValue object, VMValue at, VMValue value) {
 		}
 	}
 	else if (IS_MAP(object)) {
-		if (!IS_STRING(at)) {
-			ThrowRuntimeError(false,
-				"Cannot get value from map using non-String value as an index.");
-			return value;
-		}
-
 		if (Manager->Lock()) {
 			ObjMap* map = AS_MAP(object);
-			char* index = AS_CSTRING(at);
-			if (!*index) {
-				ThrowRuntimeError(false, "Cannot find value at empty key.");
-				Manager->Unlock();
-				return value;
-			}
-
-			map->Values->Put(index, value);
-			map->Keys->Put(index, StringUtils::Duplicate(index));
+			Uint32 hash = Value::Hash(at);
+			map->Values->Put(hash, value);
+			map->Keys->Put(hash, at);
 			Manager->Unlock();
 		}
 	}
@@ -3296,13 +3305,13 @@ bool VMThread::HasProperty(ObjClass* klass, Uint32 hash) {
 bool VMThread::SetProperty(Table* fields, Uint32 hash, VMValue field, VMValue value) {
 	switch (field.Type) {
 	case VAL_LINKED_INTEGER:
-		if (!DoIntegerConversion(value)) {
+		if (!DoIntegerConversion(value, hash)) {
 			return false;
 		}
 		AS_LINKED_INTEGER(field) = AS_INTEGER(value);
 		break;
 	case VAL_LINKED_DECIMAL:
-		if (!DoDecimalConversion(value)) {
+		if (!DoDecimalConversion(value, hash)) {
 			return false;
 		}
 		AS_LINKED_DECIMAL(field) = AS_DECIMAL(value);
@@ -3312,16 +3321,45 @@ bool VMThread::SetProperty(Table* fields, Uint32 hash, VMValue field, VMValue va
 	}
 	return true;
 }
-bool VMThread::BindMethod(VMValue receiver, VMValue method) {
-	ObjBoundMethod* bound = Manager->NewBoundMethod(receiver, AS_FUNCTION(method));
-	Push(OBJECT_VAL(bound));
-	return true;
-}
 bool VMThread::CallBoundMethod(ObjBoundMethod* bound, int argCount) {
-	// Replace the bound method with the receiver so it's in the
-	// right slot when the method is called.
-	StackTop[-argCount - 1] = bound->Receiver;
-	return Call(bound->Method, argCount);
+	Uint8 numBound = bound->HasReceiver ? bound->ArgumentCount - 1 : bound->ArgumentCount;
+
+	// Check if there's enough space in the stack.
+	if (StackSize() + numBound + argCount >= STACK_SIZE_MAX) {
+		ThrowRuntimeError(false, "Not enough space in stack for calling bound method!");
+	    return false;
+	}
+
+	// Move the passed arguments to make space for the bound arguments.
+	if (argCount > 0) {
+		memmove(&StackTop[-argCount + numBound], &StackTop[-argCount], argCount * sizeof(VMValue));
+	}
+
+	// Copy the bound arguments to the stack.
+	// This replaces the receiver if the bound method has one.
+	VMValue* args = bound->HasReceiver ? &StackTop[-argCount - 1] : &StackTop[-argCount];
+	for (Uint8 i = 0; i < bound->ArgumentCount; i++) {
+		args[i] = bound->Arguments[i];
+	}
+
+	// Offset the stack top.
+	StackTop += numBound;
+
+	// Call it
+	int finalArgCount = numBound + argCount;
+
+	if (bound->IsBoundToNative()) {
+		ObjNativeFunction* native = (ObjNativeFunction*)bound->Method;
+		if (bound->HasReceiver) {
+			CallNativeForObject(native->Function, finalArgCount);
+		}
+		else {
+			CallNative(native->Function, finalArgCount);
+		}
+		return true;
+	}
+
+	return Call((ObjFunction*)bound->Method, finalArgCount);
 }
 bool VMThread::CallValue(VMValue callee, int argCount) {
 	if (!IS_CALLABLE(callee)) {
@@ -3341,18 +3379,7 @@ bool VMThread::CallValue(VMValue callee, int argCount) {
 			break;
 		case OBJ_NATIVE_FUNCTION: {
 			NativeFn nativeFn = AS_NATIVE_FUNCTION(callee);
-
-			VMValue returnValue = NULL_VAL;
-			try {
-				returnValue = nativeFn(argCount, StackTop - argCount, this);
-			} catch (const ScriptException& error) {
-				ThrowRuntimeError(false, "%s", error.what());
-			}
-
-			StackTop -= argCount; // Pop arguments
-			StackTop -= 1; // Pop receiver / class
-			Push(returnValue); // Push result
-
+			CallNative(nativeFn, argCount);
 			result = true;
 			break;
 		}
@@ -3388,21 +3415,7 @@ bool VMThread::CallForObject(VMValue callee, int argCount) {
 	if (Manager->Lock()) {
 		// Special case for native functions
 		if (OBJECT_TYPE(callee) == OBJ_NATIVE_FUNCTION) {
-			NativeFn nativeFn = AS_NATIVE_FUNCTION(callee);
-
-			VMValue returnValue = NULL_VAL;
-			try {
-				// Calling a native function for an object needs to correctly pass the receiver,
-				// which is the reason these +1 and -1 are here.
-				returnValue = nativeFn(argCount + 1, StackTop - argCount - 1, this);
-			} catch (const ScriptException& error) {
-				ThrowRuntimeError(false, "%s", error.what());
-			}
-
-			StackTop -= argCount; // Pop arguments
-			StackTop -= 1; // Pop receiver / class
-			Push(returnValue); // Push returned value
-
+			CallNativeForObject(AS_NATIVE_FUNCTION(callee), argCount);
 			Manager->Unlock();
 			return true;
 		}
@@ -3426,6 +3439,32 @@ bool VMThread::CallForObject(VMValue callee, int argCount) {
 		return CallValue(callee, argCount);
 	}
 	return false;
+}
+void VMThread::CallNative(NativeFn nativeFn, int argCount) {
+	VMValue returnValue = NULL_VAL;
+	try {
+		returnValue = nativeFn(argCount, StackTop - argCount, this);
+	} catch (const ScriptException& error) {
+		ThrowRuntimeError(false, "%s", error.what());
+	}
+
+	StackTop -= argCount; // Pop arguments
+	StackTop -= 1; // Pop receiver / class
+	Push(returnValue); // Push result
+}
+void VMThread::CallNativeForObject(NativeFn nativeFn, int argCount) {
+	VMValue returnValue = NULL_VAL;
+	try {
+		// Calling a native function for an object needs to correctly pass the receiver,
+		// which is the reason these +1 and -1 are here.
+		returnValue = nativeFn(argCount + 1, StackTop - argCount - 1, this);
+	} catch (const ScriptException& error) {
+		ThrowRuntimeError(false, "%s", error.what());
+	}
+
+	StackTop -= argCount; // Pop arguments
+	StackTop -= 1; // Pop receiver / class
+	Push(returnValue); // Push returned value
 }
 bool VMThread::InstantiateClass(VMValue callee, int argCount) {
 	if (!Manager->Lock()) {
@@ -3519,6 +3558,7 @@ bool VMThread::Call(ObjFunction* function, int argCount) {
 	frame->IPStart = frame->IP;
 	frame->Function = function;
 	frame->Slots = StackTop - (function->Arity + 1);
+	frame->ArgCount = (Uint8)argCount;
 	frame->WithReceiverStackTop = frame->WithReceiverStack;
 	frame->WithIteratorStackTop = frame->WithIteratorStack;
 	frame->Module = function->Module;
@@ -3555,26 +3595,32 @@ bool VMThread::InvokeFromClass(ObjClass* klass, Uint32 hash, int argCount) {
 	}
 	return false;
 }
-bool VMThread::InvokeForInstance(ObjInstance* instance,
+int VMThread::InvokeForInstance(ObjInstance* instance,
 	ObjClass* klass,
 	Uint32 hash,
 	int argCount) {
 	VMValue callable;
 
 	if (!Manager->Lock()) {
-		return false;
+		return INVOKE_FAIL;
 	}
 
 	// Look for a field in the instance which may shadow a method.
 	if (instance->Fields->GetIfExists(hash, &callable)) {
 		Manager->Unlock();
-		return CallForObject(callable, argCount);
+		if (CallForObject(callable, argCount)) {
+			return INVOKE_OK;
+		}
+		return INVOKE_FAIL;
 	}
 
 	// There is no field with that name, so look for methods in the class.
 	if (klass->Methods->GetIfExists(hash, &callable)) {
 		Manager->Unlock();
-		return CallForObject(callable, argCount);
+		if (CallForObject(callable, argCount)) {
+			return INVOKE_OK;
+		}
+		return INVOKE_FAIL;
 	}
 
 	// No method found, so look in the parent class.
@@ -3584,26 +3630,29 @@ bool VMThread::InvokeForInstance(ObjInstance* instance,
 		Manager->Unlock();
 
 		// Call it, finally.
-		return CallForObject(callable, argCount);
+		if (CallForObject(callable, argCount)) {
+			return INVOKE_OK;
+		}
+		return INVOKE_FAIL;
 	}
 
 	Manager->Unlock();
 
-	return false;
+	return INVOKE_DOES_NOT_EXIST;
 }
 bool VMThread::DoClassExtension(VMValue value, VMValue originalValue, bool clearSrc) {
 	ObjClass* src = AS_CLASS(value);
 	ObjClass* dst = AS_CLASS(originalValue);
 
-	src->Methods->WithAll([dst](Uint32 hash, VMValue value) -> void {
-		dst->Methods->Put(hash, value);
+	src->Methods->WithAll([dst](Uint32 hash, VMValue itValue) -> void {
+		dst->Methods->Put(hash, itValue);
 	});
 	if (clearSrc) {
 		src->Methods->Clear();
 	}
 
-	src->Fields->WithAll([dst](Uint32 hash, VMValue value) -> void {
-		dst->Fields->Put(hash, value);
+	src->Fields->WithAll([dst](Uint32 hash, VMValue itValue) -> void {
+		dst->Fields->Put(hash, itValue);
 	});
 	if (clearSrc) {
 		src->Fields->Clear();
@@ -3613,7 +3662,7 @@ bool VMThread::DoClassExtension(VMValue value, VMValue originalValue, bool clear
 	// a parent yet, then set the parent of the class being extended to that superclass.
 	if (src->Parent != nullptr) {
 		if (dst->Parent != nullptr) {
-			ThrowRuntimeError(false, "Class \"%s\" already has a parent!", dst->Name);
+			ThrowRuntimeError(false, "Class %s already has a parent!", dst->Name);
 		}
 		else {
 			dst->Parent = src->Parent;
@@ -3716,20 +3765,16 @@ VMValue VMThread::Values_Division() {
 		float a_d = AS_DECIMAL(Value::CastAsDecimal(a));
 		float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
 		if (b_d == 0.0) {
-			if (ThrowRuntimeError(false, "Cannot divide decimal by zero.") ==
-				ERROR_RES_CONTINUE) {
-				return DECIMAL_VAL(0.f);
-			}
+			ThrowRuntimeError(false, "Cannot divide decimal by zero.");
+			return DECIMAL_VAL(0.f);
 		}
 		return DECIMAL_VAL(a_d / b_d);
 	}
 	int a_d = AS_INTEGER(a);
 	int b_d = AS_INTEGER(b);
 	if (b_d == 0) {
-		if (ThrowRuntimeError(false, "Cannot divide integer by zero.") ==
-			ERROR_RES_CONTINUE) {
-			return INTEGER_VAL(0);
-		}
+		ThrowRuntimeError(false, "Cannot divide integer by zero.");
+		return INTEGER_VAL(0);
 	}
 	return INTEGER_VAL(a_d / b_d);
 }
@@ -3743,10 +3788,18 @@ VMValue VMThread::Values_Modulo() {
 	if (a.Type == VAL_DECIMAL || b.Type == VAL_DECIMAL) {
 		float a_d = AS_DECIMAL(Value::CastAsDecimal(a));
 		float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
+		if (b_d == 0.0) {
+			ThrowRuntimeError(false, "Cannot perform modulo by zero.");
+			return DECIMAL_VAL(0.f);
+		}
 		return DECIMAL_VAL(fmod(a_d, b_d));
 	}
 	int a_d = AS_INTEGER(a);
 	int b_d = AS_INTEGER(b);
+	if (b_d == 0) {
+		ThrowRuntimeError(false, "Cannot perform modulo by zero.");
+		return INTEGER_VAL(0);
+	}
 	return INTEGER_VAL(a_d % b_d);
 }
 VMValue VMThread::Values_Plus() {
@@ -4049,8 +4102,9 @@ static const char* GetTypeOfValue(VMValue value) {
 	case VAL_OBJECT:
 		switch (OBJECT_TYPE(value)) {
 		case OBJ_FUNCTION:
-		case OBJ_BOUND_METHOD:
 			return "function";
+		case OBJ_BOUND_METHOD:
+			return "bound method";
 		case OBJ_CLASS:
 			return "class";
 		case OBJ_CLOSURE:
@@ -4109,6 +4163,36 @@ bool VMThread::DoDecimalConversion(VMValue& value) {
 		// Conversion failed
 		ThrowRuntimeError(false,
 			"Expected value to be of type %s; value was of type %s.",
+			GetTypeString(VAL_DECIMAL),
+			GetValueTypeString(value));
+		return false;
+	}
+	value = result;
+	return true;
+}
+bool VMThread::DoIntegerConversion(VMValue& value, Uint32 hash) {
+	VMValue result = Value::CastAsInteger(value);
+	if (IS_NULL(result)) {
+		// Conversion failed
+		const char* name = GetVariableOrMethodName(hash);
+		ThrowRuntimeError(false,
+			"Expected %s to be assigned a value of type %s; value was of type %s.",
+			name,
+			GetTypeString(VAL_INTEGER),
+			GetValueTypeString(value));
+		return false;
+	}
+	value = result;
+	return true;
+}
+bool VMThread::DoDecimalConversion(VMValue& value, Uint32 hash) {
+	VMValue result = Value::CastAsDecimal(value);
+	if (IS_NULL(result)) {
+		// Conversion failed
+		const char* name = GetVariableOrMethodName(hash);
+		ThrowRuntimeError(false,
+			"Expected %s to be assigned a value of type %s; value was of type %s.",
+			name,
 			GetTypeString(VAL_DECIMAL),
 			GetValueTypeString(value));
 		return false;

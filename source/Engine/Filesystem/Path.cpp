@@ -6,6 +6,7 @@
 #ifndef HSL_STANDALONE
 #include <Engine/Application.h>
 #include <Engine/Includes/StandardSDL2.h>
+#include <Engine/ResourceTypes/ResourceManager.h>
 #endif
 
 #if UNIX
@@ -133,13 +134,17 @@ bool Path::GetCurrentWorkingDirectory(char* out, size_t sz) {
 #endif
 }
 
-std::string Path::GetPortableModePath() {
+std::string Path::GetCurrentWorkingDirectory() {
 	char workingDir[MAX_PATH_LENGTH];
 	if (!GetCurrentWorkingDirectory(workingDir, sizeof workingDir)) {
 		return "";
 	}
 
 	return std::string(workingDir);
+}
+
+std::string Path::GetPortableModePath() {
+	return GetCurrentWorkingDirectory();
 }
 
 bool Path::AreMatching(std::string base, std::string path) {
@@ -204,6 +209,10 @@ bool Path::HasRelativeComponents(const char* path) {
 	}
 
 	return false;
+}
+
+std::string Path::ToAbsolute(std::string path) {
+	return ToString(std::filesystem::absolute(std::filesystem::u8path(path)));
 }
 
 std::string Path::Normalize(std::string path) {
@@ -816,11 +825,23 @@ bool Path::IsAbsolute(const char* filename) {
 }
 
 bool Path::IsValidDefaultLocation(const char* filename) {
+#ifndef HSL_STANDALONE
+	if (ResourceManager::DataFolderPath[0] != '\0' &&
+		StringUtils::StartsWith(filename, ResourceManager::DataFolderPath)) {
+		// It's allowed to access anything inside of the current Resources directory.
+		return true;
+	}
+#endif
+
+	// Otherwise, check if this is in the current directory.
+	// If it is, allow access.
 	if (!IsInCurrentDir(filename)) {
 		return false;
 	}
 
-	if (Path::IsAbsolute(filename)) {
+	// Lastly check if the path is absolute.
+	// If it is, disallow access.
+	if (IsAbsolute(filename)) {
 		return false;
 	}
 

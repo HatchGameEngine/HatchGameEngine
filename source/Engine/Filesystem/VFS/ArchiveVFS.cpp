@@ -2,6 +2,8 @@
 #include <Engine/IO/MemoryStream.h>
 #include <Engine/Utilities/StringUtils.h>
 
+#include <set>
+
 bool ArchiveVFS::AddEntry(VFSEntry* entry) {
 	// This adds the entry directly, without doing any filename transformation
 	// or modifying the entry name.
@@ -53,7 +55,7 @@ bool ArchiveVFS::ReadFile(const char* filename, Uint8** out, size_t* size) {
 		return false;
 	}
 
-	Uint8* memory = (Uint8*)Memory::Malloc(entry->Size);
+	Uint8* memory = (Uint8*)Memory::TrackedMalloc("ArchiveVFS::ReadFile.memory", entry->Size);
 	if (!memory) {
 		return false;
 	}
@@ -121,7 +123,7 @@ bool ArchiveVFS::EraseFile(const char* filename) {
 	return false;
 }
 
-VFSEnumeration ArchiveVFS::EnumerateFiles(const char* path) {
+VFSEnumeration ArchiveVFS::EnumerateFiles(const char* path, VFSEnumerationOptions options) {
 	VFSEnumeration enumeration;
 
 	if (NumEntries == 0) {
@@ -129,11 +131,37 @@ VFSEnumeration ArchiveVFS::EnumerateFiles(const char* path) {
 		return enumeration;
 	}
 
+	bool hasStartingPath = path != nullptr && path[0] != '\0';
+	size_t startingPathLength = hasStartingPath ? strlen(path) : 0;
+
+	std::set<std::string> dirs;
+
 	for (size_t i = 0; i < NumEntries; i++) {
 		std::string entryName = EntryNames[i];
-		if (path != nullptr && path[0] != '\0' &&
-			!StringUtils::StartsWith(entryName.c_str(), path)) {
+		if (hasStartingPath && !StringUtils::StartsWith(entryName.c_str(), path)) {
 			continue;
+		}
+
+		if (options.OnlyCurrentDirectory) {
+			const char* relPath = entryName.c_str();
+
+			relPath += startingPathLength;
+
+			if (relPath[0] == '/') {
+				relPath++;
+			}
+
+			entryName = std::string(relPath);
+
+			const char* sep = strchr(relPath, '/');
+			if (sep) {
+				entryName = entryName.substr(0, sep - relPath);
+				if (!dirs.count(entryName)) {
+					enumeration.Entries.push_back(entryName + "/");
+					dirs.insert(entryName);
+				}
+				continue;
+			}
 		}
 
 		enumeration.Entries.push_back(entryName);
@@ -178,7 +206,7 @@ Stream* ArchiveVFS::OpenWriteStream(const char* filename) {
 	// If the entry does not exist, create one
 	if (entry == nullptr) {
 		entry = new VFSEntry();
-		entry->CachedData = (Uint8*)Memory::Calloc(1, sizeof(Uint8));
+		entry->CachedData = (Uint8*)Memory::TrackedCalloc("ArchiveVFS.entry.CachedData", 1, sizeof(Uint8));
 		PutFile(filename, entry);
 	}
 
@@ -214,7 +242,7 @@ bool ArchiveVFS::CloseStream(Stream* stream) {
 				size_t newSize = stream->Length();
 				Uint8* newMemory = nullptr;
 				if (newSize != 0) {
-					newMemory = (Uint8*)Memory::Calloc(newSize, sizeof(Uint8));
+					newMemory = (Uint8*)Memory::TrackedCalloc("ArchiveVFS::CloseStream.newMemory", newSize, sizeof(Uint8));
 				}
 				else {
 					Memory::Free(entry->CachedData);

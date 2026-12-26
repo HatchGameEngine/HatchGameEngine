@@ -3,7 +3,7 @@
 #include <Engine/Utilities/StringUtils.h>
 
 char* StringUtils::Create(void* src, size_t length) {
-	char* string = (char*)Memory::Malloc(length + 1);
+	char* string = (char*)Memory::TrackedMalloc("StringUtils::Create.string", length + 1);
 	memcpy(string, src, length);
 	string[length] = '\0';
 	return string;
@@ -12,14 +12,14 @@ char* StringUtils::Create(std::string src) {
 	return StringUtils::Duplicate(src.c_str());
 }
 char* StringUtils::Create(Token token) {
-	char* string = (char*)Memory::Malloc(token.Length + 1);
+	char* string = (char*)Memory::TrackedMalloc("StringUtils::Create.string", token.Length + 1);
 	memcpy(string, token.Start, token.Length);
 	string[token.Length] = '\0';
 	return string;
 }
 char* StringUtils::Duplicate(const char* src) {
 	size_t length = strlen(src) + 1;
-	char* string = (char*)Memory::Malloc(length);
+	char* string = (char*)Memory::TrackedMalloc("StringUtils::Duplicate.string", length);
 	memcpy(string, src, length);
 	return string;
 }
@@ -28,7 +28,7 @@ char* StringUtils::Duplicate(const char* src, size_t length) {
 	if (length > srcLength) {
 		length = srcLength;
 	}
-	char* string = (char*)Memory::Malloc(length + 1);
+	char* string = (char*)Memory::TrackedMalloc("StringUtils::Duplicate.string", length + 1);
 	memcpy(string, src, length);
 	string[length] = '\0';
 	return string;
@@ -276,7 +276,7 @@ char* StringUtils::GetPath(const char* filename) {
 	}
 
 	size_t len = sep - filename;
-	char* path = (char*)Memory::Malloc(len + 1);
+	char* path = (char*)Memory::TrackedMalloc("StringUtils::GetPath.path", len + 1);
 	if (!path) {
 		return nullptr;
 	}
@@ -285,6 +285,23 @@ char* StringUtils::GetPath(const char* filename) {
 	path[len] = '\0';
 
 	return path;
+}
+bool StringUtils::GetPathInPlace(char* filename) {
+	if (!filename) {
+		return false;
+	}
+
+	char* sep = strrchr(filename, '/');
+	if (!sep) {
+		sep = strrchr(filename, '\\');
+	}
+	if (!sep) {
+		return false;
+	}
+
+	sep[1] = '\0';
+
+	return true;
 }
 const char* StringUtils::GetFilename(const char* filename) {
 	if (!filename) {
@@ -318,7 +335,7 @@ char* StringUtils::ReplacePathSeparators(const char* path) {
 		return nullptr;
 	}
 
-	char* newPath = (char*)Memory::Malloc(strlen(path) + 1);
+	char* newPath = (char*)Memory::TrackedMalloc("StringUtils::ReplacePathSeperators.newPath", strlen(path) + 1);
 	if (!newPath) {
 		return nullptr;
 	}
@@ -470,38 +487,47 @@ std::vector<Uint32> StringUtils::GetCodepoints(const char* text) {
 	return codepoints;
 }
 
+// Converts an UCS codepoint to an UTF-8 string
+// Throws an exception if it encounters an invalid codepoint.
+std::string StringUtils::FromCodepoint(Uint32 codepoint) {
+	std::string result;
+	result.reserve(4);
+
+	if (codepoint <= 0x7F) {
+		result += (char)codepoint;
+	}
+	else if (codepoint <= 0x7FF) {
+		result += (char)(0xC0 | (codepoint >> 6));
+		result += (char)(0x80 | (codepoint & 0x3F));
+	}
+	else if (codepoint <= 0xFFFF) {
+		result += (char)(0xE0 | (codepoint >> 12));
+		result += (char)(0x80 | ((codepoint >> 6) & 0x3F));
+		result += (char)(0x80 | (codepoint & 0x3F));
+	}
+	else if (codepoint <= 0x10FFFF) {
+		result += (char)(0xF0 | (codepoint >> 18));
+		result += (char)(0x80 | ((codepoint >> 12) & 0x3F));
+		result += (char)(0x80 | ((codepoint >> 6) & 0x3F));
+		result += (char)(0x80 | (codepoint & 0x3F));
+	}
+	else {
+		throw std::runtime_error("Invalid UCS codepoint encountered!");
+	}
+
+	return result;
+}
+
 // Returns UTF-8 text from UCS codepoints
 // Throws an exception if it encounters an invalid codepoint.
 std::string StringUtils::FromCodepoints(std::vector<Uint32> codepoints) {
 	size_t numCodepoints = codepoints.size();
 
 	std::string result;
-	result.reserve(numCodepoints);
+	result.reserve(numCodepoints * 2);
 
 	for (size_t i = 0; i < numCodepoints; i++) {
-		Uint32 codepoint = codepoints[i];
-
-		if (codepoint <= 0x7F) {
-			result += (char)codepoint;
-		}
-		else if (codepoint <= 0x7FF) {
-			result += (char)(0xC0 | (codepoint >> 6));
-			result += (char)(0x80 | (codepoint & 0x3F));
-		}
-		else if (codepoint <= 0xFFFF) {
-			result += (char)(0xE0 | (codepoint >> 12));
-			result += (char)(0x80 | ((codepoint >> 6) & 0x3F));
-			result += (char)(0x80 | (codepoint & 0x3F));
-		}
-		else if (codepoint <= 0x10FFFF) {
-			result += (char)(0xF0 | (codepoint >> 18));
-			result += (char)(0x80 | ((codepoint >> 12) & 0x3F));
-			result += (char)(0x80 | ((codepoint >> 6) & 0x3F));
-			result += (char)(0x80 | (codepoint & 0x3F));
-		}
-		else {
-			throw std::runtime_error("Invalid UCS codepoint encountered!");
-		}
+		result += StringUtils::FromCodepoint(codepoints[i]);
 	}
 
 	return result;

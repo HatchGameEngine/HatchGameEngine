@@ -38,7 +38,11 @@ const char* GetTypeString(Uint32 type) {
 	return "unknown type";
 }
 const char* GetObjectTypeString(Uint32 type) {
-	return Value::GetObjectTypeName(type);
+	const char* typeString = Value::GetObjectTypeName(type);
+	if (typeString) {
+		return typeString;
+	}
+	return "unknown object type";
 }
 const char* GetValueTypeString(VMValue value) {
 	if (value.Type == VAL_OBJECT) {
@@ -138,7 +142,7 @@ void Chunk::DeleteLocals(vector<ChunkLocal>* locals) {
 void Chunk::SetupOpfuncs() {
 	if (!OpcodeCount) {
 		// try to get it manually thru iterating it (for version <= 2 bytecode)
-		for (int offset = 0; offset < Count;) {
+		for (size_t offset = 0; offset < Count;) {
 			offset += Bytecode::GetTotalOpcodeSize(Code + offset);
 			OpcodeCount++;
 		}
@@ -147,8 +151,8 @@ void Chunk::SetupOpfuncs() {
 	OpcodeFuncs = (OpcodeFunc*)Memory::TrackedMalloc(
 		"Chunk::OpcodeFuncs", sizeof(OpcodeFunc) * OpcodeCount);
 	IPToOpcode = (int*)Memory::TrackedMalloc("Chunk::IPToOpcode", sizeof(int) * Count);
-	int offset = 0;
-	for (int i = 0; i < OpcodeCount; i++) {
+	size_t offset = 0;
+	for (size_t i = 0; i < OpcodeCount; i++) {
 		Uint8 op = *(Code + offset);
 		IPToOpcode[offset] = i;
 		offset += Bytecode::GetTotalOpcodeSize(Code + offset);
@@ -212,7 +216,7 @@ void Chunk::SetupOpfuncs() {
 			OPCASE(OP_NEW_ARRAY);
 			OPCASE(OP_NEW_MAP);
 			OPCASE(OP_SWITCH_TABLE);
-			OPCASE(OP_UNUSED_2);
+			OPCASE(OP_SET_ARGUMENT_SLOT);
 			OPCASE(OP_EVENT_V4);
 			OPCASE(OP_TYPEOF);
 			OPCASE(OP_NEW);
