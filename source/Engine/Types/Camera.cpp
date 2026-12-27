@@ -1,8 +1,7 @@
-#include <Engine/Bytecode/GarbageCollector.h>
+#include <HSL/GarbageCollector.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/TypeImpl/EntityImpl.h>
 #include <Engine/Bytecode/Types.h>
-#include <Engine/Bytecode/VMThread.h>
 #include <Engine/Scene.h>
 #include <Engine/Types/Camera.h>
 
@@ -229,8 +228,7 @@ void Camera_FieldSet_ViewIndex(Camera* camera, VMValue value, VMThread* thread) 
 		camera->ViewIndex = viewIndex;
 	}
 	else {
-		thread->ThrowRuntimeError(false,
-			"View index %d out of range. (%d - %d)",
+		thread->ThrowRuntimeError("View index %d out of range. (%d - %d)",
 			viewIndex,
 			0,
 			MAX_SCENE_VIEWS - 1);

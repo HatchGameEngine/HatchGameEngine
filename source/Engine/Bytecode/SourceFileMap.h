@@ -6,7 +6,7 @@
 #include <Engine/Includes/HashMap.h>
 
 #ifdef HSL_COMPILER
-#include <Engine/Bytecode/Compiler.h>
+#include <HSL/Compiler.h>
 #endif
 
 #define SCRIPTS_DIRECTORY_NAME "Scripts"
@@ -18,7 +18,7 @@ private:
 	static HashMap<Uint32>* Checksums;
 
 	static void ReadFileMap();
-	static void AddToList(Compiler* compiler, Uint32 filenameHash);
+	static void AddToList(hsl::Compiler* compiler, Uint32 filenameHash);
 	static void HandleCompileError(const char* error);
 #endif
 	static void Load();

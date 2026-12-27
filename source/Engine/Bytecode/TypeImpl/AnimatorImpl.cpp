@@ -1,8 +1,6 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
 #include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Bytecode/Types.h>
 #include <Engine/ResourceTypes/ISprite.h>
 #include <Engine/Scene.h>
@@ -124,7 +122,7 @@ AnimatorImpl::AnimatorImpl(ScriptManager* manager) {
 #define GET_ARG(argIndex, argFunction) (ScriptTypes::argFunction(args, argIndex, thread))
 
 Obj* AnimatorImpl::Constructor(VMThread* thread) {
-	return (Obj*)thread->Manager->ImplAnimator->New(new Animator());
+	return (Obj*)GetScriptManager(thread)->ImplAnimator->New(new Animator());
 }
 ObjAnimator* AnimatorImpl::New(Animator* animator) {
 	ObjAnimator* objAnimator = (ObjAnimator*)Manager->NewNativeInstance(sizeof(ObjAnimator));

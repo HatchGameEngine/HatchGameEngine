@@ -6,12 +6,9 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
-#include <Engine/Bytecode/TypeImpl/StreamImpl.h>
+#include <HSL/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/TextureImpl.h>
-#include <Engine/Bytecode/Value.h>
-#include <Engine/Bytecode/ValuePrinter.h>
 #include <Engine/Diagnostics/Clock.h>
 #include <Engine/Error.h>
 #include <Engine/Extensions/Discord.h>
@@ -304,7 +301,7 @@ VMValue Animator_Copy(int argCount, VMValue* args, VMThread* thread) {
 	if (!animator) {
 		return NULL_VAL;
 	}
-	return OBJECT_VAL(thread->Manager->ImplAnimator->New(new Animator(*animator)));
+	return OBJECT_VAL(GetScriptManager(thread)->ImplAnimator->New(new Animator(*animator)));
 }
 /***
  * Animator.CopyFrom
@@ -1755,8 +1752,7 @@ VMValue Application_SetDefaultFont(int argCount, VMValue* args, VMThread* thread
 					fontList.push_back(std::string(filename));
 				}
 				else {
-					thread->ThrowRuntimeError(false,
-						"Expected argument to be of type %s instead of %s.",
+					thread->ThrowRuntimeError("Expected argument to be of type %s instead of %s.",
 						GetObjectTypeString(OBJ_STRING),
 						GetValueTypeString(value));
 				}
@@ -4110,7 +4106,7 @@ VMValue Draw_Texture(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		Graphics::DrawTexture(texture,
 			0,
@@ -4150,7 +4146,7 @@ VMValue Draw_TextureSized(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		Graphics::DrawTexture(texture, 0, 0, texture->Width, texture->Height, x, y, w, h);
 	}
@@ -4186,7 +4182,7 @@ VMValue Draw_TexturePart(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		Graphics::DrawTexture(texture, sx, sy, sw, sh, x, y, sw, sh);
 	}
@@ -4945,7 +4941,7 @@ VMValue Draw_SetShader(int argCount, VMValue* args, VMThread* thread) {
 
 		Graphics::SetUserShader(shader);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 	}
 
 	return NULL_VAL;
@@ -5715,7 +5711,7 @@ VMValue Draw_SetTextureTarget(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		if (texture->Access != TextureAccess_RENDERTARGET) {
 			THROW_ERROR(
@@ -5831,7 +5827,7 @@ VMValue Draw_CopyScreen(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		Graphics::CopyScreen(
 			// source
@@ -6224,7 +6220,7 @@ VMValue Draw3D_Sprite(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -6301,7 +6297,7 @@ VMValue Draw3D_SpritePart(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -6637,7 +6633,7 @@ VMValue Draw3D_SpritePoints(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -9104,7 +9100,7 @@ VMValue Instance_Create(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		obj = (ScriptEntity*)Scene::SpawnObject(objectName, x, y);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -9392,7 +9388,13 @@ VMValue Instance_Copy(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	InstanceImpl::CopyFields(destInstance, srcInstance);
+	Table* destFields = destInstance->Fields;
+
+	destFields->Clear();
+
+	srcInstance->Fields->WithAll([destFields](Uint32 key, VMValue value) -> void {
+		destFields->Put(key, Value::Delink(value));
+	});
 
 	return NULL_VAL;
 }
@@ -11192,7 +11194,7 @@ VMValue Model_GetMaterial(int argCount, VMValue* args, VMThread* thread) {
 	}
 
 	if (material->Object == nullptr) {
-		material->Object = (void*)thread->Manager->ImplMaterial->New((void*)material);
+		material->Object = (void*)GetScriptManager(thread)->ImplMaterial->New((void*)material);
 	}
 
 	return OBJECT_VAL(material->Object);
@@ -12736,7 +12738,7 @@ VMValue Scene_GetProperty(int argCount, VMValue* args, VMThread* thread) {
 	if (!Scene::Properties || !Scene::Properties->Exists(property)) {
 		return NULL_VAL;
 	}
-	return thread->Manager->ValueFromProperty(Scene::Properties->Get(property));
+	return GetScriptManager(thread)->ValueFromProperty(Scene::Properties->Get(property));
 }
 /***
  * Scene.GetPropertyNames
@@ -12877,7 +12879,7 @@ VMValue Scene_GetLayerProperty(int argCount, VMValue* args, VMThread* thread) {
 	int index = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
 	CHECK_SCENE_LAYER_INDEX(index);
-	return thread->Manager->ValueFromProperty(Scene::Layers[index]->PropertyGet(property));
+	return GetScriptManager(thread)->ValueFromProperty(Scene::Layers[index]->PropertyGet(property));
 }
 /***
  * Scene.GetLayerPropertyNames
@@ -14534,7 +14536,7 @@ VMValue Scene_SetLayerShader(int argCount, VMValue* args, VMThread* thread) {
 
 		Scene::Layers[index]->CurrentShader = shader;
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -15809,7 +15811,7 @@ VMValue Serializer_WriteToStream(int argCount, VMValue* args, VMThread* thread) 
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_WRITE_STREAM;
 
-	Serializer serializer(stream->StreamPtr, thread->Manager);
+	Serializer serializer((Stream*)stream->StreamPtr, GetScriptManager(thread));
 	serializer.Store(args[1]);
 
 	return NULL_VAL;
@@ -15826,7 +15828,7 @@ VMValue Serializer_ReadFromStream(int argCount, VMValue* args, VMThread* thread)
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
 
-	Serializer serializer(stream->StreamPtr, thread->Manager);
+	Serializer serializer((Stream*)stream->StreamPtr, GetScriptManager(thread));
 	return serializer.Retrieve();
 }
 // #endregion
@@ -16968,7 +16970,7 @@ VMValue Sprite_GetFrameSheetTexture(int argCount, VMValue* args, VMThread* threa
 	}
 
 	Texture* texture = sprite->Spritesheets[sheetNumber];
-	ObjTexture* textureObj = thread->Manager->ImplTexture->GetTextureObject((void*)texture, false);
+	ObjTexture* textureObj = GetScriptManager(thread)->ImplTexture->GetTextureObject((void*)texture, false);
 	if (textureObj == nullptr) {
 		return NULL_VAL;
 	}
@@ -17506,7 +17508,7 @@ VMValue Stream_FromResource(int argCount, VMValue* args, VMThread* thread) {
 			THROW_ERROR("Could not open resource stream \"%s\"!", filename);
 			return NULL_VAL;
 		}
-		ObjStream* stream = thread->Manager->ImplStream->New((void*)streamPtr, false);
+		ObjStream* stream = thread->Manager->ImplStream->New((hsl::Stream*)streamPtr, false);
 		thread->Manager->Unlock();
 		return OBJECT_VAL(stream);
 	}
@@ -17532,7 +17534,7 @@ VMValue Stream_FromFile(int argCount, VMValue* args, VMThread* thread) {
 			return NULL_VAL;
 		}
 		ObjStream* stream =
-			thread->Manager->ImplStream->New((void*)streamPtr, access == FileStream::WRITE_ACCESS);
+			thread->Manager->ImplStream->New((hsl::Stream*)streamPtr, access == FileStream::WRITE_ACCESS);
 		thread->Manager->Unlock();
 		return OBJECT_VAL(stream);
 	}
@@ -18434,7 +18436,7 @@ VMValue String_FromCodepoints(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		result = StringUtils::FromCodepoints(codepoints);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -18471,7 +18473,7 @@ VMValue Texture_Create(int argCount, VMValue* args, VMThread* thread) {
 	Texture* texture = Graphics::CreateTexture(TextureFormat_NATIVE, TextureAccess_STREAMING, width, height);
 	if (texture) {
 		Obj* objTexture = TextureImpl::Constructor(thread);
-		thread->Manager->RegistryAdd(texture, objTexture);
+		GetScriptManager(thread)->RegistryAdd(texture, objTexture);
 		return OBJECT_VAL(objTexture);
 	}
 
@@ -18892,7 +18894,7 @@ VMValue TileInfo_GetProperty(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	return thread->Manager->ValueFromProperty(properties->Get(property));
+	return GetScriptManager(thread)->ValueFromProperty(properties->Get(property));
 }
 /***
  * TileInfo.PropertyExists
@@ -19884,7 +19886,7 @@ VMValue View_GetDrawTarget(int argCount, VMValue* args, VMThread* thread) {
 	}
 
 	Texture* texture = Scene::Views[view_index].DrawTarget;
-	ObjTexture* textureObj = thread->Manager->ImplTexture->GetTextureObject((void*)texture, true);
+	ObjTexture* textureObj = GetScriptManager(thread)->ImplTexture->GetTextureObject((void*)texture, true);
 	if (textureObj == nullptr) {
 		return NULL_VAL;
 	}
@@ -20316,7 +20318,7 @@ VMValue Window_SetPostProcessingShader(int argCount, VMValue* args, VMThread* th
 
 		Graphics::SetPostProcessShader(shader);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 	}
 
 	return NULL_VAL;

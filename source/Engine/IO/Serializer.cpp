@@ -1,5 +1,4 @@
 #include <Engine/Bytecode/ScriptManager.h>
-#include <Engine/Bytecode/Value.h>
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/IO/Serializer.h>
 #include <Engine/Utilities/StringUtils.h>

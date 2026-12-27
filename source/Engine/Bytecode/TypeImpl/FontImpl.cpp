@@ -1,10 +1,7 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/IO/ResourceStream.h>
-#include <Engine/Bytecode/Value.h>
 #include <Engine/Data/DefaultFonts.h>
 #include <Engine/ResourceTypes/Font.h>
 
@@ -60,7 +57,7 @@ FontImpl::FontImpl(ScriptManager* manager) {
  */
 Obj* FontImpl::Constructor(VMThread* thread) {
 	Font* font = new Font();
-	ObjFont* obj = thread->Manager->ImplFont->New((void*)font);
+	ObjFont* obj = GetScriptManager(thread)->ImplFont->New((void*)font);
 	return (Obj*)obj;
 }
 ObjFont* FontImpl::New(void* fontPtr) {
@@ -519,8 +516,7 @@ VMValue FontImpl::VM_SetPixelCoverageThreshold(int argCount, VMValue* args, VMTh
 	}
 
 	if (threshold < 0.0 || threshold > 1.0) {
-		thread->ThrowRuntimeError(
-			false, "Threshold %f out of range. (0.0 - 1.0)", threshold);
+		thread->ThrowRuntimeError("Threshold %f out of range. (0.0 - 1.0)", threshold);
 		return NULL_VAL;
 	}
 

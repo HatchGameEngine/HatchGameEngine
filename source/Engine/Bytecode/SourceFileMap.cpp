@@ -1,7 +1,6 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/SourceFileMap.h>
 #include <Engine/Diagnostics/Log.h>
-#include <Engine/Exceptions/CompilerErrorException.h>
 #include <Engine/Filesystem/Directory.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/Filesystem/Path.h>
@@ -12,15 +11,14 @@
 #include <Engine/Utilities/StringUtils.h>
 
 #ifdef HSL_COMPILER
-#include <Engine/Bytecode/Compiler.h>
+#include <HSL/Compiler.h>
+#include <HSL/Exceptions/CompilerErrorException.h>
+
+using hsl::Compiler;
 #endif
 
-#ifdef HSL_STANDALONE
-#include <Engine/Bytecode/StandaloneMain.h>
-#else
 #include <Engine/Application.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
-#endif
 
 #define SOURCEFILEMAP_NAME "cache://SourceFileMap.bin"
 
@@ -61,7 +59,6 @@ void SourceFileMap::Load() {
 		return;
 	}
 
-#ifndef HSL_STANDALONE
 	if (ResourceManager::ResourceExists(OBJECTS_HCM_NAME)) {
 		ResourceStream* stream = ResourceStream::New(OBJECTS_HCM_NAME);
 		if (stream) {
@@ -97,7 +94,6 @@ void SourceFileMap::Load() {
 	else {
 		Log::Print(Log::LOG_ERROR, "Could not find ClassMap!");
 	}
-#endif
 
 #if defined(HSL_COMPILER) && !defined(NO_SCRIPT_COMPILING)
 	SourceFileMap::AllowCompilation = true;
@@ -290,7 +286,7 @@ bool SourceFileMap::CheckForUpdate() {
 				try {
 					didCompile = compiler->Compile(scriptFilename, source, memStream);
 				}
-				catch (const CompilerErrorException& error) {
+				catch (const hsl::CompilerErrorException& error) {
 					compiler->ShowWarnings();
 
 					HandleCompileError(error.what());
@@ -379,7 +375,6 @@ bool SourceFileMap::CheckForUpdate() {
 void SourceFileMap::HandleCompileError(const char* error) {
 	Log::Print(Log::LOG_ERROR, error);
 
-#ifndef HSL_STANDALONE
 	const SDL_MessageBoxButtonData buttons[] = {
 		{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Exit"},
 	};
@@ -399,9 +394,6 @@ void SourceFileMap::HandleCompileError(const char* error) {
 
 	Application::Cleanup();
 	exit(-1);
-#else
-	StandaloneExit(std::string(error));
-#endif
 }
 void SourceFileMap::AddToList(Compiler* compiler, Uint32 filenameHash) {
 	for (size_t h = 0; h < compiler->ClassHashList.size(); h++) {

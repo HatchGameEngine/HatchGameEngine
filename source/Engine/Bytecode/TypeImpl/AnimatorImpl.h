@@ -2,7 +2,6 @@
 #define ENGINE_BYTECODE_TYPEIMPL_ANIMATORIMPL_H
 
 #include <Engine/Bytecode/Types.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Sprites/Animation.h>
 
 #define CLASS_ANIMATOR "Animator"

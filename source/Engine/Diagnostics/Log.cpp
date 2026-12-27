@@ -2,14 +2,6 @@
 #include <Engine/Filesystem/Path.h>
 #include <Engine/Includes/Standard.h>
 
-#ifdef HSL_STANDALONE
-#include <Engine/Bytecode/StandaloneMain.h>
-#endif
-
-#ifdef HSL_LIBRARY
-#include <Engine/Bytecode/API.h>
-#endif
-
 #ifdef WIN32
 #include <windows.h>
 #endif
@@ -63,16 +55,6 @@ void Log::OpenFile(const char* filename) {
 		File = nullptr;
 	}
 
-#ifdef HSL_STANDALONE
-	File = fopen(filename, "w");
-
-	if (!File) {
-		Log::Print(Log::LOG_ERROR, "Couldn't open log file '%s' for writing!", filename);
-#ifndef HSL_LIBRARY
-		StandaloneExit("Couldn't open log file");
-#endif
-	}
-#else
 	std::string pathToLogFile;
 	bool pathIsValid;
 
@@ -99,7 +81,6 @@ void Log::OpenFile(const char* filename) {
 		Log::Print(Log::LOG_ERROR, "Couldn't open log file '%s' for writing!", logFilename);
 		WriteToFile = false;
 	}
-#endif
 }
 
 bool Log::IsLoggingToFile() {
@@ -347,31 +328,6 @@ void Log::PrintSimple(const char* format, ...) {
 }
 
 void Log::HandleCallback(int sev, const char* text) {
-#ifdef HSL_LIBRARY
-	switch (sev) {
-	case LOG_VERBOSE:
-		sev = HSL_LOG_VERBOSE;
-		break;
-	case LOG_INFO:
-		sev = HSL_LOG_INFO;
-		break;
-	case LOG_WARN:
-		sev = HSL_LOG_WARN;
-		break;
-	case LOG_ERROR:
-		sev = HSL_LOG_ERROR;
-		break;
-	case LOG_FATAL:
-		sev = HSL_LOG_FATAL;
-		break;
-	case LOG_IMPORTANT:
-		sev = HSL_LOG_IMPORTANT;
-		break;
-	case LOG_API:
-		sev = HSL_LOG_API;
-		break;
-	}
-#endif
 
 	Log::Callback(sev, text);
 }

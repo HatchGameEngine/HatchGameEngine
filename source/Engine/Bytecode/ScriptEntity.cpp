@@ -1,10 +1,8 @@
 #include <Engine/Application.h>
-#include <Engine/Bytecode/GarbageCollector.h>
+#include <HSL/GarbageCollector.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/TypeImpl/EntityImpl.h>
-#include <Engine/Bytecode/Value.h>
-#include <Engine/Bytecode/VMThread.h>
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/Scene.h>
 
@@ -51,7 +49,7 @@ Entity* ScriptEntity::SpawnNamed(void* managerPtr, const char* objectName) {
 bool ScriptEntity::SpawnForClass(void* managerPtr, ScriptEntity* entity, const char* objectName) {
 	ScriptManager* manager = (ScriptManager*)managerPtr;
 
-	ObjClass* klass = manager->GetClass(objectName);
+	ObjClass* klass = manager->GetObjectClass(objectName);
 	if (!klass) {
 		return false;
 	}
@@ -759,7 +757,7 @@ void ScriptEntity::LinkFields() {
 // This copies Entity's methods into the instance's fields.
 // If there is a method in the class with the same name, it's not copied.
 void ScriptEntity::AddEntityClassMethods() {
-	HashMap<VMValue>* srcMethods = Manager->ImplEntity->Class->Methods;
+	Table* srcMethods = Manager->ImplEntity->Class->Methods;
 
 	srcMethods->WithAll([this](Uint32 methodHash, VMValue value) -> void {
 		if (!Manager->ClassHasMethod(Instance->Object.Class, methodHash)) {
@@ -872,7 +870,7 @@ bool ScriptEntity::ChangeClass(const char* className) {
 		return false;
 	}
 
-	ObjClass* newClass = Manager->GetClass(className);
+	ObjClass* newClass = Manager->GetObjectClass(className);
 	if (!newClass) {
 		return false;
 	}

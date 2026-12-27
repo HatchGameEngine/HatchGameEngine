@@ -2,7 +2,6 @@
 #define ENGINE_BYTECODE_TYPEIMPL_FONTIMPL_H
 
 #include <Engine/Bytecode/Types.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 
 #define CLASS_FONT "Font"
 

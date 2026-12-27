@@ -1,9 +1,6 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/TextureImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
-#include <Engine/Bytecode/Value.h>
 
 /***
 * \class Texture
@@ -71,7 +68,7 @@ TextureImpl::TextureImpl(ScriptManager* manager) {
 	(argIndex < argCount ? GET_ARG(argIndex, argFunction) : argDefault)
 
 Obj* TextureImpl::Constructor(VMThread* thread) {
-	return thread->Manager->ImplTexture->Allocate();
+	return GetScriptManager(thread)->ImplTexture->Allocate();
 }
 Obj* TextureImpl::Allocate() {
 	ObjTexture* texture = (ObjTexture*)Manager->NewNativeInstance(sizeof(ObjTexture));
@@ -500,7 +497,7 @@ VMValue TextureImpl::VM_Initializer(int argCount, VMValue* args, VMThread* threa
 		return NULL_VAL;
 	}
 
-	thread->Manager->RegistryAdd(texture, (Obj*)objTexture);
+	GetScriptManager(thread)->RegistryAdd(texture, (Obj*)objTexture);
 
 	if (srcTexture) {
 		if (doIndexedConversion) {
@@ -557,10 +554,9 @@ void TextureImpl::Dispose(Obj* object) {
 
 bool TextureImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMThread* thread) {
 	ObjTexture* objTexture = (ObjTexture*)object;
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 	if (texture == nullptr) {
-		thread->ThrowRuntimeError(
-			false, "Texture is no longer valid!");
+		thread->ThrowRuntimeError("Texture is no longer valid!");
 		return false;
 	}
 
@@ -594,18 +590,16 @@ bool TextureImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMTh
 
 bool TextureImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, VMThread* thread) {
 	ObjTexture* objTexture = (ObjTexture*)object;
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 	if (texture == nullptr) {
-		thread->ThrowRuntimeError(
-			false, "Texture is no longer valid!");
+		thread->ThrowRuntimeError("Texture is no longer valid!");
 		return false;
 	}
 
 #define CHECK_CANNOT_MODIFY(name) \
 	{ \
 		if (hash == Hash_##name) { \
-			thread->ThrowRuntimeError( \
-				false, "Field \"" #name "\" cannot be written to!"); \
+			thread->ThrowRuntimeError("Field \"" #name "\" cannot be written to!"); \
 			return true; \
 		} \
 	}
@@ -621,19 +615,19 @@ bool TextureImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, VMThre
 }
 
 void* TextureImpl::GetTexture(ObjTexture* object) {
-	return Manager->RegistryGet((Obj*)object);
+	return ((ScriptManager*)Manager)->RegistryGet((Obj*)object);
 }
 ObjTexture* TextureImpl::GetTextureObject(void* texture, bool isViewTexture) {
 	if (texture == nullptr) {
 		return nullptr;
 	}
 
-	Obj* obj = Manager->RegistryGet(texture);
+	Obj* obj = ((ScriptManager*)Manager)->RegistryGet(texture);
 	if (obj != nullptr) {
 		return (ObjTexture*)obj;
 	}
 
-	obj = Manager->RegistryAdd(texture, Allocate());
+	obj = ((ScriptManager*)Manager)->RegistryAdd(texture, Allocate());
 
 	ObjTexture* textureObj = (ObjTexture*)obj;
 	textureObj->IsViewTexture = isViewTexture;
@@ -665,7 +659,7 @@ VMValue TextureImpl::VM_SetSize(int argCount, VMValue* args, VMThread* thread) {
 	int width = GET_ARG(1, GetInteger);
 	int height = GET_ARG(2, GetInteger);
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 	CHECK_EXISTS(texture);
 
 	if (objTexture->IsViewTexture) {
@@ -707,7 +701,7 @@ VMValue TextureImpl::VM_Scale(int argCount, VMValue* args, VMThread* thread) {
 	int width = GET_ARG(1, GetInteger);
 	int height = GET_ARG(2, GetInteger);
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 	CHECK_EXISTS(texture);
 
 	if (objTexture->IsViewTexture) {
@@ -766,7 +760,7 @@ VMValue TextureImpl::VM_GetPixel(int argCount, VMValue* args, VMThread* thread) 
 	int x = GET_ARG(1, GetInteger);
 	int y = GET_ARG(2, GetInteger);
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 	CHECK_EXISTS(texture);
 
 	if (texture->Access == TextureAccess_RENDERTARGET) {
@@ -813,7 +807,7 @@ VMValue TextureImpl::VM_GetPixelData(int argCount, VMValue* args, VMThread* thre
 	int y = GET_ARG_OPT(2, GetInteger, 0);
 	int width, height;
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 	CHECK_EXISTS(texture);
 
 	if (texture->Access == TextureAccess_RENDERTARGET) {
@@ -900,7 +894,7 @@ VMValue TextureImpl::VM_SetPixel(int argCount, VMValue* args, VMThread* thread) 
 
 	char errorString[128];
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 	CHECK_EXISTS(texture);
 	CHECK_NOT_TRYING_TO_UPDATE(objTexture);
 
@@ -1054,7 +1048,7 @@ VMValue TextureImpl::VM_CopyPixels(int argCount, VMValue* args, VMThread* thread
 
 	char errorString[128];
 
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 	CHECK_EXISTS(texture);
 	CHECK_NOT_TRYING_TO_UPDATE(objTexture);
 
@@ -1651,7 +1645,7 @@ VMValue TextureImpl::VM_Apply(int argCount, VMValue* args, VMThread* thread) {
 	ScriptManager::CheckArgCount(argCount, 1, thread);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 
 	CHECK_EXISTS(texture);
 	CHECK_NOT_TRYING_TO_UPDATE(objTexture);
@@ -1669,7 +1663,7 @@ VMValue TextureImpl::VM_Delete(int argCount, VMValue* args, VMThread* thread) {
 	ScriptManager::CheckArgCount(argCount, 1, thread);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
-	Texture* texture = (Texture*)thread->Manager->ImplTexture->GetTexture(objTexture);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
 
 	CHECK_EXISTS(texture);
 

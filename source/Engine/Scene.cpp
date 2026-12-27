@@ -2439,7 +2439,7 @@ ObjectList* Scene::NewObjectList(const char* objectName) {
 
 	// The above must have loaded the given scripted class if there is one.
 	// If there is still no class, then it doesn't exist natively or script-side.
-	if (!manager->GetClass(objectName)) {
+	if (!manager->GetObjectClass(objectName)) {
 		return nullptr;
 	}
 #endif

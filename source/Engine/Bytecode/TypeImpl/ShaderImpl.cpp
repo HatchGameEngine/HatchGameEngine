@@ -1,10 +1,7 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/IO/ResourceStream.h>
-#include <Engine/Bytecode/Value.h>
 #include <Engine/Graphics.h>
 #include <Engine/Rendering/Shader.h>
 
@@ -62,7 +59,7 @@ Obj* ShaderImpl::Constructor(VMThread* thread) {
 		throw ScriptException("Could not create shader!");
 	}
 
-	ObjShader* obj = thread->Manager->ImplShader->New((void*)shader);
+	ObjShader* obj = GetScriptManager(thread)->ImplShader->New((void*)shader);
 	shader->Object = (void*)obj;
 	return (Obj*)obj;
 }

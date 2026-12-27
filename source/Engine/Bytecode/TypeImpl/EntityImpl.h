@@ -2,7 +2,6 @@
 #define ENGINE_BYTECODE_TYPEIMPL_ENTITYIMPL_H
 
 #include <Engine/Bytecode/Types.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 
 #define ENTITY_NATIVE_FN_LIST \
 	ENTITY_NATIVE_FN(SetAnimation) \

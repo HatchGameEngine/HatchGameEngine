@@ -1,10 +1,7 @@
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/StandardLibrary.h>
 #include <Engine/Bytecode/TypeImpl/EntityImpl.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Bytecode/Types.h>
-#include <Engine/Bytecode/Value.h>
 
 /***
 * \class Entity
@@ -53,7 +50,7 @@ Obj* EntityImpl::New(ObjClass* klass) {
 	return (Obj*)entity;
 }
 
-#define IS_FIELD(fieldName) (hash == thread->Manager->ImplEntity->Hash_##fieldName)
+#define IS_FIELD(fieldName) (hash == GetScriptManager(thread)->ImplEntity->Hash_##fieldName)
 
 bool EntityImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMThread* thread) {
 	ObjEntity* objEntity = (ObjEntity*)object;
@@ -129,7 +126,7 @@ bool EntityImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, VMThrea
 #undef IS_FIELD
 
 // Events/methods called from VM
-#define GET_ARG(argIndex, argFunction) (thread->Manager->argFunction(args, argIndex, thread))
+#define GET_ARG(argIndex, argFunction) (GetScriptManager(thread)->argFunction(args, argIndex, thread))
 #define GET_ARG_OPT(argIndex, argFunction, argDefault) \
 	(argIndex < argCount ? GET_ARG(argIndex, argFunction) : argDefault)
 #define GET_ENTITY(argIndex) (GetScriptEntity(args, argIndex, thread))
@@ -163,26 +160,22 @@ VMValue EntityImpl::VM_SetAnimation(int argCount, VMValue* args, VMThread* threa
 
 	ResourceType* resource = Scene::GetSpriteResource(self->Sprite);
 	if (!resource) {
-		thread->ThrowRuntimeError(
-			false, "Sprite is not set!", animation);
+		thread->ThrowRuntimeError("Sprite is not set!", animation);
 		return NULL_VAL;
 	}
 
 	ISprite* sprite = resource->AsSprite;
 	if (!sprite) {
-		thread->ThrowRuntimeError(
-			false, "Sprite is not set!", animation);
+		thread->ThrowRuntimeError("Sprite is not set!", animation);
 		return NULL_VAL;
 	}
 
 	if (!(animation >= 0 && (size_t)animation < sprite->Animations.size())) {
-		thread->ThrowRuntimeError(
-			false, "Animation %d is not in bounds of sprite.", animation);
+		thread->ThrowRuntimeError("Animation %d is not in bounds of sprite.", animation);
 		return NULL_VAL;
 	}
 	if (!(frame >= 0 && (size_t)frame < sprite->Animations[animation].Frames.size())) {
-		thread->ThrowRuntimeError(
-			false, "Frame %d is not in bounds of animation %d.", frame, animation);
+		thread->ThrowRuntimeError("Frame %d is not in bounds of animation %d.", frame, animation);
 		return NULL_VAL;
 	}
 
@@ -208,26 +201,22 @@ VMValue EntityImpl::VM_ResetAnimation(int argCount, VMValue* args, VMThread* thr
 
 	ResourceType* resource = Scene::GetSpriteResource(self->Sprite);
 	if (!resource) {
-		thread->ThrowRuntimeError(
-			false, "Sprite %d does not exist!", self->Sprite);
+		thread->ThrowRuntimeError("Sprite %d does not exist!", self->Sprite);
 		return NULL_VAL;
 	}
 
 	ISprite* sprite = resource->AsSprite;
 	if (!sprite) {
-		thread->ThrowRuntimeError(
-			false, "Sprite %d does not exist!", self->Sprite);
+		thread->ThrowRuntimeError("Sprite %d does not exist!", self->Sprite);
 		return NULL_VAL;
 	}
 
 	if (!(animation >= 0 && (Uint32)animation < sprite->Animations.size())) {
-		thread->ThrowRuntimeError(
-			false, "Animation %d is not in bounds of sprite.", animation);
+		thread->ThrowRuntimeError("Animation %d is not in bounds of sprite.", animation);
 		return NULL_VAL;
 	}
 	if (!(frame >= 0 && (Uint32)frame < sprite->Animations[animation].Frames.size())) {
-		thread->ThrowRuntimeError(
-			false, "Frame %d is not in bounds of animation %d.", frame, animation);
+		thread->ThrowRuntimeError("Frame %d is not in bounds of animation %d.", frame, animation);
 		return NULL_VAL;
 	}
 
@@ -491,13 +480,11 @@ VMValue EntityImpl::VM_GetHitboxFromSprite(int argCount, VMValue* args, VMThread
 	}
 
 	if (!(animationID > -1 && (size_t)animationID < sprite->Animations.size())) {
-		thread->ThrowRuntimeError(
-			false, "Animation %d is not in bounds of sprite.", animationID);
+		thread->ThrowRuntimeError("Animation %d is not in bounds of sprite.", animationID);
 		return NULL_VAL;
 	}
 	if (!(frameID > -1 && (size_t)frameID < sprite->Animations[animationID].Frames.size())) {
-		thread->ThrowRuntimeError(
-			false, "Frame %d is not in bounds of animation %d.", frameID, animationID);
+		thread->ThrowRuntimeError("Frame %d is not in bounds of animation %d.", frameID, animationID);
 		return NULL_VAL;
 	}
 
@@ -519,8 +506,7 @@ VMValue EntityImpl::VM_GetHitboxFromSprite(int argCount, VMValue* args, VMThread
 				hitboxID = boxIndex;
 			}
 			else {
-				thread->ThrowRuntimeError(false,
-					"No hitbox named \"%s\" in frame %d of animation %d.",
+				thread->ThrowRuntimeError("No hitbox named \"%s\" in frame %d of animation %d.",
 					name,
 					frameID,
 					animationID);
@@ -572,14 +558,12 @@ VMValue EntityImpl::VM_ReturnHitbox(int argCount, VMValue* args, VMThread* threa
 
 	if (argCount <= 2) {
 		if (self->Sprite < 0 || self->Sprite >= (int)Scene::SpriteList.size()) {
-			thread->ThrowRuntimeError(
-				false, "Sprite index \"%d\" outside bounds of list.", self->Sprite);
+			thread->ThrowRuntimeError("Sprite index \"%d\" outside bounds of list.", self->Sprite);
 			return NULL_VAL;
 		}
 
 		if (!Scene::SpriteList[self->Sprite]) {
-			thread->ThrowRuntimeError(
-				false, "Sprite %d does not exist!", self->Sprite);
+			thread->ThrowRuntimeError("Sprite %d does not exist!", self->Sprite);
 			return NULL_VAL;
 		}
 
@@ -597,19 +581,16 @@ VMValue EntityImpl::VM_ReturnHitbox(int argCount, VMValue* args, VMThread* threa
 	}
 
 	if (!sprite) {
-		thread->ThrowRuntimeError(
-			false, "Sprite %d does not exist!", self->Sprite);
+		thread->ThrowRuntimeError("Sprite %d does not exist!", self->Sprite);
 		return NULL_VAL;
 	}
 
 	if (!(animationID >= 0 && (Uint32)animationID < sprite->Animations.size())) {
-		thread->ThrowRuntimeError(
-			false, "Animation %d is not in bounds of sprite.", animationID);
+		thread->ThrowRuntimeError("Animation %d is not in bounds of sprite.", animationID);
 		return NULL_VAL;
 	}
 	if (!(frameID >= 0 && (Uint32)frameID < sprite->Animations[animationID].Frames.size())) {
-		thread->ThrowRuntimeError(
-			false, "Frame %d is not in bounds of animation %d.", frameID, animationID);
+		thread->ThrowRuntimeError("Frame %d is not in bounds of animation %d.", frameID, animationID);
 		return NULL_VAL;
 	}
 
@@ -631,8 +612,7 @@ VMValue EntityImpl::VM_ReturnHitbox(int argCount, VMValue* args, VMThread* threa
 				hitboxID = boxIndex;
 			}
 			else {
-				thread->ThrowRuntimeError(false,
-					"No hitbox named \"%s\" in frame %d of animation %d.",
+				thread->ThrowRuntimeError("No hitbox named \"%s\" in frame %d of animation %d.",
 					name,
 					frameID,
 					animationID);
@@ -644,15 +624,13 @@ VMValue EntityImpl::VM_ReturnHitbox(int argCount, VMValue* args, VMThread* threa
 	}
 
 	if (frame.Boxes.size() == 0) {
-		thread->ThrowRuntimeError(false,
-			"Frame %d of animation %d contains no hitboxes.",
+		thread->ThrowRuntimeError("Frame %d of animation %d contains no hitboxes.",
 			frameID,
 			animationID);
 		return NULL_VAL;
 	}
 	else if (!(hitboxID > -1 && (size_t)hitboxID < frame.Boxes.size())) {
-		thread->ThrowRuntimeError(false,
-			"Hitbox %d is not in bounds of frame %d of animation %d.",
+		thread->ThrowRuntimeError("Hitbox %d is not in bounds of frame %d of animation %d.",
 			hitboxID,
 			frameID,
 			animationID);
@@ -751,7 +729,7 @@ VMValue EntityImpl::VM_PropertyGet(int argCount, VMValue* args, VMThread* thread
 	ScriptEntity* self = GET_ENTITY(0);
 	char* property = GET_ARG(1, GetString);
 	if (self && self->Properties && self->Properties->Exists(property)) {
-		return thread->Manager->ValueFromProperty(self->Properties->Get(property));
+		return GetScriptManager(thread)->ValueFromProperty(self->Properties->Get(property));
 	}
 	return NULL_VAL;
 }
@@ -845,8 +823,7 @@ VMValue EntityImpl::VM_AddToDrawGroup(int argCount, VMValue* args, VMThread* thr
 	}
 	int drawGroup = GET_ARG(1, GetInteger);
 	if (drawGroup < 0 || drawGroup >= MAX_PRIORITY_PER_LAYER) {
-		thread->ThrowRuntimeError(false,
-			"Draw group %d out of range. (0 - %d)",
+		thread->ThrowRuntimeError("Draw group %d out of range. (0 - %d)",
 			drawGroup,
 			MAX_PRIORITY_PER_LAYER - 1);
 		return NULL_VAL;
@@ -872,8 +849,7 @@ VMValue EntityImpl::VM_IsInDrawGroup(int argCount, VMValue* args, VMThread* thre
 	}
 	int drawGroup = GET_ARG(1, GetInteger);
 	if (drawGroup < 0 || drawGroup >= MAX_PRIORITY_PER_LAYER) {
-		thread->ThrowRuntimeError(false,
-			"Draw group %d out of range. (0 - %d)",
+		thread->ThrowRuntimeError("Draw group %d out of range. (0 - %d)",
 			drawGroup,
 			MAX_PRIORITY_PER_LAYER - 1);
 		return NULL_VAL;
@@ -898,8 +874,7 @@ VMValue EntityImpl::VM_RemoveFromDrawGroup(int argCount, VMValue* args, VMThread
 	}
 	int drawGroup = GET_ARG(1, GetInteger);
 	if (drawGroup < 0 || drawGroup >= MAX_PRIORITY_PER_LAYER) {
-		thread->ThrowRuntimeError(false,
-			"Draw group %d out of range. (0 - %d)",
+		thread->ThrowRuntimeError("Draw group %d out of range. (0 - %d)",
 			drawGroup,
 			MAX_PRIORITY_PER_LAYER - 1);
 		return NULL_VAL;

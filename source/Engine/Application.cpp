@@ -1,12 +1,9 @@
 #include <Engine/Application.h>
 #include <Engine/Graphics.h>
 
-#include <Engine/Bytecode/Bytecode.h>
-#include <Engine/Bytecode/GarbageCollector.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/SourceFileMap.h>
-#include <Engine/Bytecode/VMThreadDebugger.h>
 #include <Engine/Data/DefaultFonts.h>
 #include <Engine/Diagnostics/Clock.h>
 #include <Engine/Diagnostics/Log.h>
@@ -28,6 +25,14 @@
 
 #include <Engine/Media/MediaPlayer.h>
 #include <Engine/Media/MediaSource.h>
+
+#ifdef HSL_COMPILER
+#include <HSL/Compiler.h>
+#endif
+#include <HSL/GarbageCollector.h>
+#include <HSL/VMThreadDebugger.h>
+#include <Utilities/Log.h>
+#include <Utilities/Memory.h>
 
 #ifdef IOS
 extern "C" {
@@ -191,6 +196,9 @@ void Application::Init(int argc, char* args[]) {
 	Application::MakeEngineVersion();
 
 	Log::Init();
+
+	// Make the hsl library allocate memory the same way the engine does
+	hsl::Memory::SetFunctions({Memory::Malloc, Memory::Calloc, Memory::Realloc, Memory::Free});
 
 #if 0
 	MemoryPools::Init();
@@ -416,13 +424,81 @@ size_t Application::ProcessCommandLineOption(std::string arg, size_t i) {
 	return i;
 }
 
-void Application::InitScripting() {
-	Bytecode::MakeOpcodeInfo();
+static void HandleScriptLog(int level, const char* text) {
+	int sev = Log::LOG_INFO;
 
-	SourceFileMap::Init();
+	switch (level) {
+	case HSL_LOG_VERBOSE:
+		sev = Log::LOG_VERBOSE;
+		break;
+	case HSL_LOG_WARN:
+		sev = Log::LOG_WARN;
+		break;
+	case HSL_LOG_ERROR:
+		sev = Log::LOG_ERROR;
+		break;
+	case HSL_LOG_IMPORTANT:
+		sev = Log::LOG_IMPORTANT;
+		break;
+	case HSL_LOG_FATAL:
+		sev = Log::LOG_FATAL;
+		break;
+	case HSL_LOG_API:
+		sev = Log::LOG_API;
+		break;
+	}
+
+	Log::Print(sev, "%s", text);
+}
+static void HandleScriptSimpleLog(const char* text) {
+	Log::PrintSimple("%s", text);
+}
 
 #ifdef HSL_COMPILER
-	Compiler::Init();
+void Application::InitScriptCompiler() {
+	hsl::CompilerSettings& settings = hsl::Compiler::Settings;
+
+#ifdef DEVELOPER_MODE
+	bool writeDebugInfo = true;
+	bool writeSourceFilename = true;
+#else
+	bool writeDebugInfo = false;
+	bool writeSourceFilename = false;
+#endif
+
+#define GET_SETTING(name, var, def) \
+	var = def; \
+	Application::Settings->GetBool("compiler", name, &var)
+
+	GET_SETTING("log", hsl::Compiler::DoLogging, true);
+	GET_SETTING("showWarnings", settings.ShowWarnings, true);
+	GET_SETTING("warnUnusedVariables", settings.WarnUnusedVariables, true);
+	GET_SETTING("warnConstVariables", settings.WarnConstVariables, true);
+	GET_SETTING("warnShadowedVariables", settings.WarnShadowedVariables, true);
+	GET_SETTING("warnUnreachable", settings.WarnUnreachable, true);
+	GET_SETTING("warnDivideByZero", settings.WarnDivideByZero, true);
+	GET_SETTING("warnModuloByZero", settings.WarnModuloByZero, true);
+	GET_SETTING("warnEnumerationTypeChange", settings.WarnEnumerationTypeChange, true);
+
+	GET_SETTING("writeDebugInfo", settings.WriteDebugInfo, writeDebugInfo);
+	GET_SETTING("writeSourceFilename", settings.WriteSourceFilename, writeSourceFilename);
+	GET_SETTING("optimizations", settings.DoOptimizations, true);
+
+#undef GET_SETTING
+
+	Application::Settings->GetBool("dev", "debugCompiler", &settings.PrintChunks);
+}
+#endif
+void Application::InitScripting() {
+	SourceFileMap::Init();
+
+	hsl_init();
+	hsl_set_scripts_directory(SCRIPTS_DIRECTORY_NAME);
+	hsl_set_log_callback(HandleScriptLog);
+	hsl::Log::SetSimpleCallback(HandleScriptSimpleLog);
+
+#ifdef HSL_COMPILER
+	InitScriptCompiler();
 #endif
 
 	ScriptManager::Init();
@@ -432,11 +508,7 @@ void Application::InitScripting() {
 	GlobalScriptManager->LinkStandardLibrary();
 
 #ifdef HSL_COMPILER
-	Compiler::GetStandardConstants(GlobalScriptManager);
-#endif
-
-#ifdef VM_DEBUG
-	VMThreadDebugger::Initialize();
+	hsl::Compiler::GetStandardConstants(GlobalScriptManager);
 #endif
 
 	if (SourceFileMap::CheckForUpdate()) {
@@ -2177,7 +2249,7 @@ void Application::MainLoop() {
 
 #ifdef VM_DEBUG
 	if (ToggleDebugger && GlobalScriptManager->ThreadCount > 0) {
-		VMThreadDebugger* debugger;
+		hsl::VMThreadDebugger* debugger;
 		bool wasInterrupted;
 
 		printf("Entering debugger.\n");
@@ -2189,7 +2261,7 @@ void Application::MainLoop() {
 			AudioManager::SetInterrupted(true);
 		}
 
-		debugger = new VMThreadDebugger(&GlobalScriptManager->Threads[0]);
+		debugger = new hsl::VMThreadDebugger(&GlobalScriptManager->Threads[0]);
 		debugger->Enter();
 		debugger->MainLoop();
 		debugger->Exit();
@@ -2303,18 +2375,9 @@ void Application::TerminateScripting() {
 	}
 
 	SourceFileMap::Dispose();
-#ifdef HSL_COMPILER
-	Compiler::Dispose();
-#endif
-#ifdef VM_DEBUG
-	VMThreadDebugger::Dispose();
-#endif
-	Bytecode::FreeOpcodeInfo();
+	hsl_finish();
 
 	ScriptManager::LoadAllClasses = false;
-#ifdef VM_DEBUG
-	ScriptManager::BreakpointsEnabled = false;
-#endif
 }
 
 static char* ParseGameConfigText(XMLNode* parent, const char* option) {

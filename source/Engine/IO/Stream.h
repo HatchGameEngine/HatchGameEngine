@@ -4,7 +4,10 @@
 #include <Engine/Diagnostics/Memory.h>
 #include <Engine/Includes/Standard.h>
 
-class Stream {
+#include <IO/Stream.h>
+
+// Derives from the hsl library's stream so that the engine's streams can be used with it
+class Stream : public hsl::Stream {
 public:
 	// This abstraction makes reading and writing separate properties
 	// since a stream may or may not be bidirectional.
