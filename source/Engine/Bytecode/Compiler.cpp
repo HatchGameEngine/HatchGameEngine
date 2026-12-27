@@ -5150,7 +5150,7 @@ void Compiler::AddBreakpointsToChunk(Chunk* chunk) {
 		chunk->Breakpoints[i] = Breakpoints[i];
 	}
 }
-// This removes any unused constants.
+// This removes any constants that aren't used by the code or by a 'const' variable.
 void Compiler::RebuildConstantsList() {
 	Chunk* chunk = CurrentChunk();
 	size_t numConstants = chunk->Constants->size();
@@ -5169,10 +5169,30 @@ void Compiler::RebuildConstantsList() {
 		offset += Bytecode::GetTotalOpcodeSize(opcode);
 	}
 
+	// The debugger uses these to find the values of 'const' variables
+	std::vector<std::pair<Uint32*, VMValue>> localToValue;
+	std::vector<ChunkLocal>* localLists[] = { chunk->Locals, chunk->ModuleLocals };
+	for (std::vector<ChunkLocal>* locals : localLists) {
+		if (locals == nullptr) {
+			continue;
+		}
+
+		for (size_t i = 0; i < locals->size(); i++) {
+			ChunkLocal& local = (*locals)[i];
+            
+			if (local.Constant && local.Index < numConstants) {
+				localToValue.push_back({&local.Index, (*chunk->Constants)[local.Index]});
+			}
+		}
+	}
+
 	chunk->Constants->clear();
 
 	for (auto it = constantToValue.begin(); it != constantToValue.end(); it++) {
 		*it->first = GetConstantIndex(it->second);
+	}
+	for (size_t i = 0; i < localToValue.size(); i++) {
+		*localToValue[i].first = GetConstantIndex(localToValue[i].second);
 	}
 }
 
