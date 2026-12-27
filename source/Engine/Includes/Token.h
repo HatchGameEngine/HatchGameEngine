@@ -1,6 +1,8 @@
 #ifndef ENGINE_TOKEN_H
 #define ENGINE_TOKEN_H
 
+#include <Engine/Includes/Standard.h>
+
 struct Token {
 	int Type;
 	char* Start;
