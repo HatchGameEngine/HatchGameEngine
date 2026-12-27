@@ -1610,7 +1610,7 @@ void Compiler::CheckLocalUnusedOrUnset(Local& local) {
 	if (!local.Resolved) {
 		UnusedVariables->push_back(local);
 	}
-	if (local.ConstantVal.Type != VAL_ERROR && !local.WasSet) {
+	else if (local.ConstantVal.Type != VAL_ERROR && !local.WasSet) {
 		UnsetVariables->push_back(local);
 	}
 }
