@@ -1483,15 +1483,27 @@ void Scene::SetupViewMatrices(View* currentView, float viewX, float viewY, float
 
 	Matrix4x4::Copy(Graphics::ViewMatrix, currentView->ViewMatrix);
 
+	Scene::SetupViewProjection(currentView);
+}
+
+void Scene::SetupViewProjection(View* currentView) {
+	if (currentView->UsePerspective) {
+		Graphics::UpdatePerspective(currentView->FOV,
+			currentView->Width / currentView->Height,
+			currentView->NearPlane,
+			currentView->FarPlane);
+	}
+	else if (currentView->UseDrawTarget || currentView->Software) {
+		Graphics::UpdateOrtho(currentView->Width, currentView->Height);
+	}
+	else {
+		Graphics::UpdateOrthoFlipped(currentView->Width, currentView->Height);
+	}
+
 	Graphics::UpdateProjectionMatrix();
 }
 
 void Scene::SetupView2D(View* currentView, float viewX, float viewY, float viewZ) {
-	Graphics::UpdateOrtho(currentView->Width, currentView->Height);
-	if (!(currentView->UseDrawTarget || currentView->Software)) {
-		Graphics::UpdateOrthoFlipped(currentView->Width, currentView->Height);
-	}
-
 	// Scale
 	bool isScaled = currentView->IsScaled();
 	if (isScaled) {
@@ -1552,11 +1564,6 @@ void Scene::SetupView2D(View* currentView, float viewX, float viewY, float viewZ
 }
 
 void Scene::SetupView3D(View* currentView, float viewX, float viewY, float viewZ) {
-	Graphics::UpdatePerspective(currentView->FOV,
-		currentView->Width / currentView->Height,
-		currentView->NearPlane,
-		currentView->FarPlane);
-
 	// Scale
 	Matrix4x4::Scale(currentView->ViewMatrix,
 		currentView->ViewMatrix,
