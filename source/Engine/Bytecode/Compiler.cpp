@@ -2361,7 +2361,9 @@ void Compiler::GetContinueStatement() {
 	ContinueStatement stmt;
 	stmt.Position = EmitJump(OP_JUMP);
 	stmt.Location = parser.Previous;
-	ContinueJumpListStack.top()->push_back(stmt);
+	if (!DoNotEmit) {
+		ContinueJumpListStack.top()->push_back(stmt);
+	}
 
 	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after continue.");
 }
@@ -2878,7 +2880,9 @@ void Compiler::GetBreakStatement() {
 	PopToScope(BreakScopeStack.top());
 
 	int jump = EmitJump(OP_JUMP);
-	BreakJumpListStack.top()->push_back(jump);
+	if (!DoNotEmit) {
+		BreakJumpListStack.top()->push_back(jump);
+	}
 
 	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after break.");
 }
