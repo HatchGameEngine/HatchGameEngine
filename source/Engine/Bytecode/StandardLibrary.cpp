@@ -14223,22 +14223,6 @@ VMValue Scene_SetDebugMode(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
- * Scene.SetCollisionVariables
- * \desc Sets the tile collision variables used by entity movement.
- * \param minDistance (decimal): Minimum distance a sensor must move before it's allowed to snap past its previous position. (Default: 14.0)
- * \param lowTolerance (integer): Collision tolerance when moving slowly on flat ground. (Default: 8)
- * \param highTolerance (integer): Collision tolerance at all other times. (Default: 15)
- * \param floorAngleTolerance (integer): Maximum angle difference allowed when staying on floors. (Default: 0x20)
- * \param wallAngleTolerance (integer): Maximum angle difference allowed when staying on walls. (Default: 0x20)
- * \param roofAngleTolerance (integer): Maximum angle difference allowed when staying on roofs. (Default: 0x20)
- * \ns Scene
- */
-VMValue Scene_SetCollisionVariables(int argCount, VMValue* args, Uint32 threadID) {
-	CHECK_ARGCOUNT(6);
-	Scene::SetCollisionVariables(GET_ARG(0, GetDecimal), GET_ARG(1, GetInteger), GET_ARG(2, GetInteger), GET_ARG(3, GetInteger), GET_ARG(4, GetInteger), GET_ARG(5, GetInteger));
-	return NULL_VAL;
-}
-/***
  * Scene.SetTile
  * \desc Sets the tile at a position.
  * \param layer (integer): Layer index.
@@ -22735,7 +22719,6 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, IsPaused);
 	DEF_NATIVE(Scene, SetReservedSlotIDs);
 	DEF_NATIVE(Scene, SetDebugMode);
-	DEF_NATIVE(Scene, SetCollisionVariables);
 	DEF_NATIVE(Scene, SetTile);
 	DEF_NATIVE(Scene, SetTileCollisionSides);
 	DEF_NATIVE(Scene, SetPaused);
@@ -23687,6 +23670,42 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
     * \desc Whether Debug Mode has been turned on in the current scene.
     */
 	DEF_LINK_INT("Scene_DebugMode", &Scene::DebugMode);
+	/***
+    * \global Scene_CollisionMinimumDistance
+    * \type decimal
+    * \desc Minimum distance a sensor must move before it's allowed to snap past its previous position. (Default: 14.0)
+    */
+	DEF_LINK_DECIMAL("Scene_CollisionMinimumDistance", &Scene::CollisionMinimumDistance);
+	/***
+    * \global Scene_LowCollisionTolerance
+    * \type integer
+    * \desc Collision tolerance when moving slowly on flat ground. (Default: 8)
+    */
+	DEF_LINK_INT("Scene_LowCollisionTolerance", &Scene::LowCollisionTolerance);
+	/***
+    * \global Scene_HighCollisionTolerance
+    * \type integer
+    * \desc Collision tolerance when moving quickly or not on flat ground. (Default: 15)
+    */
+	DEF_LINK_INT("Scene_HighCollisionTolerance", &Scene::HighCollisionTolerance);
+	/***
+    * \global Scene_FloorAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on floors. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_FloorAngleTolerance", &Scene::FloorAngleTolerance);
+	/***
+    * \global Scene_WallAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on walls. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_WallAngleTolerance", &Scene::WallAngleTolerance);
+	/***
+    * \global Scene_RoofAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on roofs. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_RoofAngleTolerance", &Scene::RoofAngleTolerance);
 	/***
     * \constant MAX_SCENE_VIEWS
     * \type integer
