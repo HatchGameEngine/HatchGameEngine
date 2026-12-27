@@ -29,6 +29,10 @@ public:
 	static Uint32 LatestVersion;
 	static vector<const char*> FunctionNames;
 	static const char* OpcodeNames[OP_LAST];
+	static OpCodeInfo* OpcodeInfo;
+
+	static void MakeOpcodeInfo();
+	static void FreeOpcodeInfo();
 
 	vector<ObjFunction*> Functions;
 	Uint8 Version;
@@ -47,6 +51,7 @@ public:
 	void WriteLocals(Stream* stream, vector<ChunkLocal>* locals, int numLocals);
 
 	static int GetTotalOpcodeSize(uint8_t* op);
+	static bool IsConstantIndexOpcode(Uint8 opcode);
 };
 
 #endif /* ENGINE_BYTECODE_BYTECODE_H */

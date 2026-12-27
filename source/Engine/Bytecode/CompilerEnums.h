@@ -6,11 +6,18 @@
 
 struct CompilerSettings {
 	bool PrintToLog;
-	bool ShowWarnings;
 	bool WriteDebugInfo;
 	bool WriteSourceFilename;
 	bool DoOptimizations;
 	bool PrintChunks;
+	bool ShowWarnings;
+	bool WarnUnusedVariables;
+	bool WarnConstVariables;
+	bool WarnShadowedVariables;
+	bool WarnUnreachable;
+	bool WarnDivideByZero;
+	bool WarnModuloByZero;
+	bool WarnEnumerationTypeChange;
 };
 
 // FIXME: Why are these here?
@@ -92,5 +99,14 @@ enum FunctionType {
 	FUNCTIONTYPE_METHOD
 };
 #endif
+
+struct CompilerWarning {
+	Token Location;
+	std::string Text;
+	std::string FunctionName;
+	std::string ClassName;
+	bool ShowLocation;
+	bool ShowToken;
+};
 
 #endif /* ENGINE_COMPILER_ENUMS */

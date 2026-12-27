@@ -37,11 +37,24 @@ bool ShouldEmitValue = false;
 
 #define RVALUE_CONTEXT(context) ((context) == EXPRCONTEXT_LOCATION ? EXPRCONTEXT_VALUE : (context))
 
+#define SHOULD_WARN (Compiler::DoLogging && CurrentSettings.ShowWarnings)
+
+#define WARN_UNREACHABLE(location, message) { \
+	if (CurrentSettings.WarnUnreachable) { \
+		WarningInFunction(location, true, message); \
+	} \
+}
+
+enum {
+	BRANCH_MAYBE_TAKEN,
+	BRANCH_ALWAYS_TAKEN,
+	BRANCH_NEVER_TAKEN
+};
+
 struct VariableWarning {
-	int Line;
-	std::string VariableName;
+	Token Location;
 	bool IsUnused = false;
-	bool IsUnset = false;
+	bool CanBeConst = false;
 };
 
 // Order these by C/C++ precedence operators
@@ -754,7 +767,7 @@ void Compiler::ConsumeIdentifier(const char* message) {
 
 // Error handling
 bool Compiler::ReportError(int line, int pos, bool fatal, const char* string, ...) {
-	if (!fatal && !CurrentSettings.ShowWarnings) {
+	if (!fatal && !SHOULD_WARN) {
 		return true;
 	}
 
@@ -781,7 +794,7 @@ bool Compiler::ReportError(int line, int pos, bool fatal, const char* string, ..
 	}
 
 	buffer_printf(&buffer,
-		"line %d, position %d:\n    %s\n\n",
+		"line %d, position %d:\n    %s\n",
 		line,
 		pos,
 		message);
@@ -826,14 +839,15 @@ void Compiler::Error(const char* message) {
 void Compiler::ErrorAtCurrent(const char* message) {
 	ErrorAt(&parser.Current, message, true);
 }
-void Compiler::Warning(const char* message) {
-	ErrorAt(&parser.Current, message, false);
+void Compiler::WarningAt(Token& location, const char* message, bool showToken) {
+	if (!SHOULD_WARN) {
+		return;
+	}
+
+	Warnings->push_back({location, std::string(message), std::string(Function->Name), ClassName, true, showToken});
 }
-void Compiler::WarningAt(Token* token, const char* message) {
-	ErrorAt(token, message, false);
-}
-void Compiler::WarningInFunction(const char* format, ...) {
-	if (!CurrentSettings.ShowWarnings) {
+void Compiler::WarningInFunction(Token* location, bool showLocation, const char* format, ...) {
+	if (!SHOULD_WARN) {
 		return;
 	}
 
@@ -845,37 +859,15 @@ void Compiler::WarningInFunction(const char* format, ...) {
 	vsnprintf(message, sizeof message, format, args);
 	va_end(args);
 
-	char* textBuffer = (char*)malloc(512);
+	Token token;
+	token.Type = TOKEN_ERROR;
+	token.Line = -1;
 
-	PrintBuffer buffer;
-	buffer.Buffer = &textBuffer;
-	buffer.WriteIndex = 0;
-	buffer.BufferSize = 512;
-
-	if (strcmp(Function->Name, "main") == 0) {
-		buffer_printf(&buffer, "In top level code");
-	}
-	else if (ClassName.size() > 0) {
-		buffer_printf(&buffer, "In method '%s::%s'", ClassName.c_str(), Function->Name);
-	}
-	else {
-		buffer_printf(&buffer, "In function '%s'", Function->Name);
+	if (location != nullptr) {
+		token = *location;
 	}
 
-	if (scanner.SourceFilename) {
-		buffer_printf(&buffer, " of file '%s'", scanner.SourceFilename);
-	}
-
-	buffer_printf(&buffer, ":\n    %s\n",  message);
-
-	if (CurrentSettings.PrintToLog) {
-		Log::Print(Log::LOG_WARN, textBuffer);
-	}
-	else {
-		printf("%s\n", textBuffer);
-	}
-
-	free(textBuffer);
+	Warnings->push_back({token, std::string(message), std::string(Function->Name), ClassName, showLocation, showLocation});
 }
 
 int Compiler::ParseVariable(const char* errorMessage, bool constant) {
@@ -915,10 +907,13 @@ int Compiler::DeclareVariable(Token* name, bool constant) {
 		return -1;
 	}
 
+	Local* shadowed = nullptr;
+
 	for (int i = LocalCount - 1; i >= 0; i--) {
 		Local* local = &Locals[i];
 
 		if (local->Depth != -1 && local->Depth < ScopeDepth) {
+			shadowed = GetShadowedLocalVariable(name, i);
 			break;
 		}
 
@@ -939,11 +934,65 @@ int Compiler::DeclareVariable(Token* name, bool constant) {
 		}
 	}
 
+	if (shadowed == nullptr) {
+		shadowed = GetShadowedModuleVariable(name, Compiler::ModuleLocals.size() - 1);
+	}
+
+	if (shadowed != nullptr) {
+		std::string variableName = name->ToString();
+
+		// Variables declared by the compiler (like 'other') don't have a line
+		if (shadowed->Name.Line == 0) {
+			WarningInFunction(name,
+				false,
+				"Variable '%s' (declared on line %d) shadows a built-in variable.",
+				variableName.c_str(),
+				name->Line);
+		}
+		else {
+			WarningInFunction(name,
+				false,
+				"Variable '%s' (declared on line %d) shadows a previous variable (declared on line %d).",
+				variableName.c_str(),
+				name->Line,
+				shadowed->Name.Line);
+		}
+	}
+
 	if (!constant) {
 		return AddLocal(*name);
 	}
 	Constants.push_back({*name, VARTYPE_LOCAL, -1, ScopeDepth, false, false, true});
 	return ((int)Constants.size()) - 1;
+}
+Local* Compiler::GetShadowedLocalVariable(Token* name, int start) {
+	if (!CurrentSettings.WarnShadowedVariables) {
+		return nullptr;
+	}
+
+	for (int i = start; i >= 0; i--) {
+		Local* local = &Locals[i];
+
+		if (IdentifiersEqual(name, &local->Name)) {
+			return local;
+		}
+	}
+
+	return nullptr;
+}
+Local* Compiler::GetShadowedModuleVariable(Token* name, int start) {
+	if (!CurrentSettings.WarnShadowedVariables) {
+		return nullptr;
+	}
+
+	for (int i = start; i >= 0; i--) {
+		Local* local = &Compiler::ModuleLocals[i];
+		if (IdentifiersEqual(name, &local->Name)) {
+			return local;
+		}
+	}
+
+	return nullptr;
 }
 int Compiler::ParseModuleVariable(const char* errorMessage, bool constant) {
 	ConsumeIdentifier(errorMessage);
@@ -958,7 +1007,7 @@ int Compiler::DeclareModuleVariable(Token* name, bool constant) {
 		Local& local = Compiler::ModuleLocals[i];
 
 		if (IdentifiersEqual(name, &local.Name)) {
-			Error("Local with this name already declared in this module.");
+			Error("Local with this name already declared in this file.");
 		}
 	}
 
@@ -966,7 +1015,7 @@ int Compiler::DeclareModuleVariable(Token* name, bool constant) {
 		Local& local = Compiler::ModuleConstants[i];
 
 		if (IdentifiersEqual(name, &local.Name)) {
-			Error("Local with this name already declared in this module.");
+			Error("Local with this name already declared in this file.");
 		}
 	}
 
@@ -977,20 +1026,20 @@ int Compiler::DeclareModuleVariable(Token* name, bool constant) {
 	Compiler::ModuleConstants.push_back({*name, VARTYPE_MODULE_LOCAL, -1, 0, false, false, true});
 	return ((int)Compiler::ModuleConstants.size()) - 1;
 }
+
 void Compiler::WarnVariablesUnusedUnset() {
 	std::vector<VariableWarning> warningList;
 	std::string message;
 	char temp[4096];
 
-	if (!CurrentSettings.ShowWarnings) {
+	if (!SHOULD_WARN) {
 		return;
 	}
 
 	for (size_t i = 0; i < UnusedVariables->size(); i++) {
 		VariableWarning warning;
 		Local& local = (*UnusedVariables)[i];
-		warning.Line = local.Name.Line;
-		warning.VariableName = local.Name.ToString();
+		warning.Location = local.Name;
 		warning.IsUnused = true;
 		warningList.push_back(warning);
 	}
@@ -998,9 +1047,8 @@ void Compiler::WarnVariablesUnusedUnset() {
 	for (size_t i = 0; i < UnsetVariables->size(); i++) {
 		VariableWarning warning;
 		Local& local = (*UnsetVariables)[i];
-		warning.Line = local.Name.Line;
-		warning.VariableName = local.Name.ToString();
-		warning.IsUnset = true;
+		warning.Location = local.Name;
+		warning.CanBeConst = true;
 		warningList.push_back(warning);
 	}
 
@@ -1008,44 +1056,133 @@ void Compiler::WarnVariablesUnusedUnset() {
 		return;
 	}
 
-	std::sort(
-		warningList.begin(), warningList.end(), [](VariableWarning& a, VariableWarning& b) -> bool {
-			return a.Line < b.Line;
-		});
-
 	for (size_t i = 0; i < warningList.size(); i++) {
 		VariableWarning& warning = warningList[i];
 
-		if (warning.IsUnset) {
+		temp[0] = '\0';
+
+		std::string token = warning.Location.ToString();
+
+		if (warning.CanBeConst && CurrentSettings.WarnConstVariables) {
 			snprintf(temp,
 				sizeof(temp),
 				"Variable '%s' can be const. (Declared on line %d)",
-				warning.VariableName.c_str(),
-				warning.Line);
+				token.c_str(),
+				warning.Location.Line);
 		}
-		else if (warning.IsUnused) {
+		if (warning.IsUnused && CurrentSettings.WarnUnusedVariables) {
 			snprintf(temp,
 				sizeof(temp),
 				"Variable '%s' is unused. (Declared on line %d)",
-				warning.VariableName.c_str(),
-				warning.Line);
+				token.c_str(),
+				warning.Location.Line);
 		}
 
-		message += std::string(temp);
-		if (i < warningList.size() - 1) {
-			message += "\n    ";
+		if (temp[0] == '\0') {
+			continue;
+		}
+
+		WarningInFunction(&warning.Location, false, temp);
+	}
+}
+void Compiler::ShowWarnings() {
+	if (Warnings == nullptr || Warnings->size() == 0) {
+		return;
+	}
+
+	std::sort(
+		Warnings->begin(), Warnings->end(), [](CompilerWarning& a, CompilerWarning& b) -> bool {
+			return a.Location.Line < b.Location.Line;
+		});
+
+	char* textBuffer = (char*)malloc(512);
+
+	PrintBuffer buffer;
+	buffer.Buffer = &textBuffer;
+	buffer.WriteIndex = 0;
+	buffer.BufferSize = 512;
+
+	for (size_t i = 0; i < Warnings->size(); i++) {
+		CompilerWarning& warning = (*Warnings)[i];
+
+		textBuffer[0] = '\0';
+		buffer.WriteIndex = 0;
+
+		if (warning.FunctionName == "main") {
+			if (scanner.SourceFilename) {
+				buffer_printf(&buffer, "In file '%s'", scanner.SourceFilename);
+			}
+			else {
+				buffer_printf(&buffer, "In top level code");
+			}
+		}
+		else {
+			if (warning.ClassName.size() > 0) {
+				if (warning.ClassName == warning.FunctionName) {
+					buffer_printf(&buffer, "In constructor of '%s'", warning.ClassName.c_str());
+				}
+				else {
+					buffer_printf(&buffer, "In method '%s::%s'", warning.ClassName.c_str(), warning.FunctionName.c_str());
+				}
+			}
+			else {
+				buffer_printf(&buffer, "In function '%s'", warning.FunctionName.c_str());
+			}
+
+			if (scanner.SourceFilename) {
+				buffer_printf(&buffer, ", in file '%s'", scanner.SourceFilename);
+			}
+		}
+
+		if (warning.ShowLocation) {
+			buffer_printf(&buffer, ", on line %d, position %d", warning.Location.Line, warning.Location.Pos);
+		}
+
+		if (!warning.ShowToken) {
+			buffer_printf(&buffer, ":\n    %s\n", warning.Text.c_str());
+		}
+		else {
+			if (warning.Location.Type == TOKEN_EOF) {
+				buffer_printf(&buffer, ":\n    At end of file: %s\n", warning.Text.c_str());
+			}
+			else {
+				buffer_printf(&buffer, ":\n    At '%.*s': %s\n", warning.Location.Length, warning.Location.Start, warning.Text.c_str());
+			}
+		}
+
+		if (!warning.ShowLocation) {
+			for (i++; i < Warnings->size(); i++) {
+				CompilerWarning& otherWarning = (*Warnings)[i];
+				if (otherWarning.ShowLocation) {
+					i--;
+					break;
+				}
+				if (otherWarning.FunctionName != warning.FunctionName || otherWarning.ClassName != warning.ClassName) {
+					i--;
+					break;
+				}
+
+				buffer_printf(&buffer, "    %s\n", otherWarning.Text.c_str());
+			}
+		}
+
+		if (CurrentSettings.PrintToLog) {
+			Log::Print(Log::LOG_WARN, textBuffer);
+		}
+		else {
+			printf("%s\n", textBuffer);
 		}
 	}
 
-	WarningInFunction("%s", message.c_str());
+	free(textBuffer);
 }
 
-void Compiler::EmitSetOperation(Uint8 setOp, int arg, Token name) {
+void Compiler::EmitSetOperation(Uint8 setOp, int arg) {
 	switch (setOp) {
 	case OP_SET_GLOBAL:
 	case OP_SET_PROPERTY:
 		EmitByte(setOp);
-		EmitStringHash(name);
+		EmitUint32(arg);
 		break;
 	case OP_SET_LOCAL:
 		EmitBytes(setOp, (Uint8)arg);
@@ -1130,17 +1267,7 @@ void Compiler::EmitCopy(Uint8 count) {
 	EmitByte(count);
 }
 void Compiler::EmitCopyAndLoadIndirect() {
-	Uint8* op = GetLastOpcodePtr(CurrentChunk(), 0);
-	if (*op == OP_LOCATION_PROPERTY || *op == OP_LOCATION_SUPER_PROPERTY) {
-		EmitCopy(2);
-	}
-	else if (*op == OP_LOCATION_ELEMENT) {
-		EmitCopy(3);
-	}
-	else {
-		EmitCopy(1);
-	}
-	EmitByte(OP_LOAD_INDIRECT);
+	EmitByte(OP_COPY_AND_LOAD_INDIRECT);
 }
 
 void Compiler::EmitCall(const char* name, int argCount, bool isSuper) {
@@ -1157,28 +1284,29 @@ void Compiler::EmitCallOpcode(int argCount, bool isSuper) {
 }
 
 void Compiler::EmitDirectOrIndirectLoad() {
-	if (!CurrentSettings.DoOptimizations) {
-		EmitByte(OP_LOAD_INDIRECT);
+	if (DoNotEmit) {
 		return;
 	}
 
+	if (!CurrentSettings.DoOptimizations || !MakeIndirectLoadsDirect()) {
+		EmitByte(OP_LOAD_INDIRECT);
+	}
+}
+bool Compiler::MakeIndirectLoadsDirect() {
 	Chunk* chunk = CurrentChunk();
 	Uint8* op = GetLastOpcodePtr(chunk, 0);
-	if (*op == OP_LOCATION_PROPERTY) {
-		if (!MakeIndirectPropertyChainDirect(chunk, op, 0)) {
-			EmitByte(OP_LOAD_INDIRECT);
-		}
+	if (*op == OP_LOCATION_PROPERTY || *op == OP_LOCATION_ELEMENT) {
+		return MakeIndirectAccessChainDirect(chunk, op, 0);
 	}
 	else if (*op == OP_LOCATION_SUPER_PROPERTY) {
 		Uint8* last = GetLastOpcodePtr(chunk, 1);
 		Uint8 direct = IndirectLoadOpcodeToDirect(*last);
 		if (direct == OP_NOP) {
-			EmitByte(OP_LOAD_INDIRECT);
-			return;
+			return false;
 		}
 
 		Uint32 hash = *(Uint32*)(op + 1);
-		chunk->Count = (last - chunk->Code) + Bytecode::GetTotalOpcodeSize(last);
+		SetCodePointer((last - chunk->Code) + Bytecode::GetTotalOpcodeSize(last));
 		*last = direct;
 		EmitByte(OP_GET_SUPERCLASS);
 		EmitByte(OP_GET_PROPERTY);
@@ -1187,18 +1315,31 @@ void Compiler::EmitDirectOrIndirectLoad() {
 	else {
 		Uint8 direct = IndirectLoadOpcodeToDirect(*op);
 		if (direct == OP_NOP) {
-			EmitByte(OP_LOAD_INDIRECT);
+			return false;
 		}
-		else {
-			*op = direct;
-		}
+
+		*op = direct;
 	}
+
+	return true;
 }
-bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int index) {
+bool Compiler::MakeIndirectAccessChainDirect(Chunk* chunk, Uint8* op, int index) {
+	std::vector<size_t> propOpLocation;
 	std::vector<size_t> propOp;
-	propOp.push_back(op - chunk->Code);
 
 	index++;
+
+	propOpLocation.push_back(op - chunk->Code);
+	if (*op == OP_LOCATION_ELEMENT) {
+		if (GetExpressionStart(chunk, index) == nullptr) {
+			return false;
+		}
+
+		propOp.push_back(OP_GET_ELEMENT);
+	}
+	else {
+		propOp.push_back(IndirectLoadOpcodeToDirect(*op));
+	}
 
 	while (true) {
 		Uint8* ptr = GetLastOpcodePtr(chunk, index);
@@ -1239,22 +1380,33 @@ bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int inde
 
 			chunk->Count -= code_block_length;
 			EmitByte(OP_GET_SUPERCLASS);
-			for (int i = 0; i < code_block_length; i++) {
-				chunk->Write(code_block_copy[i], line_block_copy[i]);
+			if (!DoNotEmit) {
+				for (int i = 0; i < code_block_length; i++) {
+					chunk->Write(code_block_copy[i], line_block_copy[i]);
+				}
 			}
 			free(code_block_copy);
 			free(line_block_copy);
 
-			for (size_t i = 0; i < propOp.size(); i++) {
-				propOp[i]++;
+			for (size_t i = 0; i < propOpLocation.size(); i++) {
+				propOpLocation[i]++;
 			}
 
 			break;
 		}
+		else if (*ptr == OP_LOCATION_ELEMENT) {
+			if (GetExpressionStart(chunk, index) == nullptr) {
+				return false;
+			}
+
+			propOpLocation.push_back(ptr - chunk->Code);
+			propOp.push_back(OP_GET_ELEMENT);
+		}
 		else {
 			Uint8 direct = IndirectLoadOpcodeToDirect(*ptr);
 			if (direct == OP_GET_PROPERTY) {
-				propOp.push_back(ptr - chunk->Code);
+				propOpLocation.push_back(ptr - chunk->Code);
+				propOp.push_back(OP_GET_PROPERTY);
 			}
 			else if (direct == OP_NOP) {
 				return false;
@@ -1266,8 +1418,8 @@ bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int inde
 		}
 	}
 
-	for (size_t i = 0; i < propOp.size(); i++) {
-		chunk->Code[propOp[i]] = OP_GET_PROPERTY;
+	for (size_t i = 0; i < propOpLocation.size(); i++) {
+		chunk->Code[propOpLocation[i]] = propOp[i];
 	}
 
 	return true;
@@ -1285,8 +1437,35 @@ Uint8 Compiler::IndirectLoadOpcodeToDirect(Uint8 op) {
 	else if (op == OP_LOCATION_PROPERTY) {
 		return OP_GET_PROPERTY;
 	}
+	else if (op == OP_LOCATION_ELEMENT) {
+		return OP_GET_ELEMENT;
+	}
 
 	return OP_NOP;
+}
+Uint8* Compiler::GetExpressionStart(Chunk* chunk, int& index) {
+	int stackAmount = 1;
+
+	while (true) {
+		Uint8* ptr = GetLastOpcodePtr(chunk, index);
+		index++;
+
+		OpCodeInfo& info = Bytecode::OpcodeInfo[*ptr];
+
+		if (!info.StackOp) {
+			return nullptr;
+		}
+
+		stackAmount -= info.StackEffect;
+		if (stackAmount == 0) {
+			return ptr;
+		}
+		else if (stackAmount < 0) {
+			return nullptr;
+		}
+	}
+
+	return nullptr;
 }
 
 ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext context) {
@@ -2050,7 +2229,7 @@ ExprContext Compiler::GetHitbox(ExprContext context) {
 	}
 
 	if (allConstants) {
-		CurrentChunk()->Count = codePointer;
+		SetCodePointer(codePointer);
 		EmitConstant(HITBOX_VAL(values.data()));
 		return RVALUE_CONTEXT(context);
 	}
@@ -2148,6 +2327,52 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		EmitCopyAndLoadIndirect();
 	}
 
+	Uint8 setOp = OP_NOP;
+	int arg = -1;
+
+	if (CurrentSettings.DoOptimizations && !DoNotEmit && assignmentToken.Type == TOKEN_ASSIGNMENT) {
+		Uint8* op = nullptr;
+
+		if (MakeIndirectLoadsDirect()) {
+			op = GetLastOpcodePtr(CurrentChunk(), 0);
+
+			switch (*op) {
+			case OP_GET_LOCAL:
+				setOp = OP_SET_LOCAL;
+				break;
+			case OP_GET_MODULE_LOCAL:
+				setOp = OP_SET_MODULE_LOCAL;
+				break;
+			case OP_GET_GLOBAL:
+				setOp = OP_SET_GLOBAL;
+				break;
+			case OP_GET_PROPERTY:
+				setOp = OP_SET_PROPERTY;
+				break;
+			case OP_GET_ELEMENT:
+				setOp = OP_SET_ELEMENT;
+				break;
+			}
+
+			switch (Bytecode::OpcodeInfo[setOp].OperandSize) {
+			case 4:
+				arg = *((Uint32*)(op + 1));
+				break;
+			case 2:
+				arg = *((Uint16*)(op + 1));
+				break;
+			default:
+				arg = *(op + 1);
+				break;
+			}
+		}
+
+		// Erase the OP_LOCATION_* opcode
+		if (arg != -1) {
+			CurrentChunk()->Count = op - CurrentChunk()->Code;
+		}
+	}
+
 	bool incOrDec = false;
 
 	if (assignmentToken.Type == TOKEN_INCREMENT || assignmentToken.Type == TOKEN_DECREMENT) {
@@ -2159,8 +2384,13 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		GetExpression();
 	}
 
-	EmitAssignmentToken(assignmentToken);
-	EmitByte(OP_STORE_INDIRECT);
+	if (arg != -1) {
+		EmitSetOperation(setOp, arg);
+	}
+	else {
+		EmitAssignmentToken(assignmentToken);
+		EmitByte(OP_STORE_INDIRECT);
+	}
 
 	if (incOrDec) {
 		EmitByte(OP_POP);
@@ -2197,8 +2427,15 @@ void Compiler::GetValueExpression() {
 	ShouldEmitValue = false;
 }
 // Reading statements
-struct switch_case {
+struct ContinueStatement {
+	int Position;
+	Token Location;
+};
+struct SwitchCase {
 	bool IsDefault;
+	bool IsConstant = false;
+	VMValue ConstantVal;
+	Token CaseLocation;
 	Uint32 CasePosition;
 	Uint32 JumpPosition;
 	Uint32 CodeLength;
@@ -2206,8 +2443,8 @@ struct switch_case {
 	int* LineBlock;
 };
 stack<vector<int>*> BreakJumpListStack;
-stack<vector<int>*> ContinueJumpListStack;
-stack<vector<switch_case>*> SwitchJumpListStack;
+stack<vector<ContinueStatement>*> ContinueJumpListStack;
+stack<vector<SwitchCase>*> SwitchJumpListStack;
 stack<vector<Uint32>*> BreakpointListStack;
 stack<int> BreakScopeStack;
 stack<int> ContinueScopeStack;
@@ -2241,10 +2478,31 @@ void Compiler::GetContinueStatement() {
 
 	PopToScope(ContinueScopeStack.top());
 
-	int jump = EmitJump(OP_JUMP);
-	ContinueJumpListStack.top()->push_back(jump);
+	ContinueStatement stmt;
+	stmt.Position = EmitJump(OP_JUMP);
+	stmt.Location = parser.Previous;
+	if (!DoNotEmit) {
+		ContinueJumpListStack.top()->push_back(stmt);
+	}
 
 	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after continue.");
+}
+int Compiler::DoBranchPrediction(int codeLocation) {
+	VMValue value;
+	uint8_t* codePtr = CurrentChunk()->Code + codeLocation;
+	if (codeLocation + Bytecode::GetTotalOpcodeSize(codePtr) == CodePointer() &&
+		    CurrentChunk()->GetConstant(codeLocation, &value)) {
+		if (IS_INTEGER(value)) {
+			if (AS_INTEGER(value) == 0) {
+				return BRANCH_NEVER_TAKEN;
+			}
+			else {
+				return BRANCH_ALWAYS_TAKEN;
+			}
+		}
+	}
+
+	return BRANCH_MAYBE_TAKEN;
 }
 void Compiler::GetDoWhileStatement() {
 	// Set the start of the loop to before the condition
@@ -2303,15 +2561,40 @@ void Compiler::GetReturnStatement() {
 			Error("Cannot return a value from an initializer.");
 		}
 
+		int pre = CodePointer();
+
 		GetExpression();
+
+		// Don't emit OP_GET_LOCAL to get the same value already on top of the stack
+		if (CurrentSettings.DoOptimizations) {
+			Uint8* op = CurrentChunk()->Code + pre;
+			if ((CodePointer() - pre) == 2 && *op == OP_GET_LOCAL && *(op + 1) == LocalCount - 1) {
+				CurrentChunk()->Count = pre;
+			}
+		}
+
 		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after return value.");
 		EmitByte(OP_RETURN);
 	}
 }
 void Compiler::GetRepeatStatement() {
 	ScopeBegin();
+
+	Token stmtLocation = parser.Previous;
+	int codeLocation = CodePointer();
+
 	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'repeat'.");
 	GetExpression();
+
+	bool optimizedOut = false;
+	int prediction = DoBranchPrediction(codeLocation);
+	if (prediction == BRANCH_NEVER_TAKEN) {
+		WARN_UNREACHABLE(&stmtLocation, "This will never execute.");
+
+		if (CurrentSettings.DoOptimizations) {
+			optimizedOut = true;
+		}
+	}
 
 	Token variableToken = {TOKEN_ERROR};
 	int remaining = 0;
@@ -2331,6 +2614,13 @@ void Compiler::GetRepeatStatement() {
 	if (!remaining) {
 		remaining = AddHiddenLocal(" remaining", 11);
 	}
+
+	if (optimizedOut) {
+		SetCodePointer(codeLocation);
+
+		DoNotEmit++;
+	}
+
 	EmitByte(OP_INCREMENT); // increment remaining as we're about
 	// to decrement it, so we can cheat
 	// continue
@@ -2386,18 +2676,38 @@ void Compiler::GetRepeatStatement() {
 	EndBreakJumpList();
 
 	ScopeEnd();
+
+	if (optimizedOut) {
+		DoNotEmit--;
+	}
 }
 void Compiler::GetSwitchStatement() {
+	bool onlyHasDefault = true;
+	bool isConstant = false;
+	bool allCasesConstant = true;
+	bool didMatchConstantCase = false;
+
 	Chunk* chunk = CurrentChunk();
 
 	StartBreakJumpList();
 	StartContinueJumpList();
 	StartBreakpointList();
 
+	Token stmtLocation = parser.Previous;
+	int codeLocation = CodePointer();
+
 	// Evaluate the condition
 	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'switch'.");
 	GetExpression();
 	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after condition.");
+
+	VMValue switchValue;
+	uint8_t* codePtr = CurrentChunk()->Code + codeLocation;
+	if (codeLocation + Bytecode::GetTotalOpcodeSize(codePtr) == CodePointer() &&
+		    CurrentChunk()->GetConstant(codeLocation, &switchValue)) {
+		WARN_UNREACHABLE(&stmtLocation, "Expression in statement is constant; might only execute one clause.");
+		isConstant = true;
+	}
 
 	ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before statements.");
 
@@ -2423,23 +2733,37 @@ void Compiler::GetSwitchStatement() {
 
 	chunk->Count -= code_block_length;
 
-	switch_case* defaultCase = nullptr;
+	SwitchCase* defaultCase = nullptr;
 
 	int exitJump = -1;
 
-	vector<switch_case> cases = *SwitchJumpListStack.top();
+	vector<SwitchCase> cases = *SwitchJumpListStack.top();
 	for (size_t i = 0; i < cases.size(); i++) {
-		switch_case& case_info = cases[i];
+		SwitchCase& case_info = cases[i];
+
+		if (!case_info.IsConstant) {
+			allCasesConstant = false;
+		}
 
 		if (case_info.IsDefault) {
 			defaultCase = &cases[i];
 			continue;
 		}
+		else {
+			onlyHasDefault = false;
+		}
+
+		if (isConstant && case_info.IsConstant && Value::ExactlyEqual(case_info.ConstantVal, switchValue)) {
+			WARN_UNREACHABLE(&case_info.CaseLocation, "Clause will always be executed.");
+			didMatchConstantCase = true;
+		}
 
 		EmitCopy(1);
 
-		for (Uint32 j = 0; j < case_info.CodeLength; j++) {
-			chunk->Write(case_info.CodeBlock[j], case_info.LineBlock[j]);
+		if (!DoNotEmit) {
+			for (Uint32 j = 0; j < case_info.CodeLength; j++) {
+				chunk->Write(case_info.CodeBlock[j], case_info.LineBlock[j]);
+			}
 		}
 
 		EmitByte(OP_EQUAL);
@@ -2454,6 +2778,19 @@ void Compiler::GetSwitchStatement() {
 		EmitByte(OP_POP);
 	}
 
+	if (isConstant && allCasesConstant && !didMatchConstantCase) {
+		if (defaultCase) {
+			WARN_UNREACHABLE(&defaultCase->CaseLocation, "Clause will always be executed.");
+		}
+		else {
+			WARN_UNREACHABLE(&stmtLocation, "No clauses will be executed.");
+		}
+	}
+
+	if (onlyHasDefault) {
+		WARN_UNREACHABLE(&stmtLocation, "Only has a default clause.");
+	}
+
 	EmitByte(OP_POP);
 
 	if (defaultCase) {
@@ -2466,8 +2803,10 @@ void Compiler::GetSwitchStatement() {
 	int new_block_pos = CodePointer();
 	// We do this here so that if an allocation is needed, it
 	// happens.
-	for (int i = 0; i < code_block_length; i++) {
-		chunk->Write(code_block_copy[i], line_block_copy[i]);
+	if (!DoNotEmit) {
+		for (int i = 0; i < code_block_length; i++) {
+			chunk->Write(code_block_copy[i], line_block_copy[i]);
+		}
 	}
 	free(code_block_copy);
 	free(line_block_copy);
@@ -2499,9 +2838,13 @@ void Compiler::GetSwitchStatement() {
 	}
 
 	// Set the old continue opcode positions to the newly placed ones
-	top = ContinueJumpListStack.top();
-	for (size_t i = 0; i < top->size(); i++) {
-		(*top)[i] += code_offset;
+	vector<ContinueStatement>* continueTop = ContinueJumpListStack.top();
+	for (size_t i = 0; i < continueTop->size(); i++) {
+		ContinueStatement* stmt = &(*continueTop)[i];
+
+		WARN_UNREACHABLE(&stmt->Location, "Statement has the same effect as 'break'.");
+
+		stmt->Position += code_offset;
 	}
 
 	// Set the old breakpoint positions to the newly placed ones and pop list off breakpoint stack
@@ -2522,17 +2865,25 @@ void Compiler::GetCaseStatement() {
 
 	Chunk* chunk = CurrentChunk();
 
+	SwitchCase case_info;
+	case_info.IsDefault = false;
+	case_info.CaseLocation = parser.Previous;
+
 	int code_block_start = CodePointer();
 	int code_block_length = code_block_start;
 
 	GetExpression();
 
+	uint8_t* codePtr = chunk->Code + code_block_start;
+	if (code_block_start + Bytecode::GetTotalOpcodeSize(codePtr) == CodePointer() &&
+		    chunk->GetConstant(code_block_start, &case_info.ConstantVal)) {
+		case_info.IsConstant = true;
+	}
+
 	ConsumeToken(TOKEN_COLON, "Expected ':' after 'case'.");
 
 	code_block_length = CodePointer() - code_block_start;
 
-	switch_case case_info;
-	case_info.IsDefault = false;
 	case_info.CasePosition = code_block_start;
 	case_info.CodeLength = code_block_length;
 
@@ -2554,11 +2905,11 @@ void Compiler::GetCaseStatement() {
 }
 void Compiler::GetDefaultStatement() {
 	if (SwitchJumpListStack.size() == 0) {
-		Error("Cannot use default label outside of switch statement.");
+		Error("Cannot use default clause outside of switch statement.");
 	}
 
 	// Check if there already is a default clause, and prevent compilation if so.
-	vector<switch_case>* top = SwitchJumpListStack.top();
+	vector<SwitchCase>* top = SwitchJumpListStack.top();
 	for (size_t i = 0; i < top->size(); i++) {
 		if ((*top)[i].IsDefault) {
 			Error("Cannot have multiple default clauses.");
@@ -2567,8 +2918,9 @@ void Compiler::GetDefaultStatement() {
 
 	ConsumeToken(TOKEN_COLON, "Expected ':' after 'default'.");
 
-	switch_case case_info;
+	SwitchCase case_info;
 	case_info.IsDefault = true;
+	case_info.CaseLocation = parser.Previous;
 	case_info.CasePosition = CodePointer();
 
 	top->push_back(case_info);
@@ -2577,10 +2929,31 @@ void Compiler::GetWhileStatement() {
 	// Set the start of the loop to before the condition
 	int loopStart = CodePointer();
 
+	Token stmtLocation = parser.Previous;
+	int codeLocation = CodePointer();
+
 	// Evaluate the condition
 	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'while'.");
 	GetExpression();
 	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after condition.");
+
+	bool optimizedOut = false;
+	int prediction = DoBranchPrediction(codeLocation);
+	if (prediction == BRANCH_NEVER_TAKEN) {
+		// "while (true)" is most of the time intended.
+		// "while (false)" isn't as useful.
+		WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
+
+		if (CurrentSettings.DoOptimizations) {
+			optimizedOut = true;
+		}
+	}
+
+	if (optimizedOut) {
+		SetCodePointer(codeLocation);
+
+		DoNotEmit++;
+	}
 
 	// Jump if false (or 0)
 	int exitJump = EmitJump(OP_JUMP_IF_FALSE);
@@ -2614,6 +2987,10 @@ void Compiler::GetWhileStatement() {
 	// Pop jump list off break stack, patch all breaks to this code
 	// point
 	EndBreakJumpList();
+
+	if (optimizedOut) {
+		DoNotEmit--;
+	}
 }
 void Compiler::GetBreakStatement() {
 	if (BreakJumpListStack.size() == 0) {
@@ -2623,7 +3000,9 @@ void Compiler::GetBreakStatement() {
 	PopToScope(BreakScopeStack.top());
 
 	int jump = EmitJump(OP_JUMP);
-	BreakJumpListStack.top()->push_back(jump);
+	if (!DoNotEmit) {
+		BreakJumpListStack.top()->push_back(jump);
+	}
 
 	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after break.");
 }
@@ -2750,9 +3129,11 @@ void Compiler::GetWithStatement() {
 	EmitByte(0xFF);
 	EmitByte(0xFF);
 
-	int jump = CurrentChunk()->Count - loopStart;
-	CurrentChunk()->Code[loopStart - 2] = jump & 0xFF;
-	CurrentChunk()->Code[loopStart - 1] = (jump >> 8) & 0xFF;
+	if (!DoNotEmit) {
+		int jump = CurrentChunk()->Count - loopStart;
+		CurrentChunk()->Code[loopStart - 2] = jump & 0xFF;
+		CurrentChunk()->Code[loopStart - 1] = (jump >> 8) & 0xFF;
+	}
 
 	// End scope (will pop "other")
 	ScopeEnd();
@@ -2786,14 +3167,37 @@ void Compiler::GetForStatement() {
 	int exitJump = -1;
 	int loopStart = CurrentChunk()->Count;
 
+	bool optimizedOut = false;
+
 	// Conditional
 	if (!MatchToken(TOKEN_SEMICOLON)) {
+		Token stmtLocation = parser.Current;
+		int codeLocation = CodePointer();
+
 		GetExpression();
 		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after loop condition.");
 
-		// Jump out of the loop if the condition is false.
-		exitJump = EmitJump(OP_JUMP_IF_FALSE);
-		EmitByte(OP_POP); // Condition.
+		int prediction = DoBranchPrediction(codeLocation);
+		if (prediction == BRANCH_NEVER_TAKEN) {
+			WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
+
+			if (CurrentSettings.DoOptimizations) {
+				optimizedOut = true;
+			}
+		}
+
+		if (optimizedOut) {
+			SetCodePointer(codeLocation);
+		}
+		else {
+			// Jump out of the loop if the condition is false.
+			exitJump = EmitJump(OP_JUMP_IF_FALSE);
+			EmitByte(OP_POP); // Condition.
+		}
+	}
+
+	if (optimizedOut) {
+		DoNotEmit++;
 	}
 
 	// Incremental
@@ -2834,6 +3238,11 @@ void Compiler::GetForStatement() {
 	// Pop jump list off break stack, patch all break to this code
 	// point
 	EndBreakJumpList();
+
+	// The initializer is always emitted, so its variables must be popped
+	if (optimizedOut) {
+		DoNotEmit--;
+	}
 
 	// End new scope
 	ScopeEnd();
@@ -2932,22 +3341,78 @@ void Compiler::GetForEachBlock() {
 	EndBreakJumpList();
 }
 void Compiler::GetIfStatement() {
+	Token stmtLocation = parser.Previous;
+	int codeLocation = CodePointer();
+
 	ConsumeToken(TOKEN_LEFT_PAREN, "Expected '(' after 'if'.");
 	GetExpression();
 	ConsumeToken(TOKEN_RIGHT_PAREN, "Expected ')' after condition.");
 
-	int thenJump = EmitJump(OP_JUMP_IF_FALSE);
-	EmitByte(OP_POP);
+	int prediction = DoBranchPrediction(codeLocation);
+	if (prediction == BRANCH_NEVER_TAKEN) {
+		WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
+	}
+	else if (prediction == BRANCH_ALWAYS_TAKEN) {
+		WARN_UNREACHABLE(&stmtLocation, "Condition is always true.");
+	}
+
+	int branchOptimization = BRANCH_MAYBE_TAKEN;
+	if (CurrentSettings.DoOptimizations) {
+		branchOptimization = prediction;
+	}
+
+	bool ifNotTaken = branchOptimization == BRANCH_NEVER_TAKEN;
+	bool elseNotTaken = branchOptimization == BRANCH_ALWAYS_TAKEN;
+
+	int thenJump;
+	if (branchOptimization != BRANCH_MAYBE_TAKEN) {
+		// The expression is known to always be true or false.
+		// Remove the emitted bytecode for the condition.
+		SetCodePointer(codeLocation);
+	}
+	else {
+		thenJump = EmitJump(OP_JUMP_IF_FALSE);
+		EmitByte(OP_POP);
+	}
+
+	// Don't emit bytecode if this 'if' branch will never be taken
+	if (ifNotTaken) {
+		DoNotEmit++;
+	}
 	GetStatement();
+	if (ifNotTaken) {
+		DoNotEmit--;
+	}
 
-	int elseJump = EmitJump(OP_JUMP);
-
-	PatchJump(thenJump);
-	EmitByte(OP_POP); // Only Pop if OP_JUMP_IF_FALSE, as it
-	// doesn't pop
+	int elseJump;
+	if (branchOptimization == BRANCH_MAYBE_TAKEN) {
+		elseJump = EmitJump(OP_JUMP);
+		PatchJump(thenJump);
+		EmitByte(OP_POP); // Only pop if OP_JUMP_IF_FALSE, as it doesn't pop
+	}
 
 	if (MatchToken(TOKEN_ELSE)) {
+		// Those are just for the warnings.
+		// It's already determined earlier whether the 'else' branch will always or never be taken.
+		if (prediction == BRANCH_ALWAYS_TAKEN) {
+			WARN_UNREACHABLE(&parser.Previous, "Branch will never be taken.");
+		}
+		else if (prediction == BRANCH_NEVER_TAKEN) {
+			WARN_UNREACHABLE(&parser.Previous, "Branch will always be taken.");
+		}
+
+		// Don't emit bytecode if this 'else' branch will never be taken
+		if (elseNotTaken) {
+			DoNotEmit++;
+		}
 		GetStatement();
+		if (elseNotTaken) {
+			DoNotEmit--;
+		}
+	}
+
+	if (branchOptimization != BRANCH_MAYBE_TAKEN) {
+		return;
 	}
 
 	PatchJump(elseJump);
@@ -3059,7 +3524,34 @@ void Compiler::CompileFunction() {
 
 	// The body.
 	ConsumeToken(TOKEN_LEFT_BRACE, "Expected '{' before function body.");
-	GetBlockStatement();
+
+	bool foundUnreachableCode = false;
+
+	while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
+		if (ReturnedAt != -1 && !foundUnreachableCode) {
+			WARN_UNREACHABLE(&parser.Current, "Unreachable code.");
+
+			foundUnreachableCode = true;
+		}
+
+		if (MatchToken(TOKEN_RETURN)) {
+			GetReturnStatement();
+
+			if (ReturnedAt == -1) {
+				ReturnedAt = CodePointer();
+			}
+		}
+		else {
+			GetDeclaration();
+		}
+	}
+
+	ConsumeToken(TOKEN_RIGHT_BRACE, "Expected '}' after function body.");
+
+	// Delete unreachable code
+	if (CurrentSettings.DoOptimizations && ReturnedAt != -1 && CodePointer() > ReturnedAt) {
+		SetCodePointer(ReturnedAt);
+	}
 }
 int Compiler::GetFunction(int type, string className) {
 	int index = (int)Compiler::Functions.size();
@@ -3067,6 +3559,8 @@ int Compiler::GetFunction(int type, string className) {
 	char* name = StringUtils::Create(parser.Previous.Start, parser.Previous.Length);
 
 	Compiler* compiler = new Compiler(Manager);
+	compiler->Enclosing = this;
+	compiler->Warnings = Warnings;
 	compiler->CurrentSettings = CurrentSettings;
 	compiler->ClassName = className;
 	compiler->Type = type;
@@ -3135,6 +3629,12 @@ void Compiler::GetVariableDeclaration(bool constant) {
 
 		Token token = parser.Previous;
 
+		// A constant's value is needed even if its code isn't going to be emitted
+		int doNotEmit = DoNotEmit;
+		if (constant) {
+			DoNotEmit = 0;
+		}
+
 		int pre = CodePointer();
 		if (MatchToken(TOKEN_ASSIGNMENT)) {
 			if (constant) {
@@ -3162,7 +3662,7 @@ void Compiler::GetVariableDeclaration(bool constant) {
 				locals[variable].ConstantVal = value;
 				locals[variable].Constant = constant;
 				if (constant) {
-					CurrentChunk()->Count = pre;
+					SetCodePointer(pre);
 					locals[variable].Index = constantIndex;
 					AllLocals.push_back(locals[variable]);
 				}
@@ -3171,6 +3671,8 @@ void Compiler::GetVariableDeclaration(bool constant) {
 		else if (constant) {
 			ErrorAtCurrent("'const' variables must be set to a constant.");
 		}
+
+		DoNotEmit = doNotEmit;
 
 		DefineVariableToken(token, constant);
 		if (constant && variable == -1) {
@@ -3224,7 +3726,7 @@ void Compiler::GetModuleVariableDeclaration() {
 				CurrentChunk()->GetConstant(pre, &value, &constantIndex)) {
 				vec->at(local).ConstantVal = value;
 				if (constant) {
-					CurrentChunk()->Count = pre;
+					SetCodePointer(pre);
 					vec->at(local).Index = constantIndex;
 				}
 			}
@@ -3261,7 +3763,8 @@ void Compiler::GetPropertyDeclaration(Token propertyName) {
 			EmitByte(OP_NULL);
 		}
 
-		EmitSetOperation(OP_SET_PROPERTY, -1, token);
+		EmitByte(OP_SET_PROPERTY);
+		EmitStringHash(token);
 
 		EmitByte(OP_POP);
 	} while (MatchToken(TOKEN_COMMA));
@@ -3389,14 +3892,16 @@ void Compiler::GetEnumDeclaration(bool isLocal) {
 			else {
 				if (didStart) {
 					if (IS_NOT_NUMBER(current)) {
-						Warning("Current enumeration base is a non-number; this value will be null!");
+						if (CurrentSettings.WarnEnumerationTypeChange) {
+							WarningAt(token, "Current enumeration base is a non-number; this value will be null!");
+						}
 						current = NULL_VAL;
 					}
 					else if (IS_DECIMAL(current)) {
-						current.as.Decimal += 1;
+						current.as.Value.Decimal += 1;
 					}
 					else if (IS_INTEGER(current)) {
-						current.as.Integer++;
+						current.as.Value.Integer++;
 					}
 					EmitByte(OP_LOAD_VALUE);
 					EmitConstant(INTEGER_VAL(1));
@@ -3618,7 +4123,7 @@ ExprContext Compiler::ParsePrecedence(Precedence precedence, ExprContext context
 	ExprContext initialContext = context;
 	context = (this->*prefixRule)(initialContext);
 
-	if (CurrentSettings.DoOptimizations) {
+	if (CurrentSettings.DoOptimizations && !DoNotEmit) {
 		preConstant = CheckPrefixOptimize(preCount, preConstant, prefixRule);
 	}
 
@@ -3632,7 +4137,7 @@ ExprContext Compiler::ParsePrecedence(Precedence precedence, ExprContext context
 		if (infixRule) {
 			context = (this->*infixRule)(context);
 		}
-		if (CurrentSettings.DoOptimizations) {
+		if (CurrentSettings.DoOptimizations && !DoNotEmit) {
 			preConstant = CheckInfixOptimize(preCount, preConstant, infixRule);
 		}
 	}
@@ -3668,6 +4173,22 @@ Chunk* Compiler::CurrentChunk() {
 int Compiler::CodePointer() {
 	return CurrentChunk()->Count;
 }
+void Compiler::SetCodePointer(int codePointer) {
+	CurrentChunk()->Count = codePointer;
+
+	EraseBreakpointsAfterOffset((Uint32)codePointer, &Breakpoints);
+	EraseBreakpointsAfterOffset((Uint32)codePointer, BreakpointListStack.top());
+}
+void Compiler::EraseBreakpointsAfterOffset(Uint32 codePointer, std::vector<Uint32>* list) {
+	for (size_t i = 0; i < list->size();) {
+		if ((*list)[i] >= codePointer) {
+			list->erase(list->begin() + i);
+		}
+		else {
+			i++;
+		}
+	}
+}
 Uint8* Compiler::GetLastOpcodePtr(Chunk* chunk, int n) {
 	if (chunk->Count == 0) {
 		return nullptr;
@@ -3690,7 +4211,27 @@ Uint8* Compiler::GetLastOpcodePtr(Chunk* chunk, int n) {
 
 	return ptr;
 }
+bool Compiler::HasJumpToEnd(Chunk* chunk) {
+	for (size_t offset = 0; offset < chunk->Count;) {
+		Uint8* op = chunk->Code + offset;
+
+		offset += Bytecode::GetTotalOpcodeSize(op);
+
+		if (*op == OP_JUMP || *op == OP_JUMP_IF_FALSE) {
+			int jump = op[1] | (op[2] << 8);
+			if (offset + jump == chunk->Count) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
 void Compiler::EmitByte(Uint8 byte) {
+	if (DoNotEmit) {
+		return;
+	}
+
 	CurrentChunk()->Write(byte,
 		(int)((parser.Previous.Pos & 0xFFFF) << 16 | (parser.Previous.Line & 0xFFFF)));
 }
@@ -3737,13 +4278,13 @@ int Compiler::EmitConstant(VMValue value) {
 		}
 		else {
 			EmitByte(OP_INTEGER);
-			EmitSint32(value.as.Integer);
+			EmitSint32(value.as.Value.Integer);
 		}
 		return -1;
 	}
 	else if (value.Type == VAL_DECIMAL) {
 		EmitByte(OP_DECIMAL);
-		EmitFloat(value.as.Decimal);
+		EmitFloat(value.as.Value.Decimal);
 		return -1;
 	}
 	else if (value.Type == VAL_NULL) {
@@ -3791,6 +4332,10 @@ int Compiler::EmitJump(Uint8 instruction, int jump) {
 	return CurrentChunk()->Count - 2;
 }
 void Compiler::PatchJump(int offset, int jump) {
+	if (DoNotEmit) {
+		return;
+	}
+
 	CurrentChunk()->Code[offset] = jump & 0xFF;
 	CurrentChunk()->Code[offset + 1] = (jump >> 8) & 0xFF;
 }
@@ -3830,24 +4375,26 @@ void Compiler::StartBreakJumpList() {
 	BreakJumpListStack.push(new vector<int>());
 	BreakScopeStack.push(ScopeDepth);
 }
-void Compiler::EndBreakJumpList() {
+void Compiler::EndBreakJumpList(bool patchJumps) {
 	vector<int>* top = BreakJumpListStack.top();
-	for (size_t i = 0; i < top->size(); i++) {
-		int offset = (*top)[i];
-		PatchJump(offset);
+	if (patchJumps) {
+		for (size_t i = 0; i < top->size(); i++) {
+			int offset = (*top)[i];
+			PatchJump(offset);
+		}
 	}
 	delete top;
 	BreakJumpListStack.pop();
 	BreakScopeStack.pop();
 }
 void Compiler::StartContinueJumpList() {
-	ContinueJumpListStack.push(new vector<int>());
+	ContinueJumpListStack.push(new vector<ContinueStatement>());
 	ContinueScopeStack.push(ScopeDepth);
 }
 void Compiler::EndContinueJumpList() {
-	vector<int>* top = ContinueJumpListStack.top();
+	vector<ContinueStatement>* top = ContinueJumpListStack.top();
 	for (size_t i = 0; i < top->size(); i++) {
-		int offset = (*top)[i];
+		int offset = (*top)[i].Position;
 		PatchJump(offset);
 	}
 	delete top;
@@ -3855,11 +4402,11 @@ void Compiler::EndContinueJumpList() {
 	ContinueScopeStack.pop();
 }
 void Compiler::StartSwitchJumpList() {
-	SwitchJumpListStack.push(new vector<switch_case>());
+	SwitchJumpListStack.push(new vector<SwitchCase>());
 	SwitchScopeStack.push(ScopeDepth + 1);
 }
 void Compiler::EndSwitchJumpList() {
-	vector<switch_case>* top = SwitchJumpListStack.top();
+	vector<SwitchCase>* top = SwitchJumpListStack.top();
 	for (size_t i = 0; i < top->size(); i++) {
 		if (!(*top)[i].IsDefault) {
 			free((*top)[i].CodeBlock);
@@ -3949,7 +4496,7 @@ int Compiler::CheckPrefixOptimize(int preCount, int preConstant, ParseFn fn) {
 
 		switch (unOp) {
 		case OP_LG_NOT:
-			CurrentChunk()->Count = preCount;
+			SetCodePointer(preCount);
 
 			switch (constant.Type) {
 			case VAL_NULL:
@@ -3967,7 +4514,7 @@ int Compiler::CheckPrefixOptimize(int preCount, int preConstant, ParseFn fn) {
 			}
 			break;
 		case OP_NEGATE:
-			CurrentChunk()->Count = preCount;
+			SetCodePointer(preCount);
 
 			if (constant.Type == VAL_DECIMAL) {
 				out = DECIMAL_VAL(-AS_DECIMAL(constant));
@@ -3977,7 +4524,7 @@ int Compiler::CheckPrefixOptimize(int preCount, int preConstant, ParseFn fn) {
 			}
 			break;
 		case OP_BW_NOT:
-			CurrentChunk()->Count = preCount;
+			SetCodePointer(preCount);
 
 			if (constant.Type == VAL_DECIMAL) {
 				out = DECIMAL_VAL((float)(~(int)AS_DECIMAL(constant)));
@@ -3987,7 +4534,7 @@ int Compiler::CheckPrefixOptimize(int preCount, int preConstant, ParseFn fn) {
 			}
 			break;
 		case OP_INCREMENT: {
-			CurrentChunk()->Count = preCount;
+			SetCodePointer(preCount);
 
 			if (constant.Type == VAL_DECIMAL) {
 				out = DECIMAL_VAL(++AS_DECIMAL(constant));
@@ -3998,7 +4545,7 @@ int Compiler::CheckPrefixOptimize(int preCount, int preConstant, ParseFn fn) {
 			break;
 		}
 		case OP_DECREMENT: {
-			CurrentChunk()->Count = preCount;
+			SetCodePointer(preCount);
 
 			if (constant.Type == VAL_DECIMAL) {
 				out = DECIMAL_VAL(--AS_DECIMAL(constant));
@@ -4130,7 +4677,9 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
 
 				if (b_d == 0) {
-					WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
+					if (CurrentSettings.WarnDivideByZero) {
+						WarningAt(parser.Previous, "Division by zero will raise a runtime error!", false);
+					}
 					return preConstant;
 				}
 				out = DECIMAL_VAL(a_d / b_d);
@@ -4139,7 +4688,9 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				int a_d = AS_INTEGER(a);
 				int b_d = AS_INTEGER(b);
 				if (b_d == 0) {
-					WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
+					if (CurrentSettings.WarnDivideByZero) {
+						WarningAt(parser.Previous, "Division by zero will raise a runtime error!", false);
+					}
 					return preConstant;
 				}
 
@@ -4158,7 +4709,9 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
 
 				if (b_d == 0) {
-					WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
+					if (CurrentSettings.WarnModuloByZero) {
+						WarningAt(parser.Previous, "Modulo by zero will raise a runtime error!", false);
+					}
 					return preConstant;
 				}
 				out = DECIMAL_VAL(fmod(a_d, b_d));
@@ -4167,7 +4720,9 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				int a_d = AS_INTEGER(a);
 				int b_d = AS_INTEGER(b);
 				if (b_d == 0) {
-					WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
+					if (CurrentSettings.WarnModuloByZero) {
+						WarningAt(parser.Previous, "Modulo by zero will raise a runtime error!", false);
+					}
 					return preConstant;
 				}
 
@@ -4351,7 +4906,7 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 		}
 		}
 
-		CurrentChunk()->Count = preCount;
+		SetCodePointer(preCount);
 		if (checkConstantA >= preConstant) {
 			CurrentChunk()->Constants->pop_back();
 		}
@@ -4371,6 +4926,10 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 }
 
 void Compiler::AddBreakpoint(Token at) {
+	if (DoNotEmit) {
+		return;
+	}
+
 	std::vector<Uint32>* breakpoints = BreakpointListStack.top();
 	if (breakpoints->size() == MAX_CHUNK_BREAKPOINTS) {
 		char msg[64];
@@ -4388,31 +4947,44 @@ void Compiler::AddBreakpoint(Token at) {
 void Compiler::Init() {
 	Compiler::MakeRules();
 
-	Compiler::DoLogging = false;
+	Compiler::DoLogging = true;
 
 	Settings.PrintToLog = true;
 	Settings.PrintChunks = false;
-	Settings.ShowWarnings = true;
+
 #ifdef DEVELOPER_MODE
-	Settings.WriteDebugInfo = true;
-	Settings.WriteSourceFilename = true;
+	bool writeDebugInfo = true;
+	bool writeSourceFilename = true;
 #else
-	Settings.WriteDebugInfo = false;
-	Settings.WriteSourceFilename = false;
+	bool writeDebugInfo = false;
+	bool writeSourceFilename = false;
 #endif
-	Settings.DoOptimizations = true;
+
+#ifdef HSL_STANDALONE
+#define GET_SETTING(name, var, def) var = def
+#else
+#define GET_SETTING(name, var, def) \
+	var = def; \
+	Application::Settings->GetBool("compiler", name, &var)
+#endif
+
+	GET_SETTING("log", Compiler::DoLogging, true);
+	GET_SETTING("showWarnings", Settings.ShowWarnings, true);
+	GET_SETTING("warnUnusedVariables", Settings.WarnUnusedVariables, true);
+	GET_SETTING("warnConstVariables", Settings.WarnConstVariables, true);
+	GET_SETTING("warnShadowedVariables", Settings.WarnShadowedVariables, true);
+	GET_SETTING("warnUnreachable", Settings.WarnUnreachable, true);
+	GET_SETTING("warnDivideByZero", Settings.WarnDivideByZero, true);
+	GET_SETTING("warnModuloByZero", Settings.WarnModuloByZero, true);
+	GET_SETTING("warnEnumerationTypeChange", Settings.WarnEnumerationTypeChange, true);
+
+	GET_SETTING("writeDebugInfo", Settings.WriteDebugInfo, writeDebugInfo);
+	GET_SETTING("writeSourceFilename", Settings.WriteSourceFilename, writeSourceFilename);
+	GET_SETTING("optimizations", Settings.DoOptimizations, true);
+
+#undef GET_SETTING
 
 #ifndef HSL_STANDALONE
-	Application::Settings->GetBool("compiler", "log", &Compiler::DoLogging);
-	if (Compiler::DoLogging) {
-		Application::Settings->GetBool("compiler", "showWarnings", &Settings.ShowWarnings);
-	}
-
-	Application::Settings->GetBool("compiler", "writeDebugInfo", &Settings.WriteDebugInfo);
-	Application::Settings->GetBool(
-		"compiler", "writeSourceFilename", &Settings.WriteSourceFilename);
-	Application::Settings->GetBool("compiler", "optimizations", &Settings.DoOptimizations);
-
 	Application::Settings->GetBool("dev", "debugCompiler", &Settings.PrintChunks);
 #endif
 }
@@ -4438,8 +5010,11 @@ void Compiler::Initialize(char* name) {
 	Function = Manager->NewFunction();
 	Function->Name = name;
 
-	UnusedVariables = new vector<Local>();
-	UnsetVariables = new vector<Local>();
+	UnusedVariables = new std::vector<Local>();
+	UnsetVariables = new std::vector<Local>();
+	if (Warnings == nullptr) {
+		Warnings = new std::vector<CompilerWarning>();
+	}
 
 	StartBreakpointList();
 
@@ -4567,6 +5142,7 @@ bool Compiler::Compile(const char* filename, const char* source, Stream* output)
 	}
 
 	Finish();
+	ShowWarnings();
 
 	for (size_t c = 0; c < Compiler::Functions.size(); c++) {
 		Chunk* chunk = &Compiler::Functions[c]->Chunk;
@@ -4697,9 +5273,20 @@ void Compiler::Finish() {
 		}
 	}
 
-	EmitReturn();
+	// Don't emit a return again if the last opcode was a return, unless something jumps past it
+	Uint8* op = GetLastOpcodePtr(chunk, 0);
+	if (op == nullptr || *op != OP_RETURN || HasJumpToEnd(chunk)) {
+		if (ReturnedAt == -1) {
+			EmitReturn();
+		}
+	}
+
 	EndBreakpointList();
 	AddBreakpointsToChunk(chunk);
+
+	if (CurrentSettings.DoOptimizations) {
+		RebuildConstantsList();
+	}
 }
 void Compiler::AddBreakpointsToChunk(Chunk* chunk) {
 	chunk->BreakpointCount = (Uint16)Breakpoints.size();
@@ -4712,6 +5299,58 @@ void Compiler::AddBreakpointsToChunk(Chunk* chunk) {
 
 	for (Uint16 i = 0; i < chunk->BreakpointCount; i++) {
 		chunk->Breakpoints[i] = Breakpoints[i];
+	}
+}
+// This removes any constants that aren't used by the code or by a 'const' variable.
+void Compiler::RebuildConstantsList() {
+	Chunk* chunk = CurrentChunk();
+	size_t numConstants = chunk->Constants->size();
+	if (numConstants == 0) {
+		return;
+	}
+
+	std::map<Uint32*, VMValue> constantToValue;
+
+	for (size_t offset = 0; offset < chunk->Count;) {
+		Uint8* opcode = chunk->Code + offset;
+		if (Bytecode::IsConstantIndexOpcode(*opcode)) {
+			Uint32* index = (Uint32*)(opcode + 1);
+			constantToValue[index] = (*chunk->Constants)[*index];
+		}
+		offset += Bytecode::GetTotalOpcodeSize(opcode);
+	}
+
+	// The debugger uses these to find the values of 'const' variables
+	std::vector<std::pair<Uint32*, VMValue>> localToValue;
+	std::vector<ChunkLocal>* localLists[] = { chunk->Locals, chunk->ModuleLocals };
+	for (std::vector<ChunkLocal>* locals : localLists) {
+		if (locals == nullptr) {
+			continue;
+		}
+
+		for (size_t i = 0; i < locals->size(); i++) {
+			ChunkLocal& local = (*locals)[i];
+            
+			if (local.Constant && local.Index < numConstants) {
+				localToValue.push_back({&local.Index, (*chunk->Constants)[local.Index]});
+			}
+		}
+	}
+
+	chunk->Constants->clear();
+
+	for (auto it = constantToValue.begin(); it != constantToValue.end(); it++) {
+		*it->first = GetConstantIndex(it->second);
+	}
+	for (size_t i = 0; i < localToValue.size(); i++) {
+		*localToValue[i].first = GetConstantIndex(localToValue[i].second);
+	}
+}
+
+Compiler::~Compiler() {
+	if (Enclosing == nullptr) {
+		delete Warnings;
+		Warnings = nullptr;
 	}
 }
 

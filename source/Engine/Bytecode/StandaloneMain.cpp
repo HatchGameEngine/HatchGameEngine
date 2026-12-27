@@ -1,4 +1,5 @@
 #ifdef HSL_STANDALONE
+#include <Engine/Bytecode/Bytecode.h>
 #include <Engine/Bytecode/BytecodeDebugger.h>
 #include <Engine/Bytecode/CompilerEnums.h>
 #include <Engine/Bytecode/ScriptManager.h>
@@ -93,6 +94,8 @@ void InitSubsystems() {
 	Clock::Init();
 #endif
 
+	Bytecode::MakeOpcodeInfo();
+
 #ifdef HSL_COMPILER
 	Compiler::Init();
 #endif
@@ -116,6 +119,8 @@ void DisposeSubsystems() {
 #ifdef VM_DEBUG
 	VMThreadDebugger::Dispose();
 #endif
+
+	Bytecode::FreeOpcodeInfo();
 
 	Memory::ClearTrackedMemory();
 
@@ -360,6 +365,8 @@ bool CompilerMain(const char* inputFilename, const char* outputFilename) {
 	try {
 		didCompile = compiler->Compile(SourceFilename, code, memStream);
 	} catch (const CompilerErrorException& error) {
+		compiler->ShowWarnings();
+
 		Log::Print(Log::LOG_ERROR, "%s", error.what());
 	}
 

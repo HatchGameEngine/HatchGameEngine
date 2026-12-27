@@ -931,6 +931,7 @@ bool VMThreadDebugger::ExecuteCode(const char* code) {
 
 	CompilerSettings settings = Compiler::Settings;
 	settings.PrintToLog = false;
+	settings.ShowWarnings = false;
 
 	VMValue result;
 	try {

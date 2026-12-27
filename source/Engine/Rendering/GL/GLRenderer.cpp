@@ -2495,22 +2495,27 @@ void GLRenderer::UpdateWindowSize(int width, int height) {
 void GLRenderer::UpdateViewport() {
 	Viewport* vp = &Graphics::CurrentViewport;
 	if (Graphics::CurrentRenderTarget) {
-		glViewport(vp->X * RetinaScale,
-			vp->Y * RetinaScale,
-			vp->Width * RetinaScale,
-			vp->Height * RetinaScale);
+		glViewport(vp->X, vp->Y, vp->Width, vp->Height);
+
+		RetinaScale = 1.0;
 	}
 	else {
-		int h;
-		SDL_GetWindowSize(Application::Window, NULL, &h);
+		int w, h, ww, wh;
+		SDL_GL_GetDrawableSize(Application::Window, &w, &h);
+		SDL_GetWindowSize(Application::Window, &ww, &wh);
+
+		RetinaScale = 1.0;
+		if (h > wh) {
+			RetinaScale = h / wh;
+		}
+
 		glViewport(vp->X * RetinaScale,
-			(h - vp->Y - vp->Height) * RetinaScale,
+			(wh - vp->Y - vp->Height) * RetinaScale,
 			vp->Width * RetinaScale,
 			vp->Height * RetinaScale);
 	}
 
-	// NOTE: According to SDL2 we should be setting projection
-	// matrix here. GLRenderer::UpdateOrtho(vp->Width, vp->Height);
+	GLRenderer::UpdateOrtho(0.0f, 0.0f, vp->Width, vp->Height);
 	GLRenderer::UpdateProjectionMatrix();
 }
 void GLRenderer::UpdateClipRect() {
