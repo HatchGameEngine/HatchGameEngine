@@ -1264,6 +1264,10 @@ void Compiler::EmitCopy(Uint8 count) {
 	EmitByte(count);
 }
 void Compiler::EmitCopyAndLoadIndirect() {
+	if (DoNotEmit) {
+		return;
+	}
+
 	Uint8* op = GetLastOpcodePtr(CurrentChunk(), 0);
 	if (*op == OP_LOCATION_PROPERTY || *op == OP_LOCATION_SUPER_PROPERTY) {
 		EmitCopy(2);
@@ -2337,7 +2341,7 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 	Uint8 setOp = OP_NOP;
 	int arg = -1;
 
-	if (CurrentSettings.DoOptimizations && assignmentToken.Type == TOKEN_ASSIGNMENT) {
+	if (CurrentSettings.DoOptimizations && !DoNotEmit && assignmentToken.Type == TOKEN_ASSIGNMENT) {
 		Uint8* op = nullptr;
 
 		if (MakeIndirectLoadsDirect()) {
@@ -2440,7 +2444,7 @@ struct ContinueStatement {
 };
 struct SwitchCase {
 	bool IsDefault;
-	bool IsConstant;
+	bool IsConstant = false;
 	VMValue ConstantVal;
 	Token CaseLocation;
 	Uint32 CasePosition;
@@ -2488,7 +2492,9 @@ void Compiler::GetContinueStatement() {
 	ContinueStatement stmt;
 	stmt.Position = EmitJump(OP_JUMP);
 	stmt.Location = parser.Previous;
-	ContinueJumpListStack.top()->push_back(stmt);
+	if (!DoNotEmit) {
+		ContinueJumpListStack.top()->push_back(stmt);
+	}
 
 	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after continue.");
 }
@@ -3005,7 +3011,9 @@ void Compiler::GetBreakStatement() {
 	PopToScope(BreakScopeStack.top());
 
 	int jump = EmitJump(OP_JUMP);
-	BreakJumpListStack.top()->push_back(jump);
+	if (!DoNotEmit) {
+		BreakJumpListStack.top()->push_back(jump);
+	}
 
 	ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after break.");
 }
@@ -3242,12 +3250,13 @@ void Compiler::GetForStatement() {
 	// point
 	EndBreakJumpList();
 
-	// End new scope
-	ScopeEnd();
-
+	// The initializer is always emitted, so its variables must be popped
 	if (optimizedOut) {
 		DoNotEmit--;
 	}
+
+	// End new scope
+	ScopeEnd();
 }
 void Compiler::GetForEachStatement() {
 	// Start new scope
@@ -3631,6 +3640,12 @@ void Compiler::GetVariableDeclaration(bool constant) {
 
 		Token token = parser.Previous;
 
+		// A constant's value is needed even if its code isn't going to be emitted
+		int doNotEmit = DoNotEmit;
+		if (constant) {
+			DoNotEmit = 0;
+		}
+
 		int pre = CodePointer();
 		if (MatchToken(TOKEN_ASSIGNMENT)) {
 			if (constant) {
@@ -3667,6 +3682,8 @@ void Compiler::GetVariableDeclaration(bool constant) {
 		else if (constant) {
 			ErrorAtCurrent("'const' variables must be set to a constant.");
 		}
+
+		DoNotEmit = doNotEmit;
 
 		DefineVariableToken(token, constant);
 		if (constant && variable == -1) {
@@ -5289,7 +5306,7 @@ void Compiler::AddBreakpointsToChunk(Chunk* chunk) {
 		chunk->Breakpoints[i] = Breakpoints[i];
 	}
 }
-// This removes any unused constants.
+// This removes any constants that aren't used by the code or by a 'const' variable.
 void Compiler::RebuildConstantsList() {
 	Chunk* chunk = CurrentChunk();
 	size_t numConstants = chunk->Constants->size();
@@ -5308,10 +5325,30 @@ void Compiler::RebuildConstantsList() {
 		offset += Bytecode::GetTotalOpcodeSize(opcode);
 	}
 
+	// The debugger uses these to find the values of 'const' variables
+	std::vector<std::pair<Uint32*, VMValue>> localToValue;
+	std::vector<ChunkLocal>* localLists[] = { chunk->Locals, chunk->ModuleLocals };
+	for (std::vector<ChunkLocal>* locals : localLists) {
+		if (locals == nullptr) {
+			continue;
+		}
+
+		for (size_t i = 0; i < locals->size(); i++) {
+			ChunkLocal& local = (*locals)[i];
+            
+			if (local.Constant && local.Index < numConstants) {
+				localToValue.push_back({&local.Index, (*chunk->Constants)[local.Index]});
+			}
+		}
+	}
+
 	chunk->Constants->clear();
 
 	for (auto it = constantToValue.begin(); it != constantToValue.end(); it++) {
 		*it->first = GetConstantIndex(it->second);
+	}
+	for (size_t i = 0; i < localToValue.size(); i++) {
+		*localToValue[i].first = GetConstantIndex(localToValue[i].second);
 	}
 }
 
