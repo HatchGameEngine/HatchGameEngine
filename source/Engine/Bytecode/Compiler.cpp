@@ -936,14 +936,24 @@ int Compiler::DeclareVariable(Token* name, bool constant) {
 	}
 
 	if (shadowed != nullptr) {
-		char temp[1024];
-		snprintf(temp,
-			sizeof(temp),
-			"Variable '%s' (declared on line %d) shadows a previous variable (declared on line %d).",
-			name->ToString().c_str(),
-			name->Line,
-			shadowed->Name.Line);
-		WarningInFunction(&shadowed->Name, false, temp);
+		std::string variableName = name->ToString();
+
+		// Variables declared by the compiler (like 'other') don't have a line
+		if (shadowed->Name.Line == 0) {
+			WarningInFunction(name,
+				false,
+				"Variable '%s' (declared on line %d) shadows a built-in variable.",
+				variableName.c_str(),
+				name->Line);
+		}
+		else {
+			WarningInFunction(name,
+				false,
+				"Variable '%s' (declared on line %d) shadows a previous variable (declared on line %d).",
+				variableName.c_str(),
+				name->Line,
+				shadowed->Name.Line);
+		}
 	}
 
 	if (!constant) {
