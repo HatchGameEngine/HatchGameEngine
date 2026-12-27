@@ -1032,6 +1032,9 @@ void Graphics::CopyScreen(int sourceX,
 	GraphicsFunctions* lastGfxFunctions = Graphics::GfxFunctions;
 	Graphics::GfxFunctions = &Graphics::Internal;
 
+	// Changing the render target also changes the projection matrix
+	Matrix4x4 lastProjectionMatrix = *Scene::Views[Scene::ViewCurrent].ProjectionMatrix;
+
 	Texture* lastRenderTarget = Graphics::CurrentRenderTarget;
 	if (lastRenderTarget && !Graphics::SetRenderTarget(nullptr)) {
 		Graphics::GfxFunctions = lastGfxFunctions;
@@ -1042,6 +1045,7 @@ void Graphics::CopyScreen(int sourceX,
 
 	if (lastRenderTarget) {
 		Graphics::SetRenderTarget(lastRenderTarget);
+		Matrix4x4::Copy(Scene::Views[Scene::ViewCurrent].ProjectionMatrix, &lastProjectionMatrix);
 	}
 
 	Graphics::GfxFunctions = lastGfxFunctions;
