@@ -173,6 +173,7 @@ public:
 	static bool DetermineEntityIsOnScreen(Entity* ent);
 	static bool CheckPosOnScreen(float posX, float posY, float rangeX, float rangeY);
 	static void SetupViewMatrices(View* currentView, float viewX, float viewY, float viewZ);
+	static void SetupViewProjection(View* currentView);
 	static void RenderView(int viewIndex, bool doPerf);
 	static void Render();
 	static void AfterScene();
