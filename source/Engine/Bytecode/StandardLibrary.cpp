@@ -23987,6 +23987,42 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
     */
 	DEF_LINK_INT("Scene_DebugMode", &Scene::DebugMode);
 	/***
+    * \global Scene_CollisionMinimumDistance
+    * \type decimal
+    * \desc Minimum distance a sensor must move before it's allowed to snap past its previous position. (Default: 14.0)
+    */
+	DEF_LINK_DECIMAL("Scene_CollisionMinimumDistance", &Scene::CollisionMinimumDistance);
+	/***
+    * \global Scene_LowCollisionTolerance
+    * \type integer
+    * \desc Collision tolerance when moving slowly on flat ground. (Default: 8)
+    */
+	DEF_LINK_INT("Scene_LowCollisionTolerance", &Scene::LowCollisionTolerance);
+	/***
+    * \global Scene_HighCollisionTolerance
+    * \type integer
+    * \desc Collision tolerance when moving quickly or not on flat ground. (Default: 15)
+    */
+	DEF_LINK_INT("Scene_HighCollisionTolerance", &Scene::HighCollisionTolerance);
+	/***
+    * \global Scene_FloorAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on floors. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_FloorAngleTolerance", &Scene::FloorAngleTolerance);
+	/***
+    * \global Scene_WallAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on walls. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_WallAngleTolerance", &Scene::WallAngleTolerance);
+	/***
+    * \global Scene_RoofAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on roofs. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_RoofAngleTolerance", &Scene::RoofAngleTolerance);
+	/***
     * \constant MAX_SCENE_VIEWS
     * \type integer
     * \desc The max amount of scene views.
