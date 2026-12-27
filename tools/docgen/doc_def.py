@@ -26,6 +26,11 @@ class DocDef:
     return "Reference_" + defTypeNames[self.type][0] + "_" + self.get_name_for_html()
 
   def add(doc_def):
+    # Skip anything that was already documented by a previous input
+    if doc_def.get_href() in doc_globals.previous_hrefs:
+      return
+
+    doc_globals.hrefs.add(doc_def.get_href())
     doc_globals.href[doc_def.get_title()] = doc_def.get_href()
 
     group = doc_globals.lists[doc_def.type.value]
