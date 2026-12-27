@@ -2503,15 +2503,16 @@ void GLRenderer::UpdateViewport() {
 		int w, h, ww, wh;
 		SDL_GL_GetDrawableSize(Application::Window, &w, &h);
 		SDL_GetWindowSize(Application::Window, &ww, &wh);
-		glViewport(vp->X * RetinaScale,
-			(wh - vp->Y - vp->Height) * RetinaScale,
-			vp->Width * RetinaScale,
-			vp->Height * RetinaScale);
 
 		RetinaScale = 1.0;
 		if (h > wh) {
 			RetinaScale = h / wh;
 		}
+
+		glViewport(vp->X * RetinaScale,
+			(wh - vp->Y - vp->Height) * RetinaScale,
+			vp->Width * RetinaScale,
+			vp->Height * RetinaScale);
 	}
 
 	GLRenderer::UpdateOrtho(0.0f, 0.0f, vp->Width, vp->Height);
