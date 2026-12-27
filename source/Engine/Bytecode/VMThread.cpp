@@ -844,7 +844,8 @@ int VMThread::RunInstruction() {
 		VM_ADD_DISPATCH(OP_LOCATION_SUPER_PROPERTY),
 		VM_ADD_DISPATCH(OP_LOCATION_ELEMENT),
 		VM_ADD_DISPATCH(OP_LOAD_INDIRECT),
-		VM_ADD_DISPATCH(OP_STORE_INDIRECT)
+		VM_ADD_DISPATCH(OP_STORE_INDIRECT),
+		VM_ADD_DISPATCH(OP_COPY_AND_LOAD_INDIRECT)
 	};
 #define VM_START(ins) \
 	goto* dispatch_table[(ins)]; \
@@ -2154,6 +2155,17 @@ int VMThread::RunInstruction() {
 		}
 		StackTop--;
 		*(StackTop - 1) = value;
+
+		VM_BREAK;
+	}
+	VM_CASE(OP_COPY_AND_LOAD_INDIRECT) {
+		if (!IS_LOCATION(Peek(0))) {
+			ThrowRuntimeError(false, "Cannot indirectly load from value.");
+			Push(NULL_VAL);
+			VM_BREAK;
+		}
+
+		Push(LoadIndirect(*(StackTop - 1), StackTop - 2));
 
 		VM_BREAK;
 	}

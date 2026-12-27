@@ -1264,8 +1264,7 @@ void Compiler::EmitCopy(Uint8 count) {
 	EmitByte(count);
 }
 void Compiler::EmitCopyAndLoadIndirect() {
-	EmitCopy(1);
-	EmitByte(OP_LOAD_INDIRECT);
+	EmitByte(OP_COPY_AND_LOAD_INDIRECT);
 }
 
 void Compiler::EmitCall(const char* name, int argCount, bool isSuper) {
