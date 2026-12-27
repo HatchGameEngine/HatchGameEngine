@@ -34,14 +34,6 @@ bool ShouldEmitValue = false;
 
 #define RVALUE_CONTEXT(context) ((context) == EXPRCONTEXT_LOCATION ? EXPRCONTEXT_VALUE : (context))
 
-#define SHOULD_WARN (Compiler::DoLogging && CurrentSettings.ShowWarnings)
-
-#define WARN_UNREACHABLE(location, message) { \
-	if (CurrentSettings.WarnUnreachable) { \
-		WarningInFunction(location, true, message); \
-	} \
-}
-
 enum {
 	BRANCH_MAYBE_TAKEN,
 	BRANCH_ALWAYS_TAKEN,
@@ -49,9 +41,10 @@ enum {
 };
 
 struct VariableWarning {
-	Token Location;
+	int Line;
+	std::string VariableName;
 	bool IsUnused = false;
-	bool CanBeConst = false;
+	bool IsUnset = false;
 };
 
 // Order these by C/C++ precedence operators
@@ -764,7 +757,7 @@ void Compiler::ConsumeIdentifier(const char* message) {
 
 // Error handling
 bool Compiler::ReportError(int line, int pos, bool fatal, const char* string, ...) {
-	if (!fatal && !SHOULD_WARN) {
+	if (!fatal && !CurrentSettings.ShowWarnings) {
 		return true;
 	}
 
@@ -836,15 +829,14 @@ void Compiler::Error(const char* message) {
 void Compiler::ErrorAtCurrent(const char* message) {
 	ErrorAt(&parser.Current, message, true);
 }
-void Compiler::WarningAt(Token& location, const char* message, bool showToken) {
-	if (!SHOULD_WARN) {
-		return;
-	}
-
-	Warnings->push_back({location, std::string(message), std::string(Function->Name), ClassName, true, showToken});
+void Compiler::Warning(const char* message) {
+	ErrorAt(&parser.Current, message, false);
 }
-void Compiler::WarningInFunction(Token* location, bool showLocation, const char* format, ...) {
-	if (!SHOULD_WARN) {
+void Compiler::WarningAt(Token* token, const char* message) {
+	ErrorAt(token, message, false);
+}
+void Compiler::WarningInFunction(const char* format, ...) {
+	if (!CurrentSettings.ShowWarnings) {
 		return;
 	}
 
@@ -856,15 +848,37 @@ void Compiler::WarningInFunction(Token* location, bool showLocation, const char*
 	vsnprintf(message, sizeof message, format, args);
 	va_end(args);
 
-	Token token;
-	token.Type = TOKEN_ERROR;
-	token.Line = -1;
+	char* textBuffer = (char*)malloc(512);
 
-	if (location != nullptr) {
-		token = *location;
+	PrintBuffer buffer;
+	buffer.Buffer = &textBuffer;
+	buffer.WriteIndex = 0;
+	buffer.BufferSize = 512;
+
+	if (strcmp(Function->Name, "main") == 0) {
+		buffer_printf(&buffer, "In top level code");
+	}
+	else if (ClassName.size() > 0) {
+		buffer_printf(&buffer, "In method '%s::%s'", ClassName.c_str(), Function->Name);
+	}
+	else {
+		buffer_printf(&buffer, "In function '%s'", Function->Name);
 	}
 
-	Warnings->push_back({token, std::string(message), std::string(Function->Name), ClassName, showLocation, showLocation});
+	if (scanner.SourceFilename) {
+		buffer_printf(&buffer, " of file '%s'", scanner.SourceFilename);
+	}
+
+	buffer_printf(&buffer, ":\n    %s\n",  message);
+
+	if (CurrentSettings.PrintToLog) {
+		Log::Print(Log::LOG_WARN, textBuffer);
+	}
+	else {
+		printf("%s\n", textBuffer);
+	}
+
+	free(textBuffer);
 }
 
 int Compiler::ParseVariable(const char* errorMessage, bool constant) {
@@ -904,13 +918,10 @@ int Compiler::DeclareVariable(Token* name, bool constant) {
 		return -1;
 	}
 
-	Local* shadowed = nullptr;
-
 	for (int i = LocalCount - 1; i >= 0; i--) {
 		Local* local = &Locals[i];
 
 		if (local->Depth != -1 && local->Depth < ScopeDepth) {
-			shadowed = GetShadowedLocalVariable(name, i);
 			break;
 		}
 
@@ -931,65 +942,11 @@ int Compiler::DeclareVariable(Token* name, bool constant) {
 		}
 	}
 
-	if (shadowed == nullptr) {
-		shadowed = GetShadowedModuleVariable(name, Compiler::ModuleLocals.size() - 1);
-	}
-
-	if (shadowed != nullptr) {
-		std::string variableName = name->ToString();
-
-		// Variables declared by the compiler (like 'other') don't have a line
-		if (shadowed->Name.Line == 0) {
-			WarningInFunction(name,
-				false,
-				"Variable '%s' (declared on line %d) shadows a built-in variable.",
-				variableName.c_str(),
-				name->Line);
-		}
-		else {
-			WarningInFunction(name,
-				false,
-				"Variable '%s' (declared on line %d) shadows a previous variable (declared on line %d).",
-				variableName.c_str(),
-				name->Line,
-				shadowed->Name.Line);
-		}
-	}
-
 	if (!constant) {
 		return AddLocal(*name);
 	}
 	Constants.push_back({*name, VARTYPE_LOCAL, -1, ScopeDepth, false, false, true});
 	return ((int)Constants.size()) - 1;
-}
-Local* Compiler::GetShadowedLocalVariable(Token* name, int start) {
-	if (!CurrentSettings.WarnShadowedVariables) {
-		return nullptr;
-	}
-
-	for (int i = start; i >= 0; i--) {
-		Local* local = &Locals[i];
-
-		if (IdentifiersEqual(name, &local->Name)) {
-			return local;
-		}
-	}
-
-	return nullptr;
-}
-Local* Compiler::GetShadowedModuleVariable(Token* name, int start) {
-	if (!CurrentSettings.WarnShadowedVariables) {
-		return nullptr;
-	}
-
-	for (int i = start; i >= 0; i--) {
-		Local* local = &Compiler::ModuleLocals[i];
-		if (IdentifiersEqual(name, &local->Name)) {
-			return local;
-		}
-	}
-
-	return nullptr;
 }
 int Compiler::ParseModuleVariable(const char* errorMessage, bool constant) {
 	ConsumeIdentifier(errorMessage);
@@ -1004,7 +961,7 @@ int Compiler::DeclareModuleVariable(Token* name, bool constant) {
 		Local& local = Compiler::ModuleLocals[i];
 
 		if (IdentifiersEqual(name, &local.Name)) {
-			Error("Local with this name already declared in this file.");
+			Error("Local with this name already declared in this module.");
 		}
 	}
 
@@ -1012,7 +969,7 @@ int Compiler::DeclareModuleVariable(Token* name, bool constant) {
 		Local& local = Compiler::ModuleConstants[i];
 
 		if (IdentifiersEqual(name, &local.Name)) {
-			Error("Local with this name already declared in this file.");
+			Error("Local with this name already declared in this module.");
 		}
 	}
 
@@ -1023,20 +980,20 @@ int Compiler::DeclareModuleVariable(Token* name, bool constant) {
 	Compiler::ModuleConstants.push_back({*name, VARTYPE_MODULE_LOCAL, -1, 0, false, false, true});
 	return ((int)Compiler::ModuleConstants.size()) - 1;
 }
-
 void Compiler::WarnVariablesUnusedUnset() {
 	std::vector<VariableWarning> warningList;
 	std::string message;
 	char temp[4096];
 
-	if (!SHOULD_WARN) {
+	if (!CurrentSettings.ShowWarnings) {
 		return;
 	}
 
 	for (size_t i = 0; i < UnusedVariables->size(); i++) {
 		VariableWarning warning;
 		Local& local = (*UnusedVariables)[i];
-		warning.Location = local.Name;
+		warning.Line = local.Name.Line;
+		warning.VariableName = local.Name.ToString();
 		warning.IsUnused = true;
 		warningList.push_back(warning);
 	}
@@ -1044,8 +1001,9 @@ void Compiler::WarnVariablesUnusedUnset() {
 	for (size_t i = 0; i < UnsetVariables->size(); i++) {
 		VariableWarning warning;
 		Local& local = (*UnsetVariables)[i];
-		warning.Location = local.Name;
-		warning.CanBeConst = true;
+		warning.Line = local.Name.Line;
+		warning.VariableName = local.Name.ToString();
+		warning.IsUnset = true;
 		warningList.push_back(warning);
 	}
 
@@ -1053,125 +1011,36 @@ void Compiler::WarnVariablesUnusedUnset() {
 		return;
 	}
 
+	std::sort(
+		warningList.begin(), warningList.end(), [](VariableWarning& a, VariableWarning& b) -> bool {
+			return a.Line < b.Line;
+		});
+
 	for (size_t i = 0; i < warningList.size(); i++) {
 		VariableWarning& warning = warningList[i];
 
-		temp[0] = '\0';
-
-		std::string token = warning.Location.ToString();
-
-		if (warning.CanBeConst && CurrentSettings.WarnConstVariables) {
+		if (warning.IsUnset) {
 			snprintf(temp,
 				sizeof(temp),
 				"Variable '%s' can be const. (Declared on line %d)",
-				token.c_str(),
-				warning.Location.Line);
+				warning.VariableName.c_str(),
+				warning.Line);
 		}
-		if (warning.IsUnused && CurrentSettings.WarnUnusedVariables) {
+		else if (warning.IsUnused) {
 			snprintf(temp,
 				sizeof(temp),
 				"Variable '%s' is unused. (Declared on line %d)",
-				token.c_str(),
-				warning.Location.Line);
+				warning.VariableName.c_str(),
+				warning.Line);
 		}
 
-		if (temp[0] == '\0') {
-			continue;
-		}
-
-		WarningInFunction(&warning.Location, false, temp);
-	}
-}
-void Compiler::ShowWarnings() {
-	if (Warnings == nullptr || Warnings->size() == 0) {
-		return;
-	}
-
-	std::sort(
-		Warnings->begin(), Warnings->end(), [](CompilerWarning& a, CompilerWarning& b) -> bool {
-			return a.Location.Line < b.Location.Line;
-		});
-
-	char* textBuffer = (char*)malloc(512);
-
-	PrintBuffer buffer;
-	buffer.Buffer = &textBuffer;
-	buffer.WriteIndex = 0;
-	buffer.BufferSize = 512;
-
-	for (size_t i = 0; i < Warnings->size(); i++) {
-		CompilerWarning& warning = (*Warnings)[i];
-
-		textBuffer[0] = '\0';
-		buffer.WriteIndex = 0;
-
-		if (warning.FunctionName == "main") {
-			if (scanner.SourceFilename) {
-				buffer_printf(&buffer, "In file '%s'", scanner.SourceFilename);
-			}
-			else {
-				buffer_printf(&buffer, "In top level code");
-			}
-		}
-		else {
-			if (warning.ClassName.size() > 0) {
-				if (warning.ClassName == warning.FunctionName) {
-					buffer_printf(&buffer, "In constructor of '%s'", warning.ClassName.c_str());
-				}
-				else {
-					buffer_printf(&buffer, "In method '%s::%s'", warning.ClassName.c_str(), warning.FunctionName.c_str());
-				}
-			}
-			else {
-				buffer_printf(&buffer, "In function '%s'", warning.FunctionName.c_str());
-			}
-
-			if (scanner.SourceFilename) {
-				buffer_printf(&buffer, ", in file '%s'", scanner.SourceFilename);
-			}
-		}
-
-		if (warning.ShowLocation) {
-			buffer_printf(&buffer, ", on line %d, position %d", warning.Location.Line, warning.Location.Pos);
-		}
-
-		if (!warning.ShowToken) {
-			buffer_printf(&buffer, ":\n    %s\n", warning.Text.c_str());
-		}
-		else {
-			if (warning.Location.Type == TOKEN_EOF) {
-				buffer_printf(&buffer, ":\n    At end of file: %s\n", warning.Text.c_str());
-			}
-			else {
-				buffer_printf(&buffer, ":\n    At '%.*s': %s\n", warning.Location.Length, warning.Location.Start, warning.Text.c_str());
-			}
-		}
-
-		if (!warning.ShowLocation) {
-			for (i++; i < Warnings->size(); i++) {
-				CompilerWarning& otherWarning = (*Warnings)[i];
-				if (otherWarning.ShowLocation) {
-					i--;
-					break;
-				}
-				if (otherWarning.FunctionName != warning.FunctionName || otherWarning.ClassName != warning.ClassName) {
-					i--;
-					break;
-				}
-
-				buffer_printf(&buffer, "    %s\n", otherWarning.Text.c_str());
-			}
-		}
-
-		if (CurrentSettings.PrintToLog) {
-			Log::Print(Log::LOG_WARN, textBuffer);
-		}
-		else {
-			printf("%s\n", textBuffer);
+		message += std::string(temp);
+		if (i < warningList.size() - 1) {
+			message += "\n    ";
 		}
 	}
 
-	free(textBuffer);
+	WarningInFunction("%s", message.c_str());
 }
 
 void Compiler::EmitSetOperation(Uint8 setOp, int arg) {
@@ -2600,7 +2469,7 @@ void Compiler::GetRepeatStatement() {
 	bool optimizedOut = false;
 	int prediction = DoBranchPrediction(codeLocation);
 	if (prediction == BRANCH_NEVER_TAKEN) {
-		WARN_UNREACHABLE(&stmtLocation, "This will never execute.");
+		WarningAt(&stmtLocation, "This will never execute.");
 
 		if (CurrentSettings.DoOptimizations) {
 			optimizedOut = true;
@@ -2716,7 +2585,7 @@ void Compiler::GetSwitchStatement() {
 	uint8_t* codePtr = CurrentChunk()->Code + codeLocation;
 	if (codeLocation + Bytecode::GetTotalOpcodeSize(codePtr) == CodePointer() &&
 		    CurrentChunk()->GetConstant(codeLocation, &switchValue)) {
-		WARN_UNREACHABLE(&stmtLocation, "Expression in statement is constant; might only execute one clause.");
+		WarningAt(&stmtLocation, "Expression in statement is constant; might only execute one clause.");
 		isConstant = true;
 	}
 
@@ -2765,7 +2634,7 @@ void Compiler::GetSwitchStatement() {
 		}
 
 		if (isConstant && case_info.IsConstant && Value::ExactlyEqual(case_info.ConstantVal, switchValue)) {
-			WARN_UNREACHABLE(&case_info.CaseLocation, "Clause will always be executed.");
+			WarningAt(&case_info.CaseLocation, "Clause will always be executed.");
 			didMatchConstantCase = true;
 		}
 
@@ -2791,15 +2660,15 @@ void Compiler::GetSwitchStatement() {
 
 	if (isConstant && allCasesConstant && !didMatchConstantCase) {
 		if (defaultCase) {
-			WARN_UNREACHABLE(&defaultCase->CaseLocation, "Clause will always be executed.");
+			WarningAt(&defaultCase->CaseLocation, "Clause will always be executed.");
 		}
 		else {
-			WARN_UNREACHABLE(&stmtLocation, "No clauses will be executed.");
+			WarningAt(&stmtLocation, "No clauses will be executed.");
 		}
 	}
 
 	if (onlyHasDefault) {
-		WARN_UNREACHABLE(&stmtLocation, "Only has a default clause.");
+		WarningAt(&stmtLocation, "Only has a default clause.");
 	}
 
 	EmitByte(OP_POP);
@@ -2853,7 +2722,7 @@ void Compiler::GetSwitchStatement() {
 	for (size_t i = 0; i < continueTop->size(); i++) {
 		ContinueStatement* stmt = &(*continueTop)[i];
 
-		WARN_UNREACHABLE(&stmt->Location, "Statement has the same effect as 'break'.");
+		WarningAt(&stmt->Location, "Statement has the same effect as 'break'.");
 
 		stmt->Position += code_offset;
 	}
@@ -2953,7 +2822,7 @@ void Compiler::GetWhileStatement() {
 	if (prediction == BRANCH_NEVER_TAKEN) {
 		// "while (true)" is most of the time intended.
 		// "while (false)" isn't as useful.
-		WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
+		WarningAt(&stmtLocation, "Condition is always false.");
 
 		if (CurrentSettings.DoOptimizations) {
 			optimizedOut = true;
@@ -3190,7 +3059,7 @@ void Compiler::GetForStatement() {
 
 		int prediction = DoBranchPrediction(codeLocation);
 		if (prediction == BRANCH_NEVER_TAKEN) {
-			WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
+			WarningAt(&stmtLocation, "Condition is always false.");
 
 			if (CurrentSettings.DoOptimizations) {
 				optimizedOut = true;
@@ -3361,10 +3230,10 @@ void Compiler::GetIfStatement() {
 
 	int prediction = DoBranchPrediction(codeLocation);
 	if (prediction == BRANCH_NEVER_TAKEN) {
-		WARN_UNREACHABLE(&stmtLocation, "Condition is always false.");
+		WarningAt(&stmtLocation, "Condition is always false.");
 	}
 	else if (prediction == BRANCH_ALWAYS_TAKEN) {
-		WARN_UNREACHABLE(&stmtLocation, "Condition is always true.");
+		WarningAt(&stmtLocation, "Condition is always true.");
 	}
 
 	int branchOptimization = BRANCH_MAYBE_TAKEN;
@@ -3406,10 +3275,10 @@ void Compiler::GetIfStatement() {
 		// Those are just for the warnings.
 		// It's already determined earlier whether the 'else' branch will always or never be taken.
 		if (prediction == BRANCH_ALWAYS_TAKEN) {
-			WARN_UNREACHABLE(&parser.Previous, "Branch will never be taken.");
+			WarningAt(&parser.Previous, "Branch will never be taken.");
 		}
 		else if (prediction == BRANCH_NEVER_TAKEN) {
-			WARN_UNREACHABLE(&parser.Previous, "Branch will always be taken.");
+			WarningAt(&parser.Previous, "Branch will always be taken.");
 		}
 
 		// Don't emit bytecode if this 'else' branch will never be taken
@@ -3540,7 +3409,7 @@ void Compiler::CompileFunction() {
 
 	while (!CheckToken(TOKEN_RIGHT_BRACE) && !CheckToken(TOKEN_EOF)) {
 		if (ReturnedAt != -1 && !foundUnreachableCode) {
-			WARN_UNREACHABLE(&parser.Current, "Unreachable code.");
+			WarningAt(&parser.Current, "Unreachable code.");
 
 			foundUnreachableCode = true;
 		}
@@ -3570,8 +3439,6 @@ int Compiler::GetFunction(int type, string className) {
 	char* name = StringUtils::Create(parser.Previous.Start, parser.Previous.Length);
 
 	Compiler* compiler = new Compiler;
-	compiler->Enclosing = this;
-	compiler->Warnings = Warnings;
 	compiler->CurrentSettings = CurrentSettings;
 	compiler->ClassName = className;
 	compiler->Type = type;
@@ -3903,9 +3770,7 @@ void Compiler::GetEnumDeclaration(bool isLocal) {
 			else {
 				if (didStart) {
 					if (IS_NOT_NUMBER(current)) {
-						if (CurrentSettings.WarnEnumerationTypeChange) {
-							WarningAt(token, "Current enumeration base is a non-number; this value will be null!");
-						}
+						Warning("Current enumeration base is a non-number; this value will be null!");
 						current = NULL_VAL;
 					}
 					else if (IS_DECIMAL(current)) {
@@ -4688,9 +4553,7 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
 
 				if (b_d == 0) {
-					if (CurrentSettings.WarnDivideByZero) {
-						WarningAt(parser.Previous, "Division by zero will raise a runtime error!", false);
-					}
+					WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
 					return preConstant;
 				}
 				out = DECIMAL_VAL(a_d / b_d);
@@ -4699,9 +4562,7 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				int a_d = AS_INTEGER(a);
 				int b_d = AS_INTEGER(b);
 				if (b_d == 0) {
-					if (CurrentSettings.WarnDivideByZero) {
-						WarningAt(parser.Previous, "Division by zero will raise a runtime error!", false);
-					}
+					WarningAt(&parser.Previous, "Division by zero will raise a runtime error!");
 					return preConstant;
 				}
 
@@ -4720,9 +4581,7 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				float b_d = AS_DECIMAL(Value::CastAsDecimal(b));
 
 				if (b_d == 0) {
-					if (CurrentSettings.WarnModuloByZero) {
-						WarningAt(parser.Previous, "Modulo by zero will raise a runtime error!", false);
-					}
+					WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
 					return preConstant;
 				}
 				out = DECIMAL_VAL(fmod(a_d, b_d));
@@ -4731,9 +4590,7 @@ int Compiler::CheckInfixOptimize(int preCount, int preConstant, ParseFn fn) {
 				int a_d = AS_INTEGER(a);
 				int b_d = AS_INTEGER(b);
 				if (b_d == 0) {
-					if (CurrentSettings.WarnModuloByZero) {
-						WarningAt(parser.Previous, "Modulo by zero will raise a runtime error!", false);
-					}
+					WarningAt(&parser.Previous, "Modulo by zero will raise a runtime error!");
 					return preConstant;
 				}
 
@@ -4958,38 +4815,29 @@ void Compiler::AddBreakpoint(Token at) {
 void Compiler::Init() {
 	Compiler::MakeRules();
 
-	Compiler::DoLogging = true;
+	Compiler::DoLogging = false;
 
 	Settings.PrintToLog = true;
 	Settings.PrintChunks = false;
-
+	Settings.ShowWarnings = true;
 #if DEVELOPER_MODE
-	bool writeDebugInfo = true;
-	bool writeSourceFilename = true;
+	Settings.WriteDebugInfo = true;
+	Settings.WriteSourceFilename = true;
 #else
-	bool writeDebugInfo = false;
-	bool writeSourceFilename = false;
+	Settings.WriteDebugInfo = false;
+	Settings.WriteSourceFilename = false;
 #endif
+	Settings.DoOptimizations = true;
 
-#define GET_SETTING(name, var, def) \
-	var = def; \
-	Application::Settings->GetBool("compiler", name, &var)
+	Application::Settings->GetBool("compiler", "log", &Compiler::DoLogging);
+	if (Compiler::DoLogging) {
+		Application::Settings->GetBool("compiler", "showWarnings", &Settings.ShowWarnings);
+	}
 
-	GET_SETTING("log", Compiler::DoLogging, true);
-	GET_SETTING("showWarnings", Settings.ShowWarnings, true);
-	GET_SETTING("warnUnusedVariables", Settings.WarnUnusedVariables, true);
-	GET_SETTING("warnConstVariables", Settings.WarnConstVariables, true);
-	GET_SETTING("warnShadowedVariables", Settings.WarnShadowedVariables, true);
-	GET_SETTING("warnUnreachable", Settings.WarnUnreachable, true);
-	GET_SETTING("warnDivideByZero", Settings.WarnDivideByZero, true);
-	GET_SETTING("warnModuloByZero", Settings.WarnModuloByZero, true);
-	GET_SETTING("warnEnumerationTypeChange", Settings.WarnEnumerationTypeChange, true);
-
-	GET_SETTING("writeDebugInfo", Settings.WriteDebugInfo, writeDebugInfo);
-	GET_SETTING("writeSourceFilename", Settings.WriteSourceFilename, writeSourceFilename);
-	GET_SETTING("optimizations", Settings.DoOptimizations, true);
-
-#undef GET_SETTING
+	Application::Settings->GetBool("compiler", "writeDebugInfo", &Settings.WriteDebugInfo);
+	Application::Settings->GetBool(
+		"compiler", "writeSourceFilename", &Settings.WriteSourceFilename);
+	Application::Settings->GetBool("compiler", "optimizations", &Settings.DoOptimizations);
 
 	Application::Settings->GetBool("dev", "debugCompiler", &Settings.PrintChunks);
 }
@@ -5015,11 +4863,8 @@ void Compiler::Initialize(char* name) {
 	Function = NewFunction();
 	Function->Name = name;
 
-	UnusedVariables = new std::vector<Local>();
-	UnsetVariables = new std::vector<Local>();
-	if (Warnings == nullptr) {
-		Warnings = new std::vector<CompilerWarning>();
-	}
+	UnusedVariables = new vector<Local>();
+	UnsetVariables = new vector<Local>();
 
 	StartBreakpointList();
 
@@ -5147,7 +4992,6 @@ bool Compiler::Compile(const char* filename, const char* source, Stream* output)
 	}
 
 	Finish();
-	ShowWarnings();
 
 	for (size_t c = 0; c < Compiler::Functions.size(); c++) {
 		Chunk* chunk = &Compiler::Functions[c]->Chunk;
@@ -5352,13 +5196,7 @@ void Compiler::RebuildConstantsList() {
 	}
 }
 
-Compiler::~Compiler() {
-	if (Enclosing == nullptr) {
-		delete Warnings;
-		Warnings = nullptr;
-	}
-}
-
+Compiler::~Compiler() {}
 void Compiler::FinishCompiling() {
 	Compiler::Functions.clear();
 	Compiler::ModuleLocals.clear();

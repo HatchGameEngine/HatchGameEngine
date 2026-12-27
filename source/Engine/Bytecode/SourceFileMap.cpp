@@ -280,8 +280,6 @@ bool SourceFileMap::CheckForUpdate() {
 					didCompile = compiler->Compile(scriptFilename, source, memStream);
 				}
 				catch (const CompilerErrorException& error) {
-					compiler->ShowWarnings();
-
 					HandleCompileError(error.what());
 				}
 

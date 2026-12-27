@@ -8,10 +8,7 @@ class Compiler {
 private:
 	int DoBranchPrediction(int codeLocation);
 	void WarnVariablesUnusedUnset();
-	Local* GetShadowedLocalVariable(Token* name, int start);
-	Local* GetShadowedModuleVariable(Token* name, int start);
 	void WriteBytecode(Stream* stream, const char* filename);
-	Compiler* Enclosing = nullptr;
 
 public:
 	static Parser parser;
@@ -42,7 +39,6 @@ public:
 	vector<Uint32> ClassExtendedList;
 	vector<Local>* UnusedVariables = nullptr;
 	vector<Local>* UnsetVariables = nullptr;
-	std::vector<CompilerWarning>* Warnings = nullptr;
 
 	Token MakeToken(int type);
 	Token MakeTokenRaw(int type, const char* message);
@@ -79,8 +75,9 @@ public:
 	void ErrorAt(Token* token, const char* message, bool fatal);
 	void Error(const char* message);
 	void ErrorAtCurrent(const char* message);
-	void WarningAt(Token& token, const char* message, bool showToken = true);
-	void WarningInFunction(Token* location, bool showLocation, const char* format, ...);
+	void Warning(const char* message);
+	void WarningAt(Token* token, const char* message);
+	void WarningInFunction(const char* format, ...);
 	int ParseVariable(const char* errorMessage, bool constant);
 	bool IdentifiersEqual(Token* a, Token* b);
 	void MarkInitialized();
@@ -240,7 +237,6 @@ public:
 	void Initialize();
 	void SetupLocals();
 	bool Compile(const char* filename, const char* source, Stream* output);
-	void ShowWarnings();
 	void Cleanup();
 	static void DeleteFunctions();
 	void Finish();
