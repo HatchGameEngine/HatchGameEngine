@@ -1037,12 +1037,12 @@ void Compiler::WarnVariablesUnusedUnset() {
 	WarningInFunction("%s", message.c_str());
 }
 
-void Compiler::EmitSetOperation(Uint8 setOp, int arg, Token name) {
+void Compiler::EmitSetOperation(Uint8 setOp, int arg) {
 	switch (setOp) {
 	case OP_SET_GLOBAL:
 	case OP_SET_PROPERTY:
 		EmitByte(setOp);
-		EmitStringHash(name);
+		EmitUint32(arg);
 		break;
 	case OP_SET_LOCAL:
 		EmitBytes(setOp, (Uint8)arg);
@@ -1145,24 +1145,21 @@ void Compiler::EmitCallOpcode(int argCount, bool isSuper) {
 }
 
 void Compiler::EmitDirectOrIndirectLoad() {
-	if (!CurrentSettings.DoOptimizations) {
+	if (!CurrentSettings.DoOptimizations || !MakeIndirectLoadsDirect()) {
 		EmitByte(OP_LOAD_INDIRECT);
-		return;
 	}
-
+}
+bool Compiler::MakeIndirectLoadsDirect() {
 	Chunk* chunk = CurrentChunk();
 	Uint8* op = GetLastOpcodePtr(chunk, 0);
-	if (*op == OP_LOCATION_PROPERTY) {
-		if (!MakeIndirectPropertyChainDirect(chunk, op, 0)) {
-			EmitByte(OP_LOAD_INDIRECT);
-		}
+	if (*op == OP_LOCATION_PROPERTY || *op == OP_LOCATION_ELEMENT) {
+		return MakeIndirectAccessChainDirect(chunk, op, 0);
 	}
 	else if (*op == OP_LOCATION_SUPER_PROPERTY) {
 		Uint8* last = GetLastOpcodePtr(chunk, 1);
 		Uint8 direct = IndirectLoadOpcodeToDirect(*last);
 		if (direct == OP_NOP) {
-			EmitByte(OP_LOAD_INDIRECT);
-			return;
+			return false;
 		}
 
 		Uint32 hash = *(Uint32*)(op + 1);
@@ -1175,18 +1172,31 @@ void Compiler::EmitDirectOrIndirectLoad() {
 	else {
 		Uint8 direct = IndirectLoadOpcodeToDirect(*op);
 		if (direct == OP_NOP) {
-			EmitByte(OP_LOAD_INDIRECT);
+			return false;
 		}
-		else {
-			*op = direct;
-		}
+
+		*op = direct;
 	}
+
+	return true;
 }
-bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int index) {
+bool Compiler::MakeIndirectAccessChainDirect(Chunk* chunk, Uint8* op, int index) {
+	std::vector<size_t> propOpLocation;
 	std::vector<size_t> propOp;
-	propOp.push_back(op - chunk->Code);
 
 	index++;
+
+	propOpLocation.push_back(op - chunk->Code);
+	if (*op == OP_LOCATION_ELEMENT) {
+		if (GetExpressionStart(chunk, index) == nullptr) {
+			return false;
+		}
+
+		propOp.push_back(OP_GET_ELEMENT);
+	}
+	else {
+		propOp.push_back(IndirectLoadOpcodeToDirect(*op));
+	}
 
 	while (true) {
 		Uint8* ptr = GetLastOpcodePtr(chunk, index);
@@ -1233,16 +1243,25 @@ bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int inde
 			free(code_block_copy);
 			free(line_block_copy);
 
-			for (size_t i = 0; i < propOp.size(); i++) {
-				propOp[i]++;
+			for (size_t i = 0; i < propOpLocation.size(); i++) {
+				propOpLocation[i]++;
 			}
 
 			break;
 		}
+		else if (*ptr == OP_LOCATION_ELEMENT) {
+			if (GetExpressionStart(chunk, index) == nullptr) {
+				return false;
+			}
+
+			propOpLocation.push_back(ptr - chunk->Code);
+			propOp.push_back(OP_GET_ELEMENT);
+		}
 		else {
 			Uint8 direct = IndirectLoadOpcodeToDirect(*ptr);
 			if (direct == OP_GET_PROPERTY) {
-				propOp.push_back(ptr - chunk->Code);
+				propOpLocation.push_back(ptr - chunk->Code);
+				propOp.push_back(OP_GET_PROPERTY);
 			}
 			else if (direct == OP_NOP) {
 				return false;
@@ -1254,8 +1273,8 @@ bool Compiler::MakeIndirectPropertyChainDirect(Chunk* chunk, Uint8* op, int inde
 		}
 	}
 
-	for (size_t i = 0; i < propOp.size(); i++) {
-		chunk->Code[propOp[i]] = OP_GET_PROPERTY;
+	for (size_t i = 0; i < propOpLocation.size(); i++) {
+		chunk->Code[propOpLocation[i]] = propOp[i];
 	}
 
 	return true;
@@ -1273,8 +1292,35 @@ Uint8 Compiler::IndirectLoadOpcodeToDirect(Uint8 op) {
 	else if (op == OP_LOCATION_PROPERTY) {
 		return OP_GET_PROPERTY;
 	}
+	else if (op == OP_LOCATION_ELEMENT) {
+		return OP_GET_ELEMENT;
+	}
 
 	return OP_NOP;
+}
+Uint8* Compiler::GetExpressionStart(Chunk* chunk, int& index) {
+	int stackAmount = 1;
+
+	while (true) {
+		Uint8* ptr = GetLastOpcodePtr(chunk, index);
+		index++;
+
+		OpCodeInfo& info = Bytecode::OpcodeInfo[*ptr];
+
+		if (!info.StackOp) {
+			return nullptr;
+		}
+
+		stackAmount -= info.StackEffect;
+		if (stackAmount == 0) {
+			return ptr;
+		}
+		else if (stackAmount < 0) {
+			return nullptr;
+		}
+	}
+
+	return nullptr;
 }
 
 ExprContext Compiler::NamedVariable(Token name, Local& currentLocal, ExprContext context) {
@@ -2136,6 +2182,52 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		EmitCopyAndLoadIndirect();
 	}
 
+	Uint8 setOp = OP_NOP;
+	int arg = -1;
+
+	if (CurrentSettings.DoOptimizations && assignmentToken.Type == TOKEN_ASSIGNMENT) {
+		Uint8* op = nullptr;
+
+		if (MakeIndirectLoadsDirect()) {
+			op = GetLastOpcodePtr(CurrentChunk(), 0);
+
+			switch (*op) {
+			case OP_GET_LOCAL:
+				setOp = OP_SET_LOCAL;
+				break;
+			case OP_GET_MODULE_LOCAL:
+				setOp = OP_SET_MODULE_LOCAL;
+				break;
+			case OP_GET_GLOBAL:
+				setOp = OP_SET_GLOBAL;
+				break;
+			case OP_GET_PROPERTY:
+				setOp = OP_SET_PROPERTY;
+				break;
+			case OP_GET_ELEMENT:
+				setOp = OP_SET_ELEMENT;
+				break;
+			}
+
+			switch (Bytecode::OpcodeInfo[setOp].OperandSize) {
+			case 4:
+				arg = *((Uint32*)(op + 1));
+				break;
+			case 2:
+				arg = *((Uint16*)(op + 1));
+				break;
+			default:
+				arg = *(op + 1);
+				break;
+			}
+		}
+
+		// Erase the OP_LOCATION_* opcode
+		if (arg != -1) {
+			CurrentChunk()->Count = op - CurrentChunk()->Code;
+		}
+	}
+
 	bool incOrDec = false;
 
 	if (assignmentToken.Type == TOKEN_INCREMENT || assignmentToken.Type == TOKEN_DECREMENT) {
@@ -2147,8 +2239,13 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 		GetExpression();
 	}
 
-	EmitAssignmentToken(assignmentToken);
-	EmitByte(OP_STORE_INDIRECT);
+	if (arg != -1) {
+		EmitSetOperation(setOp, arg);
+	}
+	else {
+		EmitAssignmentToken(assignmentToken);
+		EmitByte(OP_STORE_INDIRECT);
+	}
 
 	if (incOrDec) {
 		EmitByte(OP_POP);
@@ -2291,7 +2388,18 @@ void Compiler::GetReturnStatement() {
 			Error("Cannot return a value from an initializer.");
 		}
 
+		int pre = CodePointer();
+
 		GetExpression();
+
+		// Don't emit OP_GET_LOCAL to get the same value already on top of the stack
+		if (CurrentSettings.DoOptimizations) {
+			Uint8* op = CurrentChunk()->Code + pre;
+			if ((CodePointer() - pre) == 2 && *op == OP_GET_LOCAL && *(op + 1) == LocalCount - 1) {
+				CurrentChunk()->Count = pre;
+			}
+		}
+
 		ConsumeToken(TOKEN_SEMICOLON, "Expected ';' after return value.");
 		EmitByte(OP_RETURN);
 	}
@@ -3249,7 +3357,8 @@ void Compiler::GetPropertyDeclaration(Token propertyName) {
 			EmitByte(OP_NULL);
 		}
 
-		EmitSetOperation(OP_SET_PROPERTY, -1, token);
+		EmitByte(OP_SET_PROPERTY);
+		EmitStringHash(token);
 
 		EmitByte(OP_POP);
 	} while (MatchToken(TOKEN_COMMA));
@@ -3677,6 +3786,22 @@ Uint8* Compiler::GetLastOpcodePtr(Chunk* chunk, int n) {
 	}
 
 	return ptr;
+}
+bool Compiler::HasJumpToEnd(Chunk* chunk) {
+	for (size_t offset = 0; offset < chunk->Count;) {
+		Uint8* op = chunk->Code + offset;
+
+		offset += Bytecode::GetTotalOpcodeSize(op);
+
+		if (*op == OP_JUMP || *op == OP_JUMP_IF_FALSE) {
+			int jump = op[1] | (op[2] << 8);
+			if (offset + jump == chunk->Count) {
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 void Compiler::EmitByte(Uint8 byte) {
 	CurrentChunk()->Write(byte,
@@ -4683,7 +4808,12 @@ void Compiler::Finish() {
 		}
 	}
 
-	EmitReturn();
+	// Don't emit a return again if the last opcode was a return, unless something jumps past it
+	Uint8* op = GetLastOpcodePtr(chunk, 0);
+	if (op == nullptr || *op != OP_RETURN || HasJumpToEnd(chunk)) {
+		EmitReturn();
+	}
+
 	EndBreakpointList();
 	AddBreakpointsToChunk(chunk);
 }

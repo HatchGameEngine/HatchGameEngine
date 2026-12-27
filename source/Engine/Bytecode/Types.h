@@ -733,4 +733,10 @@ enum OpCode : uint8_t {
 	OP_LAST
 };
 
+struct OpCodeInfo {
+	int OperandSize;
+	bool StackOp;
+	int StackEffect;
+};
+
 #endif /* ENGINE_BYTECODE_TYPES_H */
