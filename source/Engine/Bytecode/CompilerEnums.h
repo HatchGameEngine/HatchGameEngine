@@ -6,18 +6,11 @@
 
 struct CompilerSettings {
 	bool PrintToLog;
+	bool ShowWarnings;
 	bool WriteDebugInfo;
 	bool WriteSourceFilename;
 	bool DoOptimizations;
 	bool PrintChunks;
-	bool ShowWarnings;
-	bool WarnUnusedVariables;
-	bool WarnConstVariables;
-	bool WarnShadowedVariables;
-	bool WarnUnreachable;
-	bool WarnDivideByZero;
-	bool WarnModuloByZero;
-	bool WarnEnumerationTypeChange;
 };
 
 class Parser {
@@ -95,15 +88,6 @@ enum FunctionType {
 	FUNCTIONTYPE_FUNCTION,
 	FUNCTIONTYPE_CONSTRUCTOR,
 	FUNCTIONTYPE_METHOD
-};
-
-struct CompilerWarning {
-	Token Location;
-	std::string Text;
-	std::string FunctionName;
-	std::string ClassName;
-	bool ShowLocation;
-	bool ShowToken;
 };
 
 #endif /* ENGINE_COMPILER_ENUMS */
