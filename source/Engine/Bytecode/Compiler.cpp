@@ -3119,12 +3119,13 @@ void Compiler::GetForStatement() {
 	// point
 	EndBreakJumpList();
 
-	// End new scope
-	ScopeEnd();
-
+	// The initializer is always emitted, so its variables must be popped
 	if (optimizedOut) {
 		DoNotEmit--;
 	}
+
+	// End new scope
+	ScopeEnd();
 }
 void Compiler::GetForEachStatement() {
 	// Start new scope
