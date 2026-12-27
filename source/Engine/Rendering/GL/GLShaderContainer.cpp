@@ -17,7 +17,11 @@ std::unordered_map<Uint32, std::string> FeatureNames = {{SHADER_FEATURE_BLENDING
 	{SHADER_FEATURE_FILTER_INVERT, "filter_invert"},
 	{SHADER_FEATURE_TINTING, "tinting"},
 	{SHADER_FEATURE_TINT_DEST, "tint_dest"},
-	{SHADER_FEATURE_TINT_BLEND, "tint_blend"}};
+	{SHADER_FEATURE_TINT_BLEND, "tint_blend"},
+	{SHADER_FEATURE_DOT_PATTERN_X, "dot_pattern_x"},
+	{SHADER_FEATURE_DOT_PATTERN_Y, "dot_pattern_y"},
+	{SHADER_FEATURE_MATCH_EQUAL, "match_equal"},
+	{SHADER_FEATURE_MATCH_NOT_EQUAL, "match_not_equal"}};
 
 void GLShaderContainer::Init() {
 	Translation[0] = 0;
@@ -35,6 +39,11 @@ void GLShaderContainer::Precompile() {
 			continue;
 		}
 		if ((flags & SHADER_FEATURE_FOG_FLAGS) == SHADER_FEATURE_FOG_FLAGS) {
+			continue;
+		}
+
+		// The match blend modes are rare enough to compile when they're first drawn with
+		if (flags & SHADER_FEATURE_MATCH_FLAGS) {
 			continue;
 		}
 
@@ -130,6 +139,25 @@ GLShader* GLShaderContainer::Generate(Uint32 features) {
 		}
 	}
 
+	if (features & SHADER_FEATURE_DOT_PATTERN_X) {
+		options.DotPatternX = true;
+	}
+	if (features & SHADER_FEATURE_DOT_PATTERN_Y) {
+		options.DotPatternY = true;
+	}
+
+	if (features & SHADER_FEATURE_MATCH_EQUAL) {
+		options.MatchMode = BlendMode_MATCH_EQUAL;
+	}
+	else if (features & SHADER_FEATURE_MATCH_NOT_EQUAL) {
+		options.MatchMode = BlendMode_MATCH_NOT_EQUAL;
+	}
+
+	if (options.MatchMode) {
+		fsUni.u_compareColor = true;
+		fsUni.u_screenTexture = true;
+	}
+
 	GLShaderBuilder vs = GLShaderBuilder::Vertex(vsIn, vsOut, vsUni, options);
 	GLShaderBuilder fs = GLShaderBuilder::Fragment(fsIn, fsUni, options);
 
@@ -171,6 +199,7 @@ GLShader* GLShaderContainer::Compile(Uint32& features) {
 	}
 
 			// Attempt to remove problematic features until the shader compiles.
+			REMOVE(SHADER_FEATURE_DOT_PATTERN_FLAGS)
 			REMOVE(SHADER_FEATURE_TINT_DEST)
 			REMOVE(SHADER_FEATURE_TINT_BLEND)
 			REMOVE(SHADER_FEATURE_TINTING)
@@ -184,7 +213,7 @@ GLShader* GLShaderContainer::Compile(Uint32& features) {
 
 #undef REMOVE
 
-			throw;
+			throw error;
 		}
 	} while (true);
 }
@@ -272,7 +301,7 @@ GLShader* GLShaderContainer::Get(Uint32 featureFlags) {
 
 	try {
 		shader = Compile(actualFeatures);
-	} catch (const std::runtime_error& error) {
+	} catch (const std::runtime_error&) {
 		shader = CompileNoFeatures();
 		actualFeatures = 0;
 

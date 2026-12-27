@@ -7,12 +7,26 @@
 #include <Engine/Includes/Token.h>
 #include <Engine/Utilities/StringUtils.h>
 
-#ifndef HSL_STANDALONE
 #include <Engine/IO/ResourceStream.h>
-#endif
 
-Parser parser;
-Scanner scanner;
+struct Parser {
+	Token Current;
+	Token Previous;
+	bool HadError;
+	bool PanicMode;
+};
+
+struct Scanner {
+	int Line;
+	char* Start;
+	char* Current;
+	char* LinePos;
+	char* SourceFilename;
+	char* SourceStart;
+};
+
+static Parser parser;
+static Scanner scanner;
 
 bool IsEOF() {
 	return *scanner.Current == 0;
@@ -315,13 +329,6 @@ void SynchronizeToken() {
 	parser.PanicMode = false;
 
 	while (PeekToken().Type != TOKEN_EOF) {
-		// if (PrevToken().Type == TOKEN_SEMICOLON) return;
-
-		switch (PeekToken().Type) {
-		default:
-			break;
-		}
-
 		AdvanceToken();
 	}
 }
@@ -480,7 +487,9 @@ void XMLParser::DoParsing() {
 			}
 
 			Token data = PeekToken();
-			data.Length = scanner.Current - data.Start;
+			if (data.Type != TOKEN_STRING) {
+				data.Length = scanner.Current - data.Start;
+			}
 			data.Type = TOKEN_CDATA;
 
 			XMLNode* node = new (std::nothrow) XMLNode;
@@ -543,7 +552,6 @@ XMLNode* XMLParser::ParseFromStream(Stream* streamSrc) {
 	}
 	return XMLParser::ParseFromStream(stream);
 }
-#ifndef HSL_STANDALONE
 XMLNode* XMLParser::ParseFromResource(const char* filename) {
 	ResourceStream* res = ResourceStream::New(filename);
 	if (!res) {
@@ -559,7 +567,6 @@ XMLNode* XMLParser::ParseFromResource(const char* filename) {
 
 	return XMLParser::ParseFromStream(textStream);
 }
-#endif
 
 char* XMLParser::TokenToString(Token tok) {
 	char* string = StringUtils::Create(tok);

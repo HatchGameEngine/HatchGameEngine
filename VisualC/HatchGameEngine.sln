@@ -5,6 +5,8 @@ VisualStudioVersion = 16.0.31112.23
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "HatchGameEngine", "HatchGameEngine.vcxproj", "{EE5F89ED-FA81-458F-A2D2-3370351D9E23}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "libhsl", "libhsl.vcxproj", "{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -21,6 +23,14 @@ Global
 		{EE5F89ED-FA81-458F-A2D2-3370351D9E23}.Release|x64.Build.0 = Release|x64
 		{EE5F89ED-FA81-458F-A2D2-3370351D9E23}.Release|x86.ActiveCfg = Release|Win32
 		{EE5F89ED-FA81-458F-A2D2-3370351D9E23}.Release|x86.Build.0 = Release|Win32
+		{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}.Debug|x64.ActiveCfg = Debug|x64
+		{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}.Debug|x64.Build.0 = Debug|x64
+		{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}.Debug|x86.ActiveCfg = Debug|Win32
+		{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}.Debug|x86.Build.0 = Debug|Win32
+		{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}.Release|x64.ActiveCfg = Release|x64
+		{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}.Release|x64.Build.0 = Release|x64
+		{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}.Release|x86.ActiveCfg = Release|Win32
+		{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

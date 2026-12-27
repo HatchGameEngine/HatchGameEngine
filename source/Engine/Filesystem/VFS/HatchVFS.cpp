@@ -63,6 +63,8 @@ bool HatchVFS::Open(Stream* stream) {
 		entry->CompressedSize = compressedSize;
 
 		if (!ArchiveVFS::AddEntry(entry)) {
+			delete entry;
+
 			Log::Print(Log::LOG_WARN,
 				"HATCH file has duplicate entry \"%s\", ignoring",
 				entryName);
@@ -189,7 +191,7 @@ bool HatchVFS::ReadEntryData(VFSEntry* entry, Uint8* memory, size_t memSize) {
 	// Decompress it if it's compressed
 	if (entry->Flags & VFSE_COMPRESSED) {
 #ifdef USE_ZLIB
-		Uint8* compressedMemory = (Uint8*)Memory::Malloc(entry->CompressedSize);
+		Uint8* compressedMemory = (Uint8*)Memory::TrackedMalloc("HatchVFS::ReadEntryData.compressedMemory", entry->CompressedSize);
 		if (!compressedMemory) {
 			Memory::Free(memory);
 			return false;
@@ -244,14 +246,14 @@ bool HatchVFS::EraseFile(const char* filename) {
 	return false;
 }
 
-VFSEnumeration HatchVFS::EnumerateFiles(const char* path) {
+VFSEnumeration HatchVFS::EnumerateFiles(const char* path, VFSEnumerationOptions options) {
 	if (path != nullptr && path[0] != '\0') {
 		VFSEnumeration enumeration;
 		enumeration.Result = VFSEnumerationResult::CANNOT_ENUMERATE_RELATIVELY;
 		return enumeration;
 	}
 
-	return ArchiveVFS::EnumerateFiles(path);
+	return ArchiveVFS::EnumerateFiles(path, options);
 }
 
 Stream* HatchVFS::OpenMemStreamForEntry(VFSEntry* entry) {
@@ -333,7 +335,7 @@ bool HatchVFS::Flush() {
 
 		bool needsRewrite = entry->Flags != entry->FileFlags;
 		if (needsRewrite && cachedData == nullptr) {
-			Uint8* memory = (Uint8*)Memory::Malloc(entry->Size);
+			Uint8* memory = (Uint8*)Memory::TrackedMalloc("HatchVFS::Flush.memory", entry->Size);
 			if (!memory) {
 				Log::Print(Log::LOG_ERROR,
 					"Could not allocate memory for entry %s!",
@@ -384,7 +386,7 @@ bool HatchVFS::Flush() {
 			if (entry->Flags & VFSE_ENCRYPTED) {
 				bool didEncrypt = false;
 
-				Uint8* bufferToEncrypt = (Uint8*)Memory::Malloc(compressedSize);
+				Uint8* bufferToEncrypt = (Uint8*)Memory::TrackedMalloc("HatchVFS::Flush.bufferToEncrypt", compressedSize);
 				if (bufferToEncrypt != nullptr) {
 					memcpy(bufferToEncrypt, cachedDataInFile, compressedSize);
 
@@ -393,7 +395,7 @@ bool HatchVFS::Flush() {
 					// They are the same, so allocate its own memory.
 					if (cachedDataInFile == cachedData) {
 						cachedDataInFile =
-							(Uint8*)Memory::Malloc(compressedSize);
+							(Uint8*)Memory::TrackedMalloc("HatchVFS::Flush.cachedDataInFile", compressedSize);
 						if (cachedDataInFile != nullptr) {
 							shouldFreeDataInFile = true;
 							didEncrypt = true;

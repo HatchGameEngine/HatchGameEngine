@@ -268,13 +268,13 @@ struct Skeleton {
 
 		if (TransformedPositions == nullptr) {
 			TransformedPositions =
-				(Vector3*)Memory::Malloc(NumVertices * sizeof(Vector3));
+				(Vector3*)Memory::TrackedMalloc("Skeleton::PrepareTransform.TransformedPositions", NumVertices * sizeof(Vector3));
 		}
 
 		// Only if we have a normal buffer
 		if (TransformedNormals == nullptr && NormalBuffer) {
 			TransformedNormals =
-				(Vector3*)Memory::Malloc(NumVertices * sizeof(Vector3));
+				(Vector3*)Memory::TrackedMalloc("Skeleton::PrepareTransform.TransformedNormals", NumVertices * sizeof(Vector3));
 		}
 	}
 
@@ -306,7 +306,7 @@ struct Skeleton {
 		}
 
 		newSkeleton->NumVertices = NumVertices;
-		newSkeleton->VertexWeights = (Uint32*)Memory::Calloc(NumVertices, sizeof(Uint32));
+		newSkeleton->VertexWeights = (Uint32*)Memory::TrackedCalloc("Skeleton.VertexWeights", NumVertices, sizeof(Uint32));
 
 		memcpy(newSkeleton->VertexWeights, VertexWeights, NumVertices * sizeof(Uint32));
 
@@ -516,8 +516,8 @@ struct Armature {
 			// We need to point our new bones' global
 			// transforms to our new nodes' global
 			// transforms.
-			for (size_t i = 0; i < newSkeleton->NumBones; i++) {
-				MeshBone* bone = newSkeleton->Bones[i];
+			for (size_t j = 0; j < newSkeleton->NumBones; j++) {
+				MeshBone* bone = newSkeleton->Bones[j];
 				ModelNode* node = newArmature->RootNode->Search(bone->Name);
 				if (node) {
 					bone->GlobalTransform = node->GlobalTransform;

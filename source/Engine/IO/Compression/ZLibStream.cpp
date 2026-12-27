@@ -25,9 +25,9 @@ ZLibStream* ZLibStream::New(Stream* other_stream, Uint8 mode) {
 
 	if (mode == CompressionMode::DECOMPRESS) {
 		size_t inSize = other_stream->Length() - 4;
-		void* inMem = Memory::Malloc(inSize);
+		void* inMem = Memory::TrackedMalloc("ZLibStream::New.stream.inMem", inSize);
 		stream->memory_size = other_stream->ReadUInt32BE();
-		stream->memory = (Uint8*)Memory::Malloc(stream->memory_size);
+		stream->memory = (Uint8*)Memory::TrackedMalloc("ZLibStream::New.stream.memory", stream->memory_size);
 
 		other_stream->ReadBytes(inMem, inSize);
 		stream->Decompress(inMem, inSize);

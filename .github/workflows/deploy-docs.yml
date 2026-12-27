@@ -13,6 +13,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+          submodules: true
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -31,7 +32,7 @@ jobs:
       - name: Generate HSL documentation
         run: |
           mkdir -p ${{ github.workspace }}/docs/hsl/stdlib
-          python ${{ github.workspace }}/tools/docgen/ --dox -i ${{ github.workspace }}/source/Engine -o ${{ github.workspace }}/docs/hsl/stdlib
+          python ${{ github.workspace }}/tools/docgen/ --dox -i ${{ github.workspace }}/source/Engine ${{ github.workspace }}/source/Libraries/hsl/source -o ${{ github.workspace }}/docs/hsl/stdlib
 
       - name: Generate Doxygen documentation
         run: doxygen

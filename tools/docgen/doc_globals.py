@@ -1,6 +1,8 @@
 href = {}
 descriptions = {}
 lists = []
+hrefs = set()
+previous_hrefs = set()
 
 def init():
   from enums import DefType

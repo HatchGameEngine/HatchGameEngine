@@ -39,6 +39,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        submodules: true
 
     - name: Set reusable strings
       id: strings
@@ -73,7 +75,7 @@ jobs:
       if: startsWith(matrix.os, 'windows')
       uses: actions/upload-artifact@v4
       with:
-        name: HatchGameEngine-Windows-${{ matrix.build_type }}-${{ github.sha }}
+        name: HatchGameEngine-Windows-CMake-${{ matrix.build_type }}-${{ github.sha }}
         path: build/${{ matrix.build_type }}/HatchGameEngine-${{ matrix.build_type }}.exe
         retention-days: 7
 
@@ -89,6 +91,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       # github.workspace doesn't work on container workflows so we use $GITHUB_WORKSPACE instead
       - name: Set reusable strings

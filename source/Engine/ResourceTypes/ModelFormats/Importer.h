@@ -1,0 +1,28 @@
+#ifndef ENGINE_RESOURCETYPES_MODELFORMATS_IMPORTER_H
+#define ENGINE_RESOURCETYPES_MODELFORMATS_IMPORTER_H
+
+#include <Engine/IO/Stream.h>
+#include <Engine/Rendering/Material.h>
+#include <Engine/ResourceTypes/IModel.h>
+
+class ModelImporter {
+private:
+	static Mesh* LoadMesh(IModel* imodel, struct aiMesh* amesh);
+	static Material* LoadMaterial(struct aiMaterial* mat, unsigned i);
+	static ModelNode* LoadNode(IModel* imodel, ModelNode* parent, const struct aiNode* anode);
+	static Skeleton* LoadBones(IModel* imodel, Mesh* mesh, struct aiMesh* amesh);
+	static SkeletalAnim* LoadAnimation(ModelAnim* parentAnim, struct aiAnimation* aanim);
+#ifdef USING_ASSIMP
+	static int GetConversionFlags();
+#endif
+	static bool DoConversion(const struct aiScene* scene, IModel* imodel);
+
+public:
+	static vector<int> MeshIDs;
+	static char* ParentDirectory;
+
+	static bool IsValid(Stream* stream);
+	static bool Convert(IModel* model, Stream* stream, const char* path);
+};
+
+#endif /* ENGINE_RESOURCETYPES_MODELFORMATS_IMPORTER_H */

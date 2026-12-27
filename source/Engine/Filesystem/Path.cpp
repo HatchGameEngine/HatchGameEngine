@@ -3,10 +3,9 @@
 #include <Engine/Filesystem/Path.h>
 #include <Engine/Utilities/StringUtils.h>
 
-#ifndef HSL_STANDALONE
 #include <Engine/Application.h>
 #include <Engine/Includes/StandardSDL2.h>
-#endif
+#include <Engine/ResourceTypes/ResourceManager.h>
 
 #if UNIX
 #include <Engine/Filesystem/File.h>
@@ -20,11 +19,7 @@
 #include <unistd.h>
 #endif
 
-#ifdef HSL_STANDALONE
-#define GetEnv getenv
-#else
 #define GetEnv SDL_getenv
-#endif
 
 #define CONFIG_DIR_NAME "config"
 #define LOCAL_DIR_NAME "local"
@@ -133,13 +128,17 @@ bool Path::GetCurrentWorkingDirectory(char* out, size_t sz) {
 #endif
 }
 
-std::string Path::GetPortableModePath() {
+std::string Path::GetCurrentWorkingDirectory() {
 	char workingDir[MAX_PATH_LENGTH];
 	if (!GetCurrentWorkingDirectory(workingDir, sizeof workingDir)) {
 		return "";
 	}
 
 	return std::string(workingDir);
+}
+
+std::string Path::GetPortableModePath() {
+	return GetCurrentWorkingDirectory();
 }
 
 bool Path::AreMatching(std::string base, std::string path) {
@@ -206,6 +205,10 @@ bool Path::HasRelativeComponents(const char* path) {
 	return false;
 }
 
+std::string Path::ToAbsolute(std::string path) {
+	return ToString(std::filesystem::absolute(std::filesystem::u8path(path)));
+}
+
 std::string Path::Normalize(std::string path) {
 	std::filesystem::path fsPath = std::filesystem::u8path(path);
 
@@ -262,8 +265,6 @@ std::string Path::GetConsolePrefPath() {
 std::string Path::GetBasePath() {
 #ifdef CONSOLE_FILESYSTEM
 	return GetConsoleBasePath();
-#elif defined(HSL_STANDALONE)
-	return "";
 #else
 	char* basePath = SDL_GetBasePath();
 	if (basePath == nullptr) {
@@ -281,7 +282,7 @@ std::string Path::GetBasePath() {
 std::string Path::GetPrefPath() {
 #ifdef CONSOLE_FILESYSTEM
 	return GetConsolePrefPath();
-#elif defined(PORTABLE_MODE) || defined(HSL_STANDALONE)
+#elif defined(PORTABLE_MODE)
 	return GetPortableModePath();
 #else
 	const char* devName = Application::GetDeveloperIdentifier();
@@ -434,7 +435,6 @@ std::string Path::GetXdgUserDir(const char* userDir) {
 #endif
 
 std::string Path::GetGameNamePath() {
-#ifndef HSL_STANDALONE
 	const char* gameName = Application::GetGameIdentifier();
 	if (gameName == nullptr) {
 		return "";
@@ -446,9 +446,6 @@ std::string Path::GetGameNamePath() {
 	}
 
 	return Concat(std::string(devName), std::string(gameName));
-#else
-	return "";
-#endif
 }
 
 std::string Path::GetBaseUserPath() {
@@ -470,9 +467,7 @@ std::string Path::GetFallbackLocalPath(std::string suffix) {
 }
 
 std::string Path::GetBaseConfigPath() {
-#if HSL_STANDALONE
-	return GetFallbackLocalPath(CONFIG_DIR_NAME);
-#elif PORTABLE_MODE
+#if PORTABLE_MODE
 	return GetPortableModePath();
 #elif WIN32
 	std::string gamePath = GetGameNamePath();
@@ -514,9 +509,7 @@ std::string Path::GetBaseConfigPath() {
 }
 
 std::string Path::GetStatePath() {
-#if HSL_STANDALONE
-	return GetFallbackLocalPath(LOCAL_DIR_NAME);
-#elif PORTABLE_MODE
+#if PORTABLE_MODE
 	return GetPortableModePath();
 #elif WIN32
 	// Returns %LocalAppData%
@@ -539,9 +532,7 @@ std::string Path::GetStatePath() {
 }
 
 std::string Path::GetCachePath() {
-#if HSL_STANDALONE
-	return GetFallbackLocalPath(CACHE_DIR_NAME);
-#elif PORTABLE_MODE
+#if PORTABLE_MODE
 	std::string workingDir = GetPortableModePath();
 	if (workingDir == "") {
 		return "";
@@ -569,9 +560,7 @@ std::string Path::GetCachePath() {
 }
 
 std::string Path::GetPicturesPath() {
-#if HSL_STANDALONE
-	return GetFallbackLocalPath(PICTURES_DIR_NAME);
-#elif PORTABLE_MODE
+#if PORTABLE_MODE
 	std::string workingDir = GetPortableModePath();
 	if (workingDir == "") {
 		return "";
@@ -618,7 +607,6 @@ std::string Path::GetPicturesPath() {
 }
 
 std::string Path::GetScreenshotsPath(bool makeDirs) {
-#ifndef HSL_STANDALONE
 	const char* screenshotsPath = Application::GetScreenshotsPath();
 
 	if (screenshotsPath != nullptr) {
@@ -630,7 +618,6 @@ std::string Path::GetScreenshotsPath(bool makeDirs) {
 		}
 	}
 	else
-#endif
 	{
 #ifdef PORTABLE_MODE
 		std::string workingDir = GetPortableModePath();
@@ -681,14 +668,12 @@ std::string Path::GetForLocation(PathLocation location, bool makeDirs, bool allo
 	// save://
 	case PathLocation::SAVEGAME:
 		finalPath = GetBaseUserPath();
-#ifndef HSL_STANDALONE
 		if (finalPath != "") {
 			suffix = Application::GetSavesDir();
 			if (suffix != nullptr) {
 				finalPath = Concat(finalPath, std::string(suffix));
 			}
 		}
-#endif
 		break;
 	// screenshots://
 	case PathLocation::SCREENSHOTS:
@@ -699,14 +684,12 @@ std::string Path::GetForLocation(PathLocation location, bool makeDirs, bool allo
 	// config://
 	case PathLocation::PREFERENCES:
 		finalPath = GetBaseConfigPath();
-#ifndef HSL_STANDALONE
 		if (finalPath != "") {
 			suffix = Application::GetPreferencesDir();
 			if (suffix != nullptr) {
 				finalPath = Concat(finalPath, std::string(suffix));
 			}
 		}
-#endif
 		break;
 	// pictures://
 	case PathLocation::PICTURES:
@@ -816,11 +799,21 @@ bool Path::IsAbsolute(const char* filename) {
 }
 
 bool Path::IsValidDefaultLocation(const char* filename) {
+	if (ResourceManager::DataFolderPath[0] != '\0' &&
+		StringUtils::StartsWith(filename, ResourceManager::DataFolderPath)) {
+		// It's allowed to access anything inside of the current Resources directory.
+		return true;
+	}
+
+	// Otherwise, check if this is in the current directory.
+	// If it is, allow access.
 	if (!IsInCurrentDir(filename)) {
 		return false;
 	}
 
-	if (Path::IsAbsolute(filename)) {
+	// Lastly check if the path is absolute.
+	// If it is, disallow access.
+	if (IsAbsolute(filename)) {
 		return false;
 	}
 

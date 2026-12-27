@@ -7,10 +7,6 @@
 #include <Engine/IO/FileStream.h>
 #include <Engine/IO/MemoryStream.h>
 
-#ifdef DO_GIF_PERF
-#include <Engine/Diagnostics/Clock.h>
-#endif
-
 struct Node {
 	Uint16 Key;
 	struct Node* Children[];
@@ -22,8 +18,7 @@ struct Entry {
 	Uint8 Suffix;
 };
 
-inline Uint32
-GIF::ReadCode(Stream* stream, int codeSize, int* blockLength, int* bitCache, int* bitCacheLength) {
+Uint32 GIF::ReadCode(Stream* stream, int codeSize, int* blockLength, int* bitCache, int* bitCacheLength) {
 	if (*blockLength == 0) {
 		*blockLength = stream->ReadByte();
 	}
@@ -44,7 +39,7 @@ GIF::ReadCode(Stream* stream, int codeSize, int* blockLength, int* bitCache, int
 
 	return result;
 }
-inline void GIF::WriteCode(Stream* stream,
+void GIF::WriteCode(Stream* stream,
 	int* offset,
 	int* partial,
 	Uint8* buffer,
@@ -67,7 +62,7 @@ inline void GIF::WriteCode(Stream* stream,
 	}
 	*offset = (*offset + key_size) % (0xFF * 8);
 }
-inline void GIF::WriteFrame(Stream* stream, Uint32* data) {
+void GIF::WriteFrame(Stream* stream, Uint8* data) {
 	int depth = 8;
 	// Put Image
 	Node* node;
@@ -147,7 +142,7 @@ inline void GIF::WriteFrame(Stream* stream, Uint32* data) {
 }
 
 void* GIF::NewNode(Uint16 key, int degree) {
-	Node* node = (Node*)Memory::Calloc(1, sizeof(*node) + degree * sizeof(Node*));
+	Node* node = (Node*)Memory::TrackedCalloc("GIF::NewNode.node", 1, sizeof(*node) + degree * sizeof(Node*));
 	if (node) {
 		node->Key = key;
 	}
@@ -171,53 +166,11 @@ void GIF::FreeTree(void* root, int degree) {
 	Memory::Free(root);
 }
 
-#define MARK_PERF(line) \
-	{ \
-		float delta = Clock::End(); \
-		Log::Print(Log::LOG_VERBOSE, \
-			"- Mark at line %d took %.3f ms to reach from last mark.", \
-			line, \
-			delta); \
-		Clock::Start(); \
-	}
-#define MARK_PERF_LABEL(label) \
-	{ \
-		float delta = Clock::End(); \
-		Log::Print(Log::LOG_VERBOSE, "- Mark '%s' took %.3f ms to reach.", label, delta); \
-		Clock::Start(); \
-	}
-
 GIF* GIF::Load(Stream* stream) {
 	bool loadPalette = Graphics::UsePalettes;
-	Entry* codeTable = (Entry*)Memory::Malloc(0x1000 * sizeof(Entry));
+	Entry* codeTable = (Entry*)Memory::TrackedMalloc("GIF::Load.codeTable", 0x1000 * sizeof(Entry));
 
 	GIF* gif = new GIF;
-
-	size_t fileSize;
-	void* fileBuffer = NULL;
-
-#ifdef DO_GIF_PERF
-	Clock::Start();
-
-	MARK_PERF_LABEL("stream open");
-#endif
-
-	fileSize = stream->Length();
-	fileBuffer = Memory::Malloc(fileSize);
-	stream->ReadBytes(fileBuffer, fileSize);
-
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("read to buffer");
-#endif
-
-	stream = MemoryStream::New(fileBuffer, fileSize);
-	if (!stream) {
-		goto GIF_Load_FAIL;
-	}
-
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("memorystream transfer");
-#endif
 
 	Uint8 magicGIF[4];
 	stream->ReadBytes(magicGIF, 3);
@@ -241,7 +194,7 @@ GIF* GIF::Load(Stream* stream) {
 
 	Uint16 width, height, paletteTableSize;
 	int bitsWidth, eighthHeight, quarterHeight, halfHeight;
-	Uint8 logicalScreenDesc, colorBitDepth, transparentColorIndex;
+	Uint8 logicalScreenDesc, transparentColorIndex;
 
 	width = stream->ReadUInt16();
 	height = stream->ReadUInt16();
@@ -249,61 +202,39 @@ GIF* GIF::Load(Stream* stream) {
 	logicalScreenDesc = stream->ReadByte();
 
 	transparentColorIndex = stream->ReadByte();
-	stream->Skip(1); // pixelAspectRatio = stream->ReadByte();
-
-	if ((logicalScreenDesc & 0x80) == 0) {
-		Log::Print(Log::LOG_ERROR, "GIF missing palette table!");
-		goto GIF_Load_FAIL;
-	}
+	stream->Skip(1);
 
 	gif->Width = width;
 	gif->Height = height;
+	gif->BytesPerPixel = loadPalette ? sizeof(Uint8) : sizeof(Uint32);
 
-	colorBitDepth =
-		((logicalScreenDesc & 0x70) >> 4) + 1; // normally 7, sometimes it is 4 (wrong)
-	// sortFlag = (logicalScreenDesc & 0x8) != 0; // This is
-	// unneeded.
-	paletteTableSize = 2 << (logicalScreenDesc & 0x7);
-
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("gif header read");
-#endif
-
-	// Prepare image data
-	gif->Data = (Uint32*)Memory::TrackedMalloc("GIF::Data", width * height * sizeof(Uint32));
-	// Load Palette Table
-	gif->Colors = (Uint32*)Memory::TrackedMalloc("GIF::Colors", 0x100 * sizeof(Uint32));
-	if (Graphics::PreferredPixelFormat == SDL_PIXELFORMAT_ABGR8888) {
-		for (int p = 0; p < paletteTableSize; p++) {
-			gif->Colors[p] = 0xFF000000U;
-			// Load 'red'
-			gif->Colors[p] |= stream->ReadByte();
-			// Load 'green'
-			gif->Colors[p] |= stream->ReadByte() << 8;
-			// Load 'blue'
-			gif->Colors[p] |= stream->ReadByte() << 16;
-		}
+	if ((logicalScreenDesc & 0x80) != 0) {
+		paletteTableSize = 2 << (logicalScreenDesc & 0x7);
 	}
 	else {
-		for (int p = 0; p < paletteTableSize; p++) {
-			gif->Colors[p] = 0xFF000000U;
-			// Load 'red'
-			gif->Colors[p] |= stream->ReadByte() << 16;
-			// Load 'green'
-			gif->Colors[p] |= stream->ReadByte() << 8;
-			// Load 'blue'
-			gif->Colors[p] |= stream->ReadByte();
-		}
+		paletteTableSize = 0;
 	}
 
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("allocate image & palette buffer");
-#endif
+	// Prepare image data
+	gif->Data = (Uint8*)Memory::TrackedMalloc("GIF::Data", width * height * gif->BytesPerPixel);
+	// Load Palette Table
+	gif->Colors = (Uint32*)Memory::TrackedCalloc("GIF::Colors", 0x100, sizeof(Uint32));
+	for (int p = 0; p < paletteTableSize; p++) {
+		// Load 'red'
+		Uint8 red = stream->ReadByte();
+		// Load 'green'
+		Uint8 green = stream->ReadByte();
+		// Load 'blue'
+		Uint8 blue = stream->ReadByte();
+		// Set alpha
+		Uint8 alpha = p == transparentColorIndex ? 0 : 0xFF;
+
+		// Store color
+		gif->Colors[p] = ColorUtils::Make(red, green, blue, alpha, Graphics::PreferredPixelFormat);
+	}
 
 	gif->Paletted = loadPalette;
-	gif->NumPaletteColors = 256;
-
-	memset(gif->Colors + paletteTableSize, 0, (0x100 - paletteTableSize) * sizeof(Uint32));
+	gif->NumPaletteColors = loadPalette ? 256 : 0;
 
 	width--;
 	height--;
@@ -311,10 +242,6 @@ GIF* GIF::Load(Stream* stream) {
 	eighthHeight = gif->Height >> 3;
 	quarterHeight = gif->Height >> 2;
 	halfHeight = gif->Height >> 1;
-
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("clear unused palette memory");
-#endif
 
 	// Get frame
 	Uint8 type, subtype, temp;
@@ -334,22 +261,9 @@ GIF* GIF::Load(Stream* stream) {
 			switch (subtype) {
 			// Graphics Control Extension
 			case 0xF9:
-				// stream->Skip(0x06);
-				// temp = stream->ReadByte();  // Block
-				// Size [byte] (always 0x04) temp =
-				// stream->ReadByte();  // Packed Field
-				// [byte] // temp16 =
-				// stream->ReadUInt16(); // Delay Time
-				// [short] //
 				stream->Skip(0x04);
 				transparentColorIndex = stream->ReadByte(); // Transparent
-				// Color
-				// Index?
-				// [byte]
-				// //
 				stream->Skip(0x01);
-				// temp = stream->ReadByte();  // Block
-				// Terminator [byte] //
 				break;
 			// Plain Text Extension
 			case 0x01:
@@ -362,8 +276,7 @@ GIF* GIF::Load(Stream* stream) {
 				// Continue until we run out of blocks
 				while (temp) {
 					// Read block
-					stream->Skip(temp); // stream->ReadBytes(buffer,
-					// temp);
+					stream->Skip(temp);
 					temp = stream->ReadByte(); // next block Size
 				}
 				break;
@@ -376,22 +289,14 @@ GIF* GIF::Load(Stream* stream) {
 			break;
 		// Image descriptor
 		case 0x2C:
-			// temp16 = stream->ReadUInt16(); //
-			// Destination X temp16 = stream->ReadUInt16();
-			// // Destination Y temp16 =
-			// stream->ReadUInt16(); // Destination Width
-			// temp16 = stream->ReadUInt16(); //
-			// Destination Height
 			stream->Skip(8);
 			temp = stream->ReadByte(); // Packed Field
-			// [byte]
 
 			// If a local color table exists,
 			if (temp & 0x80) {
 				int size = 2 << (temp & 0x07);
 				// Load all colors
-				stream->Skip(3 * size); // stream->ReadBytes(buffer,
-				// 3 * size);
+				stream->Skip(3 * size);
 			}
 
 			interlaced = (temp & 0x40) == 0x40;
@@ -463,8 +368,7 @@ GIF* GIF::Load(Stream* stream) {
 					codeTable[emptyCode].Suffix = entry.Suffix;
 					emptyCode++;
 
-					// Once we reach highest code,
-					// increase code size
+					// Once we reach highest code, increase code size
 					if ((emptyCode & (emptyCode - 1)) == 0) {
 						mark = 1;
 					}
@@ -519,16 +423,20 @@ GIF* GIF::Load(Stream* stream) {
 						}
 					}
 
-					gif->Data[p] = entry.Suffix;
-					// For setting straight to
-					// color (no palette use)
+					unsigned colorIndex = entry.Suffix;
+
+					// For setting straight to color (no palette use)
 					if (!loadPalette) {
-						if (gif->Data[p] == transparentColorIndex) {
-							gif->Data[p] = 0;
+						Uint32* data = (Uint32*)gif->Data;
+						if (colorIndex == transparentColorIndex) {
+							data[p] = 0;
 						}
 						else {
-							gif->Data[p] = gif->Colors[gif->Data[p]];
+							data[p] = gif->Colors[colorIndex];
 						}
+					}
+					else {
+						gif->Data[p] = colorIndex;
 					}
 
 					if (entry.Prefix != 0xFFF) {
@@ -560,11 +468,6 @@ GIF_Load_FAIL:
 	gif = NULL;
 
 GIF_Load_Success:
-#ifdef DO_GIF_PERF
-	MARK_PERF_LABEL("decode gif data");
-	Clock::End();
-#endif
-	Memory::Free(fileBuffer);
 	Memory::Free(codeTable);
 	return gif;
 }

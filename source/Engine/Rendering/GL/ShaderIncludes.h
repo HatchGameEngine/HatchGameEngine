@@ -15,6 +15,7 @@ struct GLShaderUniforms {
 	bool u_texture;
 	bool u_palette;
 	bool u_screenTexture;
+	bool u_compareColor;
 	bool u_fog_linear;
 	bool u_fog_exp;
 #ifdef GL_HAVE_YUV
@@ -31,6 +32,9 @@ struct GLShaderOptions {
 	Uint8 TintMode;
 	Uint8 Filter;
 	bool FogEnabled;
+	bool DotPatternX;
+	bool DotPatternY;
+	Uint8 MatchMode;
 #ifdef GL_HAVE_YUV
 	bool IsYUV;
 #endif

@@ -13,8 +13,19 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/Types.h>
 
+#if HATCH_BIG_ENDIAN
+#define GET_R(color) ((color >> 24) & 0xFF)
+#define GET_G(color) ((color >> 8) & 0xFF)
+#define GET_B(color) ((color >> 16) & 0xFF)
+#define GET_A(color) ((color) & 0xFF)
+#else
+#define GET_R(color) ((color) & 0xFF)
+#define GET_G(color) ((color >> 8) & 0xFF)
+#define GET_B(color) ((color >> 16) & 0xFF)
+#define GET_A(color) ((color >> 24) & 0xFF)
+#endif
+
 GraphicsFunctions SoftwareRenderer::BackendFunctions;
-Uint32 SoftwareRenderer::CompareColor = 0xFF000000U;
 Sint32 SoftwareRenderer::SpriteDeformBuffer[MAX_FRAMEBUFFER_HEIGHT];
 bool SoftwareRenderer::UseSpriteDeform = false;
 Contour SoftwareRenderer::ContourBuffer[MAX_FRAMEBUFFER_HEIGHT];
@@ -23,27 +34,6 @@ int SoftwareRenderer::MultTableInv[0x10000];
 int SoftwareRenderer::MultSubTable[0x10000];
 
 BlendState CurrentBlendState;
-
-#if 0
-Uint32 ColorAdd(Uint32 color1, Uint32 color2, int percent) {
-	Uint32 r = (color1 & 0xFF0000U) + (((color2 & 0xFF0000U) * percent) >> 8);
-	Uint32 g = (color1 & 0xFF00U) + (((color2 & 0xFF00U) * percent) >> 8);
-	Uint32 b = (color1 & 0xFFU) + (((color2 & 0xFFU) * percent) >> 8);
-    if (r > 0xFF0000U) r = 0xFF0000U;
-	if (g > 0xFF00U) g = 0xFF00U;
-	if (b > 0xFFU) b = 0xFFU;
-	return r | g | b;
-}
-Uint32 ColorSubtract(Uint32 color1, Uint32 color2, int percent) {
-    Sint32 r = (color1 & 0xFF0000U) - (((color2 & 0xFF0000U) * percent) >> 8);
-	Sint32 g = (color1 & 0xFF00U) - (((color2 & 0xFF00U) * percent) >> 8);
-	Sint32 b = (color1 & 0xFFU) - (((color2 & 0xFFU) * percent) >> 8);
-    if (r < 0) r = 0;
-	if (g < 0) g = 0;
-	if (b < 0) b = 0;
-	return r | g | b;
-}
-#endif
 
 #define CLAMP_VAL(v, a, b) \
 	if (v < a) \
@@ -64,12 +54,6 @@ Uint8 StencilMask = 0xFF;
 
 size_t StencilBufferSize = 0;
 
-Uint8 DotMaskH = 0;
-Uint8 DotMaskV = 0;
-
-int DotMaskOffsetH = 0;
-int DotMaskOffsetV = 0;
-
 #define TRIG_TABLE_BITS 11
 #define TRIG_TABLE_SIZE (1 << TRIG_TABLE_BITS)
 #define TRIG_TABLE_MASK ((1 << TRIG_TABLE_BITS) - 1)
@@ -85,10 +69,6 @@ void SoftwareRenderer::Init() {
 	SoftwareRenderer::BackendFunctions.Init();
 
 	UseSpriteDeform = false;
-
-	SetDotMask(0);
-	SetDotMaskOffsetH(0);
-	SetDotMaskOffsetV(0);
 }
 Uint32 SoftwareRenderer::GetWindowFlags() {
 	return Graphics::Internal.GetWindowFlags();
@@ -118,6 +98,8 @@ void SoftwareRenderer::SetGraphicsFunctions() {
 
 	// Texture management functions
 	SoftwareRenderer::BackendFunctions.CreateTexture = SoftwareRenderer::CreateTexture;
+	SoftwareRenderer::BackendFunctions.ReinitializeTexture =
+		SoftwareRenderer::ReinitializeTexture;
 	SoftwareRenderer::BackendFunctions.LockTexture = SoftwareRenderer::LockTexture;
 	SoftwareRenderer::BackendFunctions.UpdateTexture = SoftwareRenderer::UpdateTexture;
 	SoftwareRenderer::BackendFunctions.UnlockTexture = SoftwareRenderer::UnlockTexture;
@@ -170,14 +152,13 @@ void SoftwareRenderer::SetGraphicsFunctions() {
 	SoftwareRenderer::BackendFunctions.StrokeRectangle = SoftwareRenderer::StrokeRectangle;
 	SoftwareRenderer::BackendFunctions.FillCircle = SoftwareRenderer::FillCircle;
 	SoftwareRenderer::BackendFunctions.FillEllipse = SoftwareRenderer::FillEllipse;
+	SoftwareRenderer::BackendFunctions.FillRectangle = SoftwareRenderer::FillRectangle;
 	SoftwareRenderer::BackendFunctions.FillTriangle = SoftwareRenderer::FillTriangle;
 	SoftwareRenderer::BackendFunctions.FillTriangleBlend = SoftwareRenderer::FillTriangleBlend;
-	SoftwareRenderer::BackendFunctions.FillRectangle = SoftwareRenderer::FillRectangle;
 	SoftwareRenderer::BackendFunctions.FillQuad = SoftwareRenderer::FillQuad;
 	SoftwareRenderer::BackendFunctions.FillQuadBlend = SoftwareRenderer::FillQuadBlend;
-	SoftwareRenderer::BackendFunctions.DrawTriangleTextured =
-		SoftwareRenderer::DrawTriangleTextured;
-	SoftwareRenderer::BackendFunctions.DrawQuadTextured = SoftwareRenderer::DrawQuadTextured;
+	SoftwareRenderer::BackendFunctions.DrawTriangle = SoftwareRenderer::DrawTriangle;
+	SoftwareRenderer::BackendFunctions.DrawQuad = SoftwareRenderer::DrawQuad;
 
 	// Texture drawing functions
 	SoftwareRenderer::BackendFunctions.DrawTexture = SoftwareRenderer::DrawTexture;
@@ -214,27 +195,49 @@ void SoftwareRenderer::RenderEnd(int viewIndex) {}
 
 // Texture management functions
 Texture*
-SoftwareRenderer::CreateTexture(Uint32 format, Uint32 access, Uint32 width, Uint32 height) {
-	Texture* texture = NULL; // Texture::New(format, access, width, height);
-
-	return texture;
+SoftwareRenderer::CreateTexture(int format, int access, Uint32 width, Uint32 height) {
+	if (Graphics::Internal.CreateTexture) {
+		return Graphics::Internal.CreateTexture(format, access, width, height);
+	}
+	return nullptr;
+}
+bool SoftwareRenderer::ReinitializeTexture(Texture* texture,
+	int format,
+	int access,
+	Uint32 width,
+	Uint32 height) {
+	return false;
 }
 int SoftwareRenderer::LockTexture(Texture* texture, void** pixels, int* pitch) {
 	return 0;
 }
 int SoftwareRenderer::UpdateTexture(Texture* texture, SDL_Rect* src, void* pixels, int pitch) {
-	return 0;
+	if (Graphics::Internal.UpdateTexture) {
+		return Graphics::Internal.UpdateTexture(texture, src, pixels, pitch);
+	}
+	return 1;
 }
 void SoftwareRenderer::UnlockTexture(Texture* texture) {}
 void SoftwareRenderer::DisposeTexture(Texture* texture) {}
+
+Uint32* SoftwareRenderer::GetTextureData(Texture* texture) {
+	if (texture->DriverPixelData && texture->DriverFormat == TextureFormat_RGBA8888) {
+		return (Uint32*)texture->DriverPixelData;
+	}
+	else if (texture->Format == TextureFormat_RGBA8888) {
+		return (Uint32*)texture->Pixels;
+	}
+
+	return nullptr;
+}
 
 // Viewport and view-related functions
 bool SoftwareRenderer::SetRenderTarget(Texture* texture) {
 	return true;
 }
-void SoftwareRenderer::ReadFramebuffer(void* pixels, int width, int height) {
+void SoftwareRenderer::ReadFramebuffer(void* pixels, int x, int y, int width, int height) {
 	if (Graphics::Internal.ReadFramebuffer) {
-		Graphics::Internal.ReadFramebuffer(pixels, width, height);
+		Graphics::Internal.ReadFramebuffer(pixels, x, y, width, height);
 	}
 }
 void SoftwareRenderer::UpdateWindowSize(int width, int height) {
@@ -326,31 +329,25 @@ void SoftwareRenderer::SetFilter(int filter) {
 // These guys
 void SoftwareRenderer::Clear() {
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
-	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
 
-	memset(dstPx, 0, dstStride * Graphics::CurrentRenderTarget->Height * 4);
+	memset(dstPx, 0, Graphics::CurrentRenderTarget->Pitch * Graphics::CurrentRenderTarget->Height);
 
 	ClearStencil();
 }
 void SoftwareRenderer::Present() {}
 
 // Draw mode setting functions
-#define GET_R(color) ((color >> 16) & 0xFF)
-#define GET_G(color) ((color >> 8) & 0xFF)
-#define GET_B(color) ((color) & 0xFF)
 void SoftwareRenderer::SetColor(Uint32 color) {
 	ColRGB = color;
 	ColR = GET_R(color);
 	ColG = GET_G(color);
 	ColB = GET_B(color);
-	Graphics::ConvertFromARGBtoNative(&ColRGB, 1);
 }
 void SoftwareRenderer::SetBlendColor(float r, float g, float b, float a) {
 	ColR = (Uint8)(r * 0xFF);
 	ColG = (Uint8)(g * 0xFF);
 	ColB = (Uint8)(b * 0xFF);
 	ColRGB = ColorUtils::ToRGB(ColR, ColG, ColB);
-	Graphics::ConvertFromARGBtoNative(&ColRGB, 1);
 
 	int opacity = (int)(a * 0xFF);
 	CLAMP_VAL(opacity, 0x00, 0xFF);
@@ -370,10 +367,8 @@ void SoftwareRenderer::SetTintColor(float r, float g, float b, float a) {
 	CLAMP_VAL(blue, 0x00, 0xFF);
 	CLAMP_VAL(alpha, 0x00, 0x100);
 
-	CurrentBlendState.Tint.Color = red << 16 | green << 8 | blue;
+	CurrentBlendState.Tint.Color = ColorUtils::ToRGB(red, green, blue);
 	CurrentBlendState.Tint.Amount = alpha;
-
-	Graphics::ConvertFromARGBtoNative(&CurrentBlendState.Tint.Color, 1);
 }
 void SoftwareRenderer::SetTintMode(int mode) {
 	CurrentBlendState.Tint.Mode = mode;
@@ -394,7 +389,7 @@ void SoftwareRenderer::Scale(float x, float y, float z) {}
 void SoftwareRenderer::Restore() {}
 
 Uint32 SoftwareRenderer::GetBlendColor() {
-	return ColorUtils::ToRGB(ColR, ColG, ColB);
+	return ColorUtils::ToRGB(ColR, ColG, ColB, CurrentBlendState.Opacity);
 }
 
 int SoftwareRenderer::ConvertBlendMode(int blendMode) {
@@ -459,9 +454,9 @@ void SoftwareRenderer::PixelNoFiltSetTransparent(Uint32* src,
 	int* multTableAt,
 	int* multSubTableAt) {
 	int* multInvTableAt = &MultTableInv[state.Opacity << 8];
-	*dst = 0xFF000000U | (multTableAt[GET_R(*src)] + multInvTableAt[GET_R(*dst)]) << 16 |
+	*dst = 0xFF000000U | (multTableAt[GET_R(*src)] + multInvTableAt[GET_R(*dst)]) |
 		(multTableAt[GET_G(*src)] + multInvTableAt[GET_G(*dst)]) << 8 |
-		(multTableAt[GET_B(*src)] + multInvTableAt[GET_B(*dst)]);
+		(multTableAt[GET_B(*src)] + multInvTableAt[GET_B(*dst)]) << 16;
 }
 void SoftwareRenderer::PixelNoFiltSetAdditive(Uint32* src,
 	Uint32* dst,
@@ -480,7 +475,7 @@ void SoftwareRenderer::PixelNoFiltSetAdditive(Uint32* src,
 	if (B > 0xFF) {
 		B = 0xFF;
 	}
-	*dst = 0xFF000000U | (R << 16) | (G << 8) | B;
+	*dst = 0xFF000000U | (B << 16) | (G << 8) | R;
 }
 void SoftwareRenderer::PixelNoFiltSetSubtract(Uint32* src,
 	Uint32* dst,
@@ -499,14 +494,14 @@ void SoftwareRenderer::PixelNoFiltSetSubtract(Uint32* src,
 	if (B < 0) {
 		B = 0;
 	}
-	*dst = 0xFF000000U | (R << 16) | (G << 8) | B;
+	*dst = 0xFF000000U | (B << 16) | (G << 8) | R;
 }
 void SoftwareRenderer::PixelNoFiltSetMatchEqual(Uint32* src,
 	Uint32* dst,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
-	if ((*dst & 0xFCFCFC) == (SoftwareRenderer::CompareColor & 0xFCFCFC)) {
+	if ((*dst & 0xFCFCFC) == (Graphics::CompareColor & 0xFCFCFC)) {
 		*dst = *src;
 	}
 }
@@ -515,7 +510,7 @@ void SoftwareRenderer::PixelNoFiltSetMatchNotEqual(Uint32* src,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
-	if ((*dst & 0xFCFCFC) != (SoftwareRenderer::CompareColor & 0xFCFCFC)) {
+	if ((*dst & 0xFCFCFC) != (Graphics::CompareColor & 0xFCFCFC)) {
 		*dst = *src;
 	}
 }
@@ -567,7 +562,7 @@ void SoftwareRenderer::PixelTintSetMatchEqual(Uint32* src,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
-	if ((*dst & 0xFCFCFC) == (SoftwareRenderer::CompareColor & 0xFCFCFC)) {
+	if ((*dst & 0xFCFCFC) == (Graphics::CompareColor & 0xFCFCFC)) {
 		*dst = 0xFF000000 |
 			CurrentTintFunction(src, dst, state.Tint.Color, state.Tint.Amount);
 	}
@@ -577,7 +572,7 @@ void SoftwareRenderer::PixelTintSetMatchNotEqual(Uint32* src,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
-	if ((*dst & 0xFCFCFC) != (SoftwareRenderer::CompareColor & 0xFCFCFC)) {
+	if ((*dst & 0xFCFCFC) != (Graphics::CompareColor & 0xFCFCFC)) {
 		*dst = 0xFF000000 |
 			CurrentTintFunction(src, dst, state.Tint.Color, state.Tint.Amount);
 	}
@@ -589,8 +584,6 @@ static PixelFunction PixelTintFunctions[] = {SoftwareRenderer::PixelTintSetOpaqu
 	SoftwareRenderer::PixelTintSetSubtract,
 	SoftwareRenderer::PixelTintSetMatchEqual,
 	SoftwareRenderer::PixelTintSetMatchNotEqual};
-
-#define GET_FILTER_COLOR(col) ((col & 0xF80000) >> 9 | (col & 0xF800) >> 6 | (col & 0xF8) >> 3)
 
 static Uint32 TintNormalSource(Uint32* src, Uint32* dst, Uint32 tintColor, Uint32 tintAmount) {
 	return ColorUtils::Tint(*src, tintColor, tintAmount);
@@ -605,37 +598,30 @@ static Uint32 TintBlendDest(Uint32* src, Uint32* dst, Uint32 tintColor, Uint32 t
 	return ColorUtils::Blend(*dst, tintColor, tintAmount);
 }
 
-static Uint32 FilterBW(Uint32 color) {
-	Uint8 red = GET_R(color);
-	Uint8 green = GET_G(color);
-	Uint8 blue = GET_B(color);
-
+static Uint32 FilterBW(Uint8 red, Uint8 green, Uint8 blue) {
 	float luminance = ((float)red * 0.2126) + ((float)green * 0.7152) + ((float)blue * 0.0722);
 
 	int bw = (int)luminance;
+	if (bw > 0xFF) {
+		bw = 0xFF;
+	}
+
 	return bw << 16 | bw << 8 | bw | 0xFF000000U;
 }
 
-static Uint32 FilterBWSourceARGB(Uint32* src, Uint32* dst, Uint32 tintColor, Uint32 tintAmount) {
-	return FilterBW(*src);
-}
-static Uint32 FilterBWDestARGB(Uint32* src, Uint32* dst, Uint32 tintColor, Uint32 tintAmount) {
-	return FilterBW(*dst);
-}
-
 static Uint32 FilterBWSource(Uint32* src, Uint32* dst, Uint32 tintColor, Uint32 tintAmount) {
-	Uint32 color = *src;
+	Uint8 red = GET_R(*src);
+	Uint8 green = GET_G(*src);
+	Uint8 blue = GET_B(*src);
 
-	Graphics::ConvertFromNativeToARGB(&color, 1);
-
-	return FilterBW(color);
+	return FilterBW(red, green, blue);
 }
 static Uint32 FilterBWDest(Uint32* src, Uint32* dst, Uint32 tintColor, Uint32 tintAmount) {
-	Uint32 color = *dst;
+	Uint8 red = GET_R(*dst);
+	Uint8 green = GET_G(*dst);
+	Uint8 blue = GET_B(*dst);
 
-	Graphics::ConvertFromNativeToARGB(&color, 1);
-
-	return FilterBW(color);
+	return FilterBW(red, green, blue);
 }
 
 static Uint32 FilterInvertSource(Uint32* src, Uint32* dst, Uint32 tintColor, Uint32 tintAmount) {
@@ -651,12 +637,7 @@ static TintFunction GetTintFunction(int blendFlags) {
 
 		switch (CurrentBlendState.FilterMode) {
 		case Filter_BLACK_AND_WHITE:
-			if (Graphics::PreferredPixelFormat == SDL_PIXELFORMAT_ARGB8888) {
-				return isDest ? FilterBWDestARGB : FilterBWSourceARGB;
-			}
-			else {
-				return isDest ? FilterBWDest : FilterBWSource;
-			}
+			return isDest ? FilterBWDest : FilterBWSource;
 		case Filter_INVERT:
 			return isDest ? FilterInvertDest : FilterInvertSource;
 		}
@@ -816,46 +797,15 @@ void SoftwareRenderer::PixelStencil(Uint32* src,
 	}
 }
 
-void SoftwareRenderer::SetDotMask(int mask) {
-	SetDotMaskH(mask);
-	SetDotMaskV(mask);
-}
-void SoftwareRenderer::SetDotMaskH(int mask) {
-	if (mask < 0) {
-		mask = 0;
-	}
-	else if (mask > 255) {
-		mask = 255;
-	}
-
-	DotMaskH = mask;
-}
-void SoftwareRenderer::SetDotMaskV(int mask) {
-	if (mask < 0) {
-		mask = 0;
-	}
-	else if (mask > 255) {
-		mask = 255;
-	}
-
-	DotMaskV = mask;
-}
-void SoftwareRenderer::SetDotMaskOffsetH(int offset) {
-	DotMaskOffsetH = offset;
-}
-void SoftwareRenderer::SetDotMaskOffsetV(int offset) {
-	DotMaskOffsetV = offset;
-}
-
-void SoftwareRenderer::PixelDotMaskH(Uint32* src,
+void SoftwareRenderer::PixelDotPatternX(Uint32* src,
 	Uint32* dst,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
 	size_t pos = dst - (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 
-	int x = (pos % Graphics::CurrentRenderTarget->Width) + DotMaskOffsetH;
-	if (x & DotMaskH) {
+	int x = (pos % Graphics::CurrentRenderTarget->Width) + Graphics::DotPatternOffsetX;
+	if (((x / Graphics::DotPatternX) % 2) * Graphics::DotPatternX != 0) {
 		return;
 	}
 
@@ -866,15 +816,15 @@ void SoftwareRenderer::PixelDotMaskH(Uint32* src,
 		CurrentPixelFunction(src, dst, state, multTableAt, multSubTableAt);
 	}
 }
-void SoftwareRenderer::PixelDotMaskV(Uint32* src,
+void SoftwareRenderer::PixelDotPatternY(Uint32* src,
 	Uint32* dst,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
 	size_t pos = dst - (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 
-	int y = (pos / Graphics::CurrentRenderTarget->Width) + DotMaskOffsetV;
-	if (y & DotMaskV) {
+	int y = (pos / Graphics::CurrentRenderTarget->Width) + Graphics::DotPatternOffsetY;
+	if (((y / Graphics::DotPatternY) % 2) * Graphics::DotPatternY != 0) {
 		return;
 	}
 
@@ -885,16 +835,19 @@ void SoftwareRenderer::PixelDotMaskV(Uint32* src,
 		CurrentPixelFunction(src, dst, state, multTableAt, multSubTableAt);
 	}
 }
-void SoftwareRenderer::PixelDotMaskHV(Uint32* src,
+void SoftwareRenderer::PixelDotPatternXY(Uint32* src,
 	Uint32* dst,
 	BlendState& state,
 	int* multTableAt,
 	int* multSubTableAt) {
 	size_t pos = dst - (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 
-	int x = (pos % Graphics::CurrentRenderTarget->Width) + DotMaskOffsetH;
-	int y = (pos / Graphics::CurrentRenderTarget->Width) + DotMaskOffsetV;
-	if (x & DotMaskH || y & DotMaskV) {
+	int x = (pos % Graphics::CurrentRenderTarget->Width) + Graphics::DotPatternOffsetX;
+	int y = (pos / Graphics::CurrentRenderTarget->Width) + Graphics::DotPatternOffsetY;
+	if (((x / Graphics::DotPatternX) % 2) * Graphics::DotPatternX != 0) {
+		return;
+	}
+	if (((y / Graphics::DotPatternY) % 2) * Graphics::DotPatternY != 0) {
 		return;
 	}
 
@@ -904,82 +857,13 @@ void SoftwareRenderer::PixelDotMaskHV(Uint32* src,
 	else {
 		CurrentPixelFunction(src, dst, state, multTableAt, multSubTableAt);
 	}
-}
-
-// TODO: Material support
-static int CalcVertexColor(Scene3D* scene, VertexAttribute* vertex, int normalY) {
-	int col_r = GET_R(vertex->Color);
-	int col_g = GET_G(vertex->Color);
-	int col_b = GET_B(vertex->Color);
-	int specularR = 0, specularG = 0, specularB = 0;
-
-	Uint32 lightingAmbientR = (Uint32)(scene->Lighting.Ambient.R * 0x100);
-	Uint32 lightingAmbientG = (Uint32)(scene->Lighting.Ambient.G * 0x100);
-	Uint32 lightingAmbientB = (Uint32)(scene->Lighting.Ambient.B * 0x100);
-
-	Uint32 lightingDiffuseR = Math::CeilPOT((int)(scene->Lighting.Diffuse.R * 0x100));
-	Uint32 lightingDiffuseG = Math::CeilPOT((int)(scene->Lighting.Diffuse.G * 0x100));
-	Uint32 lightingDiffuseB = Math::CeilPOT((int)(scene->Lighting.Diffuse.B * 0x100));
-
-	Uint32 lightingSpecularR = Math::CeilPOT((int)(scene->Lighting.Specular.R * 0x100));
-	Uint32 lightingSpecularG = Math::CeilPOT((int)(scene->Lighting.Specular.G * 0x100));
-	Uint32 lightingSpecularB = Math::CeilPOT((int)(scene->Lighting.Specular.B * 0x100));
-
-#define SHIFT_COL(color) \
-	{ \
-		int v = 0; \
-		while (color) { \
-			color >>= 1; \
-			v++; \
-		} \
-		color = --v; \
-	}
-
-	SHIFT_COL(lightingDiffuseR);
-	SHIFT_COL(lightingDiffuseG);
-	SHIFT_COL(lightingDiffuseB);
-
-	SHIFT_COL(lightingSpecularR);
-	SHIFT_COL(lightingSpecularG);
-	SHIFT_COL(lightingSpecularB);
-
-#undef SHIFT_COL
-
-	int ambientNormalY = normalY >> 10;
-	int reweightedNormal = (normalY >> 2) * (abs(normalY) >> 2);
-
-	// r
-	col_r = (col_r * (ambientNormalY + lightingAmbientR)) >> lightingDiffuseR;
-	specularR = reweightedNormal >> 6 >> lightingSpecularR;
-	CLAMP_VAL(specularR, 0x00, 0xFF);
-	specularR += col_r;
-	CLAMP_VAL(specularR, 0x00, 0xFF);
-	col_r = specularR;
-
-	// g
-	col_g = (col_g * (ambientNormalY + lightingAmbientG)) >> lightingDiffuseG;
-	specularG = reweightedNormal >> 6 >> lightingSpecularG;
-	CLAMP_VAL(specularG, 0x00, 0xFF);
-	specularG += col_g;
-	CLAMP_VAL(specularG, 0x00, 0xFF);
-	col_g = specularG;
-
-	// b
-	col_b = (col_b * (ambientNormalY + lightingAmbientB)) >> lightingDiffuseB;
-	specularB = reweightedNormal >> 6 >> lightingSpecularB;
-	CLAMP_VAL(specularB, 0x00, 0xFF);
-	specularB += col_b;
-	CLAMP_VAL(specularB, 0x00, 0xFF);
-	col_b = specularB;
-
-	return col_r << 16 | col_g << 8 | col_b;
 }
 
 // Drawing 3D
 void SoftwareRenderer::BindVertexBuffer(Uint32 vertexBufferIndex) {}
 void SoftwareRenderer::UnbindVertexBuffer() {}
 void SoftwareRenderer::BindScene3D(Uint32 sceneIndex) {
-	if (sceneIndex < 0 || sceneIndex >= MAX_3D_SCENES) {
+	if (sceneIndex >= MAX_3D_SCENES) {
 		return;
 	}
 
@@ -994,7 +878,7 @@ void SoftwareRenderer::BindScene3D(Uint32 sceneIndex) {
 	}
 }
 void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
-	if (sceneIndex < 0 || sceneIndex >= MAX_3D_SCENES) {
+	if (sceneIndex >= MAX_3D_SCENES) {
 		return;
 	}
 
@@ -1011,14 +895,8 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	int cx = (int)std::floor(currentView->X);
 	int cy = (int)std::floor(currentView->Y);
 
-	Matrix4x4* out = Graphics::ModelMatrix;
-	int x = out->Values[12];
-	int y = out->Values[13];
-	x -= cx;
-	y -= cy;
-
 	bool doDepthTest = drawMode & DrawMode_DEPTH_TEST;
-	bool usePerspective = !(drawMode & DrawMode_ORTHOGRAPHIC);
+	bool usePerspective = !((scene->DrawMode | drawMode) & DrawMode_ORTHOGRAPHIC);
 
 	PolygonRasterizer::SetDepthTest(doDepthTest);
 
@@ -1049,14 +927,6 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 	bool sortFaces = !doDepthTest && vertexBuffer->FaceCount > 1;
 	if (Graphics::TextureBlend) {
 		sortFaces = true;
-	}
-
-	// Convert vertex colors to native format
-	if (Graphics::PreferredPixelFormat != SDL_PIXELFORMAT_ARGB8888) {
-		VertexAttribute* vertex = vertexAttribsPtr;
-		for (Uint32 i = 0; i < vertexBuffer->VertexCount; i++, vertex++) {
-			Graphics::ConvertFromARGBtoNative(&vertex->Color, 1);
-		}
 	}
 
 	// Get the face depth and vertices' start index
@@ -1095,7 +965,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 		Vector3 polygonVertex[MAX_POLYGON_VERTICES];
 		Vector2 polygonUV[MAX_POLYGON_VERTICES];
 		Uint32 polygonVertexIndex = 0;
-		Uint32 numOutside = 0;
+		Uint32 outsideAll = 0xF;
 
 		faceInfoPtr = &vertexBuffer->FaceInfoBuffer[f];
 
@@ -1119,8 +989,8 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 #define PROJECT_X(pointX) PROJECT_X_WITH_Z(pointX, vertexZ)
 #define PROJECT_Y(pointY) PROJECT_Y_WITH_Z(pointY, vertexZ)
 
-#define ORTHO_X(pointX) pointX - (cx << 16) + widthHalfSubpx
-#define ORTHO_Y(pointY) pointY - (cy << 16) + heightHalfSubpx
+#define ORTHO_X(pointX) (pointX - (cx << 16))
+#define ORTHO_Y(pointY) (pointY - (cy << 16))
 
 		if (faceInfoPtr->DrawMode & DrawMode_FOG) {
 			PolygonRasterizer::SetUseFog(true);
@@ -1152,10 +1022,11 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 
 			SET_BLENDFLAG_AND_OPACITY(faceInfoPtr);
 			CurrentBlendState = blendState;
+			CurrentBlendState.Mode = Graphics::TextureBlend ? faceInfoPtr->Blend.Mode : BlendMode_NORMAL;
 
 			if (usePerspective) {
-#define LINE_X(pos, z) ((float)PROJECT_X_WITH_Z(pos, z)) / 0x10000
-#define LINE_Y(pos, z) ((float)PROJECT_Y_WITH_Z(pos, z)) / 0x10000
+#define LINE_X(pos, z) (((float)PROJECT_X_WITH_Z(pos, z)) / 0x10000 + cx)
+#define LINE_Y(pos, z) (((float)PROJECT_Y_WITH_Z(pos, z)) / 0x10000 + cy)
 				while (vertexCountPerFaceMinus1--) {
 					int vertexZ = vertex->Position.Z;
 					if (vertexZ < 0x10000) {
@@ -1182,8 +1053,8 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 					LINE_Y(vertexFirst->Position.Y, vertexFirst->Position.Z));
 			}
 			else {
-#define LINE_ORTHO_X(pos) ((float)ORTHO_X(pos)) / 0x10000
-#define LINE_ORTHO_Y(pos) ((float)ORTHO_Y(pos)) / 0x10000
+#define LINE_ORTHO_X(pos) (((float)ORTHO_X(pos)) / 0x10000 + cx)
+#define LINE_ORTHO_Y(pos) (((float)ORTHO_Y(pos)) / 0x10000 + cy)
 				while (vertexCountPerFaceMinus1--) {
 					SetColor(vertex->Color);
 					SoftwareRenderer::StrokeLine(
@@ -1218,9 +1089,10 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 			}
 			averageNormalY /= vertexCount;
 
-			SetColor(CalcVertexColor(scene, vertex, averageNormalY >> 8));
+			SetColor(PolygonRenderer::CalcLightingColor(scene, vertex->Color, averageNormalY >> 8));
 			SET_BLENDFLAG_AND_OPACITY(faceInfoPtr);
 			CurrentBlendState = blendState;
+			CurrentBlendState.Mode = Graphics::TextureBlend ? faceInfoPtr->Blend.Mode : BlendMode_NORMAL;
 
 			if (usePerspective) {
 				while (vertexCountPerFaceMinus1--) {
@@ -1295,13 +1167,11 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-#define POINT_IS_OUTSIDE(i) \
-	(polygonVertex[i].X < 0 || polygonVertex[i].Y < 0 || polygonVertex[i].X > widthSubpx || \
-		polygonVertex[i].Y > heightSubpx)
+#define POINT_OUTSIDE_SIDES(i) \
+	((polygonVertex[i].X < 0) | ((polygonVertex[i].Y < 0) << 1) | ((polygonVertex[i].X > widthSubpx) << 2) | \
+		((polygonVertex[i].Y > heightSubpx) << 3))
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 				polygonUV[polygonVertexIndex].X = vertex->UV.X;
@@ -1310,7 +1180,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
@@ -1368,7 +1238,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 			}
 			averageNormalY /= vertexCount;
 
-			int color = CalcVertexColor(scene, vertex, averageNormalY >> 8);
+			int color = PolygonRenderer::CalcLightingColor(scene, vertex->Color, averageNormalY >> 8);
 			SET_BLENDFLAG_AND_OPACITY(faceInfoPtr);
 
 			while (vertexCountPerFace--) {
@@ -1390,9 +1260,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 				polygonUV[polygonVertexIndex].X = vertex->UV.X;
@@ -1401,7 +1269,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
@@ -1452,11 +1320,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 
 			SET_BLENDFLAG_AND_OPACITY(faceInfoPtr);
 
-			Vector3 polygonVertex[MAX_POLYGON_VERTICES];
-			Vector2 polygonUV[MAX_POLYGON_VERTICES];
 			int polygonVertColor[MAX_POLYGON_VERTICES];
-			Uint32 polygonVertexIndex = 0;
-			Uint32 numOutside = 0;
 			while (vertexCountPerFace--) {
 				int vertexZ = vertex->Position.Z;
 				if (usePerspective) {
@@ -1476,9 +1340,7 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 						ORTHO_Y(vertex->Position.Y);
 				}
 
-				if (POINT_IS_OUTSIDE(polygonVertexIndex)) {
-					numOutside++;
-				}
+				outsideAll &= POINT_OUTSIDE_SIDES(polygonVertexIndex);
 
 				polygonVertex[polygonVertexIndex].Z = vertexZ;
 
@@ -1486,16 +1348,16 @@ void SoftwareRenderer::DrawScene3D(Uint32 sceneIndex, Uint32 drawMode) {
 				polygonUV[polygonVertexIndex].Y = vertex->UV.Y;
 
 				polygonVertColor[polygonVertexIndex] =
-					CalcVertexColor(scene, vertex, vertex->Normal.Y >> 8);
+					PolygonRenderer::CalcLightingColor(scene, vertex->Color, vertex->Normal.Y >> 8);
 				polygonVertexIndex++;
 				vertex++;
 			}
 
-			if (numOutside == vertexCount) {
+			if (outsideAll) {
 				break;
 			}
 
-#undef POINT_IS_OUTSIDE
+#undef POINT_OUTSIDE_SIDES
 
 			texturePtr = nullptr;
 			if (faceInfoPtr->DrawMode & DrawMode_TEXTURED) {
@@ -1559,7 +1421,7 @@ bool SoftwareRenderer::SetupPolygonRenderer(Matrix4x4* modelMatrix, Matrix4x4* n
 	polygonRenderer.DrawMode =
 		polygonRenderer.ScenePtr != nullptr ? polygonRenderer.ScenePtr->DrawMode : 0;
 	polygonRenderer.DoProjection = polygonRenderer.ScenePtr != nullptr;
-	polygonRenderer.DoClipping = polygonRenderer.ScenePtr != nullptr;
+	polygonRenderer.DoClipping = polygonRenderer.ScenePtr != nullptr && !(polygonRenderer.DrawMode & DrawMode_ORTHOGRAPHIC);
 	polygonRenderer.ModelMatrix = modelMatrix;
 	polygonRenderer.NormalMatrix = normalMatrix;
 	polygonRenderer.CurrentColor = GetBlendColor();
@@ -1586,7 +1448,7 @@ void SoftwareRenderer::DrawSceneLayer3D(void* layer,
 	Matrix4x4* modelMatrix,
 	Matrix4x4* normalMatrix) {
 	if (SetupPolygonRenderer(modelMatrix, normalMatrix)) {
-		polygonRenderer.DrawSceneLayer3D((SceneLayer*)layer, sx, sy, sw, sh);
+		polygonRenderer.DrawSceneLayer3D((TileLayer*)layer, sx, sy, sw, sh);
 	}
 }
 void SoftwareRenderer::DrawModel(void* model,
@@ -1609,8 +1471,7 @@ void SoftwareRenderer::DrawModelSkinned(void* model,
 void SoftwareRenderer::DrawVertexBuffer(Uint32 vertexBufferIndex,
 	Matrix4x4* modelMatrix,
 	Matrix4x4* normalMatrix) {
-	if (Graphics::CurrentScene3D < 0 || vertexBufferIndex < 0 ||
-		vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
+	if (Graphics::CurrentScene3D < 0 || vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
 		return;
 	}
 
@@ -1628,9 +1489,9 @@ void SoftwareRenderer::DrawVertexBuffer(Uint32 vertexBufferIndex,
 	rend.ScenePtr = scene;
 	rend.VertexBuf = vertexBuffer;
 	rend.DoProjection = true;
-	rend.DoClipping = true;
+	rend.DoClipping = !(scene->DrawMode & DrawMode_ORTHOGRAPHIC);
 	rend.ViewMatrix = &scene->ViewMatrix;
-	rend.ProjectionMatrix = &scene->ProjectionMatrix;
+	rend.ProjectionMatrix = PolygonRenderer::GetProjectionMatrix(scene);
 	rend.ModelMatrix = modelMatrix;
 	rend.NormalMatrix = normalMatrix;
 	rend.DrawMode = scene->DrawMode;
@@ -1646,15 +1507,15 @@ PixelFunction SoftwareRenderer::GetPixelFunction(int blendFlag) {
 		CurrentPixelFunction = PixelNoFiltFunctions[blendFlag & BlendFlag_MODE_MASK];
 	}
 
-	if (DotMaskH || DotMaskV) {
-		if (DotMaskH && DotMaskV) {
-			return SoftwareRenderer::PixelDotMaskHV;
+	if (Graphics::DotPatternX || Graphics::DotPatternY) {
+		if (Graphics::DotPatternX && Graphics::DotPatternY) {
+			return SoftwareRenderer::PixelDotPatternXY;
 		}
-		else if (DotMaskH) {
-			return SoftwareRenderer::PixelDotMaskH;
+		else if (Graphics::DotPatternX) {
+			return SoftwareRenderer::PixelDotPatternX;
 		}
-		else if (DotMaskV) {
-			return SoftwareRenderer::PixelDotMaskV;
+		else {
+			return SoftwareRenderer::PixelDotPatternY;
 		}
 	}
 	else if (Graphics::StencilEnabled && Graphics::CurrentView->StencilBuffer) {
@@ -2513,98 +2374,6 @@ void SoftwareRenderer::FillCircle(float x, float y, float rad) {
 void SoftwareRenderer::FillEllipse(float x, float y, float w, float h) {
 	// TODO
 }
-void SoftwareRenderer::FillTriangle(float x1, float y1, float x2, float y2, float x3, float y3) {
-	View* currentView = Graphics::CurrentView;
-	if (!currentView) {
-		return;
-	}
-
-	BlendState blendState = GetBlendState();
-	if (!AlterBlendState(blendState)) {
-		return;
-	}
-
-	int cx = (int)std::floor(currentView->X);
-	int cy = (int)std::floor(currentView->Y);
-
-	int x = 0, y = 0;
-
-	Matrix4x4* out = Graphics::ModelMatrix;
-	x += out->Values[12];
-	y += out->Values[13];
-	x -= cx;
-	y -= cy;
-
-	if (currentView->IsScaled()) {
-		x1 *= currentView->ScaleX;
-		y1 *= currentView->ScaleY;
-		x2 *= currentView->ScaleX;
-		y2 *= currentView->ScaleY;
-		x3 *= currentView->ScaleX;
-		y3 *= currentView->ScaleY;
-	}
-
-	Vector2 vectors[3];
-	vectors[0].X = ((int)x1 + x) << 16;
-	vectors[0].Y = ((int)y1 + y) << 16;
-	vectors[1].X = ((int)x2 + x) << 16;
-	vectors[1].Y = ((int)y2 + y) << 16;
-	vectors[2].X = ((int)x3 + x) << 16;
-	vectors[2].Y = ((int)y3 + y) << 16;
-	PolygonRasterizer::DrawBasic(vectors, ColRGB, 3, blendState);
-}
-void SoftwareRenderer::FillTriangleBlend(float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	int c1,
-	int c2,
-	int c3) {
-	View* currentView = Graphics::CurrentView;
-	if (!currentView) {
-		return;
-	}
-
-	BlendState blendState = GetBlendState();
-	if (!AlterBlendState(blendState)) {
-		return;
-	}
-
-	int cx = (int)std::floor(currentView->X);
-	int cy = (int)std::floor(currentView->Y);
-
-	int x = 0, y = 0;
-
-	Matrix4x4* out = Graphics::ModelMatrix;
-	x += out->Values[12];
-	y += out->Values[13];
-	x -= cx;
-	y -= cy;
-
-	if (currentView->IsScaled()) {
-		x1 *= currentView->ScaleX;
-		y1 *= currentView->ScaleY;
-		x2 *= currentView->ScaleX;
-		y2 *= currentView->ScaleY;
-		x3 *= currentView->ScaleX;
-		y3 *= currentView->ScaleY;
-	}
-
-	int colors[3];
-	Vector2 vectors[3];
-	vectors[0].X = ((int)x1 + x) << 16;
-	vectors[0].Y = ((int)y1 + y) << 16;
-	colors[0] = ColorUtils::Multiply(c1, GetBlendColor());
-	vectors[1].X = ((int)x2 + x) << 16;
-	vectors[1].Y = ((int)y2 + y) << 16;
-	colors[1] = ColorUtils::Multiply(c2, GetBlendColor());
-	vectors[2].X = ((int)x3 + x) << 16;
-	vectors[2].Y = ((int)y3 + y) << 16;
-	colors[2] = ColorUtils::Multiply(c3, GetBlendColor());
-	PolygonRasterizer::DrawBasicBlend(vectors, colors, 3, blendState);
-}
 void SoftwareRenderer::FillRectangle(float x, float y, float w, float h) {
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
@@ -2697,14 +2466,7 @@ void SoftwareRenderer::FillRectangle(float x, float y, float w, float h) {
 		}
 	}
 }
-void SoftwareRenderer::FillQuad(float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	float x4,
-	float y4) {
+void SoftwareRenderer::FillTriangle(float x1, float y1, float x2, float y2, float x3, float y3) {
 	View* currentView = Graphics::CurrentView;
 	if (!currentView) {
 		return;
@@ -2725,6 +2487,105 @@ void SoftwareRenderer::FillQuad(float x1,
 	y += out->Values[13];
 	x -= cx;
 	y -= cy;
+
+	if (currentView->IsScaled()) {
+		x1 *= currentView->ScaleX;
+		y1 *= currentView->ScaleY;
+		x2 *= currentView->ScaleX;
+		y2 *= currentView->ScaleY;
+		x3 *= currentView->ScaleX;
+		y3 *= currentView->ScaleY;
+	}
+
+	Vector2 vectors[3];
+	vectors[0].X = ((int)x1 + x) << 16;
+	vectors[0].Y = ((int)y1 + y) << 16;
+	vectors[1].X = ((int)x2 + x) << 16;
+	vectors[1].Y = ((int)y2 + y) << 16;
+	vectors[2].X = ((int)x3 + x) << 16;
+	vectors[2].Y = ((int)y3 + y) << 16;
+	PolygonRasterizer::DrawBasic(vectors, ColRGB, 3, blendState);
+}
+void SoftwareRenderer::FillTriangleBlend(float* xc, float* yc, int* colors) {
+	View* currentView = Graphics::CurrentView;
+	if (!currentView) {
+		return;
+	}
+
+	BlendState blendState = GetBlendState();
+	if (!AlterBlendState(blendState)) {
+		return;
+	}
+
+	int cx = (int)std::floor(currentView->X);
+	int cy = (int)std::floor(currentView->Y);
+
+	int x = 0, y = 0;
+
+	Matrix4x4* out = Graphics::ModelMatrix;
+	x += out->Values[12];
+	y += out->Values[13];
+	x -= cx;
+	y -= cy;
+
+	float x1 = xc[0];
+	float y1 = yc[0];
+	float x2 = xc[1];
+	float y2 = yc[1];
+	float x3 = xc[2];
+	float y3 = yc[2];
+
+	if (currentView->IsScaled()) {
+		x1 *= currentView->ScaleX;
+		y1 *= currentView->ScaleY;
+		x2 *= currentView->ScaleX;
+		y2 *= currentView->ScaleY;
+		x3 *= currentView->ScaleX;
+		y3 *= currentView->ScaleY;
+	}
+
+	Vector2 vectors[3];
+	vectors[0].X = ((int)x1 + x) << 16;
+	vectors[0].Y = ((int)y1 + y) << 16;
+	colors[0] = ColorUtils::Multiply(colors[0], GetBlendColor());
+	vectors[1].X = ((int)x2 + x) << 16;
+	vectors[1].Y = ((int)y2 + y) << 16;
+	colors[1] = ColorUtils::Multiply(colors[1], GetBlendColor());
+	vectors[2].X = ((int)x3 + x) << 16;
+	vectors[2].Y = ((int)y3 + y) << 16;
+	colors[2] = ColorUtils::Multiply(colors[2], GetBlendColor());
+	PolygonRasterizer::DrawBasicBlend(vectors, colors, 3, blendState);
+}
+void SoftwareRenderer::FillQuad(float* xc, float* yc) {
+	View* currentView = Graphics::CurrentView;
+	if (!currentView) {
+		return;
+	}
+
+	BlendState blendState = GetBlendState();
+	if (!AlterBlendState(blendState)) {
+		return;
+	}
+
+	int cx = (int)std::floor(currentView->X);
+	int cy = (int)std::floor(currentView->Y);
+
+	int x = 0, y = 0;
+
+	Matrix4x4* out = Graphics::ModelMatrix;
+	x += out->Values[12];
+	y += out->Values[13];
+	x -= cx;
+	y -= cy;
+
+	float x1 = xc[0];
+	float y1 = yc[0];
+	float x2 = xc[1];
+	float y2 = yc[1];
+	float x3 = xc[2];
+	float y3 = yc[2];
+	float x4 = xc[3];
+	float y4 = yc[3];
 
 	if (currentView->IsScaled()) {
 		x1 *= currentView->ScaleX;
@@ -2748,18 +2609,7 @@ void SoftwareRenderer::FillQuad(float x1,
 	vectors[3].Y = ((int)y4 + y) << 16;
 	PolygonRasterizer::DrawBasic(vectors, ColRGB, 4, blendState);
 }
-void SoftwareRenderer::FillQuadBlend(float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	float x4,
-	float y4,
-	int c1,
-	int c2,
-	int c3,
-	int c4) {
+void SoftwareRenderer::FillQuadBlend(float* xc, float* yc, int* colors) {
 	View* currentView = Graphics::CurrentView;
 	if (!currentView) {
 		return;
@@ -2781,6 +2631,15 @@ void SoftwareRenderer::FillQuadBlend(float x1,
 	x -= cx;
 	y -= cy;
 
+	float x1 = xc[0];
+	float y1 = yc[0];
+	float x2 = xc[1];
+	float y2 = yc[1];
+	float x3 = xc[2];
+	float y3 = yc[2];
+	float x4 = xc[3];
+	float y4 = yc[3];
+
 	if (currentView->IsScaled()) {
 		x1 *= currentView->ScaleX;
 		y1 *= currentView->ScaleY;
@@ -2792,22 +2651,38 @@ void SoftwareRenderer::FillQuadBlend(float x1,
 		y4 *= currentView->ScaleY;
 	}
 
-	int colors[4];
 	Vector2 vectors[4];
 	vectors[0].X = ((int)x1 + x) << 16;
 	vectors[0].Y = ((int)y1 + y) << 16;
-	colors[0] = ColorUtils::Multiply(c1, GetBlendColor());
+	colors[0] = ColorUtils::Multiply(colors[0], GetBlendColor());
 	vectors[1].X = ((int)x2 + x) << 16;
 	vectors[1].Y = ((int)y2 + y) << 16;
-	colors[1] = ColorUtils::Multiply(c2, GetBlendColor());
+	colors[1] = ColorUtils::Multiply(colors[1], GetBlendColor());
 	vectors[2].X = ((int)x3 + x) << 16;
 	vectors[2].Y = ((int)y3 + y) << 16;
-	colors[2] = ColorUtils::Multiply(c3, GetBlendColor());
+	colors[2] = ColorUtils::Multiply(colors[2], GetBlendColor());
 	vectors[3].X = ((int)x4 + x) << 16;
 	vectors[3].Y = ((int)y4 + y) << 16;
-	colors[3] = ColorUtils::Multiply(c4, GetBlendColor());
+	colors[3] = ColorUtils::Multiply(colors[3], GetBlendColor());
 	PolygonRasterizer::DrawBasicBlend(vectors, colors, 4, blendState);
 }
+void SoftwareRenderer::DrawTriangle(Texture* texture,
+	float* xc,
+	float* yc,
+	float* tu,
+	float* tv,
+	int* colors) {
+	DrawShapeTextured(texture, 3, xc, yc, colors, tu, tv);
+}
+void SoftwareRenderer::DrawQuad(Texture* texture,
+	float* xc,
+	float* yc,
+	float* tu,
+	float* tv,
+	int* colors) {
+	DrawShapeTextured(texture, 4, xc, yc, colors, tu, tv);
+}
+
 void SoftwareRenderer::DrawShapeTextured(Texture* texturePtr,
 	unsigned numPoints,
 	float* px,
@@ -2836,128 +2711,55 @@ void SoftwareRenderer::DrawShapeTextured(Texture* texturePtr,
 	x -= cx;
 	y -= cy;
 
-	int colors[MAX_POLYGON_VERTICES];
-	Vector3 vectors[MAX_POLYGON_VERTICES];
-	Vector2 uv[MAX_POLYGON_VERTICES];
-
 	if (numPoints > MAX_POLYGON_VERTICES) {
 		numPoints = MAX_POLYGON_VERTICES;
 	}
 
-	for (unsigned i = 0; i < numPoints; i++) {
-		float xx = px[i] + x;
-		float yy = py[i] + y;
+	if (texturePtr) {
+		Vector3 vectors[MAX_POLYGON_VERTICES];
+		int colors[MAX_POLYGON_VERTICES];
+		Vector2 uv[MAX_POLYGON_VERTICES];
 
-		if (currentView->IsScaled()) {
-			xx *= currentView->ScaleX;
-			yy *= currentView->ScaleY;
+		for (unsigned i = 0; i < numPoints; i++) {
+			float xx = px[i] + x;
+			float yy = py[i] + y;
+
+			if (currentView->IsScaled()) {
+				xx *= currentView->ScaleX;
+				yy *= currentView->ScaleY;
+			}
+
+			vectors[i].X = FP16_TO(xx);
+			vectors[i].Y = FP16_TO(yy);
+			vectors[i].Z = FP16_TO(1.0f);
+			colors[i] = ColorUtils::Multiply(pc[i], GetBlendColor());
+			uv[i].X = FP16_TO(pu[i]);
+			uv[i].Y = FP16_TO(pv[i]);
 		}
 
-		vectors[i].X = FP16_TO(xx);
-		vectors[i].Y = FP16_TO(yy);
-		vectors[i].Z = FP16_TO(1.0f);
-		colors[i] = ColorUtils::Multiply(pc[i], GetBlendColor());
-		uv[i].X = ((int)pu[i]) << 16;
-		uv[i].Y = ((int)pv[i]) << 16;
+		PolygonRasterizer::DrawBlendPerspective(
+			texturePtr, vectors, uv, colors, numPoints, blendState);
 	}
+	else {
+		Vector2 vectors[MAX_POLYGON_VERTICES];
+		int colors[MAX_POLYGON_VERTICES];
 
-	PolygonRasterizer::DrawBlendPerspective(
-		texturePtr, vectors, uv, colors, numPoints, blendState);
-}
-void SoftwareRenderer::DrawTriangleTextured(Texture* texturePtr,
-	float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	int c1,
-	int c2,
-	int c3,
-	float u1,
-	float v1,
-	float u2,
-	float v2,
-	float u3,
-	float v3) {
-	float px[3];
-	float py[3];
-	float pu[3];
-	float pv[3];
-	int pc[3];
+		for (unsigned i = 0; i < numPoints; i++) {
+			float xx = px[i] + x;
+			float yy = py[i] + y;
 
-	px[0] = x1;
-	py[0] = y1;
-	pu[0] = u1;
-	pv[0] = v1;
-	pc[0] = c1;
+			if (currentView->IsScaled()) {
+				xx *= currentView->ScaleX;
+				yy *= currentView->ScaleY;
+			}
 
-	px[1] = x2;
-	py[1] = y2;
-	pu[1] = u2;
-	pv[1] = v2;
-	pc[1] = c2;
+			vectors[i].X = FP16_TO(xx);
+			vectors[i].Y = FP16_TO(yy);
+			colors[i] = ColorUtils::Multiply(pc[i], GetBlendColor());
+		}
 
-	px[2] = x3;
-	py[2] = y3;
-	pu[2] = u3;
-	pv[2] = v3;
-	pc[2] = c3;
-
-	DrawShapeTextured(texturePtr, 3, px, py, pc, pu, pv);
-}
-void SoftwareRenderer::DrawQuadTextured(Texture* texturePtr,
-	float x1,
-	float y1,
-	float x2,
-	float y2,
-	float x3,
-	float y3,
-	float x4,
-	float y4,
-	int c1,
-	int c2,
-	int c3,
-	int c4,
-	float u1,
-	float v1,
-	float u2,
-	float v2,
-	float u3,
-	float v3,
-	float u4,
-	float v4) {
-	float px[4];
-	float py[4];
-	float pu[4];
-	float pv[4];
-	int pc[4];
-
-	px[0] = x1;
-	py[0] = y1;
-	pu[0] = u1;
-	pv[0] = v1;
-	pc[0] = c1;
-
-	px[1] = x2;
-	py[1] = y2;
-	pu[1] = u2;
-	pv[1] = v2;
-	pc[1] = c2;
-
-	px[2] = x3;
-	py[2] = y3;
-	pu[2] = u3;
-	pv[2] = v3;
-	pc[2] = c3;
-
-	px[3] = x4;
-	py[3] = y4;
-	pu[3] = u4;
-	pv[3] = v4;
-	pc[3] = c4;
-
-	DrawShapeTextured(texturePtr, 4, px, py, pc, pu, pv);
+		PolygonRasterizer::DrawBasicBlend(vectors, colors, numPoints, blendState);
+	}
 }
 
 void DrawSpriteImage(Texture* texture,
@@ -2970,7 +2772,7 @@ void DrawSpriteImage(Texture* texture,
 	int flipFlag,
 	int paletteID,
 	BlendState blendState) {
-	Uint32* srcPx = (Uint32*)texture->Pixels;
+	Uint32* srcPx = SoftwareRenderer::GetTextureData(texture);
 	Uint32 srcStride = texture->Width;
 	Uint32* srcPxLine;
 
@@ -3151,7 +2953,7 @@ void DrawSpriteImage(Texture* texture,
 	int* multSubTableAt = &SoftwareRenderer::MultSubTable[opacity << 8];
 	Sint32* deformValues = &SoftwareRenderer::SpriteDeformBuffer[dst_y1];
 
-	if (Graphics::UsePalettes && texture->Paletted) {
+	if (Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED) {
 		if (paletteID != PALETTE_INDEX_TABLE_ID) {
 			index = &Graphics::PaletteColors[paletteID][0];
 		}
@@ -3226,7 +3028,7 @@ void DrawSpriteImageTransformed(Texture* texture,
 	int rotation,
 	int paletteID,
 	BlendState blendState) {
-	Uint32* srcPx = (Uint32*)texture->Pixels;
+	Uint32* srcPx = SoftwareRenderer::GetTextureData(texture);
 	Uint32 srcStride = texture->Width;
 
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
@@ -3549,7 +3351,7 @@ void DrawSpriteImageTransformed(Texture* texture,
 	int* multSubTableAt = &SoftwareRenderer::MultSubTable[opacity << 8];
 	Sint32* deformValues = &SoftwareRenderer::SpriteDeformBuffer[dst_y1];
 
-	if (Graphics::UsePalettes && texture->Paletted) {
+	if (Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED) {
 		if (paletteID != PALETTE_INDEX_TABLE_ID) {
 			index = &Graphics::PaletteColors[paletteID][0];
 		}
@@ -3881,7 +3683,7 @@ void SoftwareRenderer::DrawSpritePart(ISprite* sprite,
 }
 
 // Default Tile Display Line setup
-void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View* currentView) {
+void SoftwareRenderer::DrawTileLayer_HorizontalParallax(TileLayer* layer, View* currentView) {
 	static vector<Uint32> srcStrides;
 	static vector<Uint32*> tileSources;
 	static vector<Uint8> isPalettedSources;
@@ -3970,10 +3772,585 @@ void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View
 		AnimFrame& frameStr =
 			info.Sprite->Animations[info.AnimationIndex].Frames[info.FrameIndex];
 		Texture* texture = info.Sprite->Spritesheets[frameStr.SheetNumber];
+		Uint32* texturePixelData = SoftwareRenderer::GetTextureData(texture);
 		srcStrides.push_back(srcStride = texture->Width);
 		tileSources.push_back(
-			(&((Uint32*)texture->Pixels)[frameStr.X + frameStr.Y * srcStride]));
-		isPalettedSources.push_back(Graphics::UsePalettes && texture->Paletted);
+			(&(texturePixelData)[frameStr.X + frameStr.Y * srcStride]));
+		isPalettedSources.push_back(
+			Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED);
+		paletteIDs.push_back(Scene::Tilesets[info.TilesetID].PaletteID);
+	}
+
+	Uint32 DRAW_COLLISION = 0;
+	int c_pixelsOfTileRemaining, tileFlipOffset;
+	TileConfig* baseTileCfg = NULL;
+	if (Scene::TileCfg.size()) {
+		size_t collisionPlane = Scene::ShowTileCollisionFlag - 1;
+		if (collisionPlane < Scene::TileCfg.size()) {
+			baseTileCfg = Scene::TileCfg[collisionPlane];
+		}
+	}
+
+	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
+
+	PixelFunction pixelFunction = GetPixelFunction(blendFlag);
+
+	int j;
+	TileScanLine* tScanLine = &Graphics::TileScanLineBuffer[dst_y1];
+	for (int dst_y = dst_y1; dst_y < dst_y2; dst_y++, tScanLine++, dst_strideY += dstStride) {
+		tScanLine->SrcX >>= 16;
+		tScanLine->SrcY >>= 16;
+		dstPxLine = dstPx + dst_strideY;
+
+		bool isInLayer = tScanLine->SrcX >= 0 && tScanLine->SrcX < layerWidthInPixels;
+		if (!isInLayer && layer->Flags & SceneLayer::FLAGS_REPEAT_X) {
+			if (tScanLine->SrcX < 0) {
+				tScanLine->SrcX = (tScanLine->SrcX % layerWidthInPixels + layerWidthInPixels) % layerWidthInPixels;
+			}
+			else {
+				tScanLine->SrcX %= layerWidthInPixels;
+			}
+			isInLayer = true;
+		}
+
+		int dst_x = dst_x1, c_dst_x = dst_x1;
+		int pixelsOfTileRemaining;
+		Sint64 srcX = tScanLine->SrcX, srcY = tScanLine->SrcY;
+
+		// Draw leftmost tile in scanline
+		int srcTX = srcX % Scene::TileWidth;
+		int srcTY = srcY % Scene::TileHeight;
+		sourceTileCellX = srcX / Scene::TileWidth;
+		sourceTileCellY = srcY / Scene::TileHeight;
+		c_pixelsOfTileRemaining = srcTX;
+		pixelsOfTileRemaining = Scene::TileWidth - srcTX;
+		tile = &layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+
+		if (isInLayer && (*tile & TILE_IDENT_MASK) != Scene::EmptyTile) {
+			tileID = *tile & TILE_IDENT_MASK;
+			if (usePaletteIndexLines) {
+				index = &Graphics::PaletteColors[Graphics::PaletteIndexLines[dst_y]]
+								[0];
+			}
+			else {
+				index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
+			}
+			if (Scene::ShowTileCollisionFlag && baseTileCfg) {
+				c_dst_x = dst_x;
+				if (Scene::ShowTileCollisionFlag == 1) {
+					DRAW_COLLISION = (*tile & TILE_COLLA_MASK) >> 28;
+				}
+				else if (Scene::ShowTileCollisionFlag == 2) {
+					DRAW_COLLISION = (*tile & TILE_COLLB_MASK) >> 26;
+				}
+
+				switch (DRAW_COLLISION) {
+				case 1:
+					DRAW_COLLISION = 0xFFFFFF00U;
+					break;
+				case 2:
+					DRAW_COLLISION = 0xFFFF0000U;
+					break;
+				case 3:
+					DRAW_COLLISION = 0xFFFFFFFFU;
+					break;
+				}
+			}
+
+			// If y-flipped
+			if (*tile & TILE_FLIPY_MASK) {
+				srcTY = Scene::TileHeight - 1 - srcTY;
+			}
+			// If x-flipped
+			if (*tile & TILE_FLIPX_MASK) {
+				srcTX = Scene::TileWidth - 1 - srcTX;
+				color = &tileSources[tileID][srcTX + srcTY * srcStrides[tileID]];
+				if (isPalettedSources[tileID]) {
+					while (pixelsOfTileRemaining) {
+						if (*color && (index[*color] & 0xFF000000U)) {
+							pixelFunction(&index[*color],
+								&dstPxLine[dst_x],
+								blendState,
+								multTableAt,
+								multSubTableAt);
+						}
+						pixelsOfTileRemaining--;
+						dst_x++;
+						color--;
+					}
+				}
+				else {
+					while (pixelsOfTileRemaining) {
+						if (*color & 0xFF000000U) {
+							pixelFunction(color,
+								&dstPxLine[dst_x],
+								blendState,
+								multTableAt,
+								multSubTableAt);
+						}
+						pixelsOfTileRemaining--;
+						dst_x++;
+						color--;
+					}
+				}
+			}
+			// Otherwise
+			else {
+				color = &tileSources[tileID][srcTX + srcTY * srcStrides[tileID]];
+				if (isPalettedSources[tileID]) {
+					while (pixelsOfTileRemaining) {
+						if (*color && (index[*color] & 0xFF000000U)) {
+							pixelFunction(&index[*color],
+								&dstPxLine[dst_x],
+								blendState,
+								multTableAt,
+								multSubTableAt);
+						}
+						pixelsOfTileRemaining--;
+						dst_x++;
+						color++;
+					}
+				}
+				else {
+					while (pixelsOfTileRemaining) {
+						if (*color & 0xFF000000U) {
+							pixelFunction(color,
+								&dstPxLine[dst_x],
+								blendState,
+								multTableAt,
+								multSubTableAt);
+						}
+						pixelsOfTileRemaining--;
+						dst_x++;
+						color++;
+					}
+				}
+			}
+
+			if (canCollide && DRAW_COLLISION) {
+				tileFlipOffset = (((!!(*tile & TILE_FLIPY_MASK)) << 1) |
+							 (!!(*tile & TILE_FLIPX_MASK))) *
+					Scene::TileCount;
+
+				bool flipY = !!(*tile & TILE_FLIPY_MASK);
+				bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
+				TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
+				for (int gg = c_pixelsOfTileRemaining; gg < Scene::TileWidth;
+					gg++) {
+					if ((flipY == isCeiling &&
+						    (srcY % Scene::TileHeight) >=
+							    cfgTile->CollisionTop[gg] &&
+						    cfgTile->CollisionTop[gg] < 0xF0) ||
+						(flipY != isCeiling &&
+							(srcY % Scene::TileHeight) <=
+								cfgTile->CollisionBottom[gg] &&
+							cfgTile->CollisionBottom[gg] < 0xF0)) {
+						PixelNoFiltSetOpaque(&DRAW_COLLISION,
+							&dstPxLine[c_dst_x],
+							CurrentBlendState,
+							NULL,
+							NULL);
+					}
+					c_dst_x++;
+				}
+			}
+		}
+		else {
+			dst_x += pixelsOfTileRemaining;
+		}
+
+		// Draw scanline tiles
+		srcTY = srcY % Scene::TileHeight;
+		for (j = maxTileDraw; j; j--, dst_x += Scene::TileWidth) {
+			sourceTileCellX++;
+			tile++;
+			if (sourceTileCellX < 0) {
+				continue;
+			}
+			else if (sourceTileCellX >= layerWidth) {
+				if (layer->Flags & SceneLayer::FLAGS_REPEAT_X) {
+					sourceTileCellX -= layerWidth;
+					tile -= layerWidth;
+				}
+				else {
+					break;
+				}
+			}
+
+			if (Scene::ShowTileCollisionFlag && baseTileCfg) {
+				c_dst_x = dst_x;
+				if (Scene::ShowTileCollisionFlag == 1) {
+					DRAW_COLLISION = (*tile & TILE_COLLA_MASK) >> 28;
+				}
+				else if (Scene::ShowTileCollisionFlag == 2) {
+					DRAW_COLLISION = (*tile & TILE_COLLB_MASK) >> 26;
+				}
+
+				switch (DRAW_COLLISION) {
+				case 1:
+					DRAW_COLLISION = 0xFFFFFF00U;
+					break;
+				case 2:
+					DRAW_COLLISION = 0xFFFF0000U;
+					break;
+				case 3:
+					DRAW_COLLISION = 0xFFFFFFFFU;
+					break;
+				}
+			}
+
+			int srcTYb = srcTY;
+			tileID = *tile & TILE_IDENT_MASK;
+			if (tileID != Scene::EmptyTile) {
+				if (usePaletteIndexLines) {
+					index = &Graphics::PaletteColors
+							[Graphics::PaletteIndexLines[dst_y]][0];
+				}
+				else {
+					index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
+				}
+				// If y-flipped
+				if (*tile & TILE_FLIPY_MASK) {
+					srcTYb = Scene::TileHeight - 1 - srcTYb;
+				}
+				// If x-flipped
+				if (*tile & TILE_FLIPX_MASK) {
+					color = &tileSources[tileID][(Scene::TileWidth - 1) +
+						srcTYb * srcStrides[tileID]];
+					if (isPalettedSources[tileID]) {
+						for (int x = 0; x < Scene::TileWidth; x++) {
+							if (*color &&
+								(index[*color] & 0xFF000000U)) {
+								pixelFunction(&index[*color],
+									&dstPxLine[dst_x + x],
+									blendState,
+									multTableAt,
+									multSubTableAt);
+							}
+							color--;
+						}
+					}
+					else {
+						for (int x = 0; x < Scene::TileWidth; x++) {
+							if (*color & 0xFF000000U) {
+								pixelFunction(color,
+									&dstPxLine[dst_x + x],
+									blendState,
+									multTableAt,
+									multSubTableAt);
+							}
+							color--;
+						}
+					}
+				}
+				// Otherwise
+				else {
+					color = &tileSources[tileID][srcTYb * srcStrides[tileID]];
+					if (isPalettedSources[tileID]) {
+						for (int x = 0; x < Scene::TileWidth; x++) {
+							if (*color &&
+								(index[*color] & 0xFF000000U)) {
+								pixelFunction(&index[*color],
+									&dstPxLine[dst_x + x],
+									blendState,
+									multTableAt,
+									multSubTableAt);
+							}
+							color++;
+						}
+					}
+					else {
+						for (int x = 0; x < Scene::TileWidth; x++) {
+							if (*color & 0xFF000000U) {
+								pixelFunction(color,
+									&dstPxLine[dst_x + x],
+									blendState,
+									multTableAt,
+									multSubTableAt);
+							}
+							color++;
+						}
+					}
+				}
+
+				if (canCollide && DRAW_COLLISION) {
+					tileFlipOffset = (((!!(*tile & TILE_FLIPY_MASK)) << 1) |
+								 (!!(*tile & TILE_FLIPX_MASK))) *
+						Scene::TileCount;
+
+					bool flipY = !!(*tile & TILE_FLIPY_MASK);
+					bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
+					TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
+					for (int gg = 0; gg < Scene::TileWidth; gg++) {
+						if ((flipY == isCeiling &&
+							    (srcY % Scene::TileHeight) >=
+								    cfgTile->CollisionTop[gg] &&
+							    cfgTile->CollisionTop[gg] < 0xF0) ||
+							(flipY != isCeiling &&
+								(srcY % Scene::TileHeight) <=
+									cfgTile->CollisionBottom[gg] &&
+								cfgTile->CollisionBottom[gg] < 0xF0)) {
+							PixelNoFiltSetOpaque(&DRAW_COLLISION,
+								&dstPxLine[c_dst_x],
+								CurrentBlendState,
+								NULL,
+								NULL);
+						}
+						c_dst_x++;
+					}
+				}
+			}
+		}
+
+		if (dst_x >= viewWidth) {
+			continue;
+		}
+
+		// Draw rightmost tile in scanline
+		srcX += (maxTileDraw + 1) * Scene::TileWidth;
+		if (srcX < 0 || srcX >= layerWidthInPixels) {
+			if ((layer->Flags & SceneLayer::FLAGS_REPEAT_X) == 0) {
+				continue;
+			}
+
+			if (srcX < 0) {
+				srcX += layerWidthInPixels;
+			}
+			else if (srcX >= layerWidthInPixels) {
+				srcX -= layerWidthInPixels;
+			}
+		}
+
+		srcTX = 0;
+		sourceTileCellX = srcX / Scene::TileWidth;
+		pixelsOfTileRemaining = std::min(viewWidth - dst_x, Scene::TileWidth);
+		c_pixelsOfTileRemaining = pixelsOfTileRemaining;
+		tile = &layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+
+		if ((*tile & TILE_IDENT_MASK) != Scene::EmptyTile) {
+			tileID = *tile & TILE_IDENT_MASK;
+			if (usePaletteIndexLines) {
+				index = &Graphics::PaletteColors[Graphics::PaletteIndexLines[dst_y]]
+								[0];
+			}
+			else {
+				index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
+			}
+			if (Scene::ShowTileCollisionFlag && baseTileCfg) {
+				c_dst_x = dst_x;
+				if (Scene::ShowTileCollisionFlag == 1) {
+					DRAW_COLLISION = (*tile & TILE_COLLA_MASK) >> 28;
+				}
+				else if (Scene::ShowTileCollisionFlag == 2) {
+					DRAW_COLLISION = (*tile & TILE_COLLB_MASK) >> 26;
+				}
+
+				switch (DRAW_COLLISION) {
+				case 1:
+					DRAW_COLLISION = 0xFFFFFF00U;
+					break;
+				case 2:
+					DRAW_COLLISION = 0xFFFF0000U;
+					break;
+				case 3:
+					DRAW_COLLISION = 0xFFFFFFFFU;
+					break;
+				}
+			}
+
+			// If y-flipped
+			if (*tile & TILE_FLIPY_MASK) {
+				srcTY = Scene::TileHeight - 1 - srcTY;
+			}
+			// If x-flipped
+			if (*tile & TILE_FLIPX_MASK) {
+				srcTX = Scene::TileHeight - 1 - srcTX;
+				color = &tileSources[tileID][srcTX + srcTY * srcStrides[tileID]];
+				if (isPalettedSources[tileID]) {
+					while (pixelsOfTileRemaining) {
+						if (*color && (index[*color] & 0xFF000000U)) {
+							pixelFunction(&index[*color],
+								&dstPxLine[dst_x],
+								blendState,
+								multTableAt,
+								multSubTableAt);
+						}
+						pixelsOfTileRemaining--;
+						dst_x++;
+						color--;
+					}
+				}
+				else {
+					while (pixelsOfTileRemaining) {
+						if (*color & 0xFF000000U) {
+							pixelFunction(color,
+								&dstPxLine[dst_x],
+								blendState,
+								multTableAt,
+								multSubTableAt);
+						}
+						pixelsOfTileRemaining--;
+						dst_x++;
+						color--;
+					}
+				}
+			}
+			// Otherwise
+			else {
+				color = &tileSources[tileID][srcTX + srcTY * srcStrides[tileID]];
+				if (isPalettedSources[tileID]) {
+					while (pixelsOfTileRemaining) {
+						if (*color && (index[*color] & 0xFF000000U)) {
+							pixelFunction(&index[*color],
+								&dstPxLine[dst_x],
+								blendState,
+								multTableAt,
+								multSubTableAt);
+						}
+						pixelsOfTileRemaining--;
+						dst_x++;
+						color++;
+					}
+				}
+				else {
+					while (pixelsOfTileRemaining) {
+						if (*color & 0xFF000000U) {
+							pixelFunction(color,
+								&dstPxLine[dst_x],
+								blendState,
+								multTableAt,
+								multSubTableAt);
+						}
+						pixelsOfTileRemaining--;
+						dst_x++;
+						color++;
+					}
+				}
+			}
+
+			if (canCollide && DRAW_COLLISION) {
+				tileFlipOffset = (((!!(*tile & TILE_FLIPY_MASK)) << 1) |
+							 (!!(*tile & TILE_FLIPX_MASK))) *
+					Scene::TileCount;
+
+				bool flipY = !!(*tile & TILE_FLIPY_MASK);
+				bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
+				TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
+				for (int gg = c_pixelsOfTileRemaining; gg < Scene::TileWidth;
+					gg++) {
+					if ((flipY == isCeiling &&
+						    (srcY % Scene::TileHeight) >=
+							    cfgTile->CollisionTop[gg] &&
+						    cfgTile->CollisionTop[gg] < 0xF0) ||
+						(flipY != isCeiling &&
+							(srcY % Scene::TileHeight) <=
+								cfgTile->CollisionBottom[gg] &&
+							cfgTile->CollisionBottom[gg] < 0xF0)) {
+						PixelNoFiltSetOpaque(&DRAW_COLLISION,
+							&dstPxLine[c_dst_x],
+							CurrentBlendState,
+							NULL,
+							NULL);
+					}
+					c_dst_x++;
+				}
+			}
+		}
+	}
+}
+void SoftwareRenderer::DrawTileLayer_HorizontalParallax_16x16(TileLayer* layer,
+	View* currentView) {
+	static vector<Uint32> srcStrides;
+	static vector<Uint32*> tileSources;
+	static vector<Uint8> isPalettedSources;
+	static vector<unsigned> paletteIDs;
+	srcStrides.clear();
+	tileSources.clear();
+	isPalettedSources.clear();
+	paletteIDs.clear();
+	srcStrides.reserve(Scene::TileSpriteInfos.size());
+	tileSources.reserve(Scene::TileSpriteInfos.size());
+	isPalettedSources.reserve(Scene::TileSpriteInfos.size());
+	paletteIDs.reserve(Scene::TileSpriteInfos.size());
+
+	int dst_x1 = 0;
+	int dst_y1 = 0;
+	int dst_x2 = (int)Graphics::CurrentRenderTarget->Width;
+	int dst_y2 = (int)Graphics::CurrentRenderTarget->Height;
+
+	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
+	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
+	Uint32* dstPxLine;
+
+	int clip_x1, clip_y1, clip_x2, clip_y2;
+	GetClipRegion(clip_x1, clip_y1, clip_x2, clip_y2);
+	if (!CheckClipRegion(clip_x1, clip_y1, clip_x2, clip_y2)) {
+		return;
+	}
+
+	if (dst_x1 < clip_x1) {
+		dst_x1 = clip_x1;
+	}
+	if (dst_y1 < clip_y1) {
+		dst_y1 = clip_y1;
+	}
+	if (dst_x2 > clip_x2) {
+		dst_x2 = clip_x2;
+	}
+	if (dst_y2 > clip_y2) {
+		dst_y2 = clip_y2;
+	}
+
+	if (dst_x2 < 0 || dst_y2 < 0 || dst_x1 >= dst_x2 || dst_y1 >= dst_y2) {
+		return;
+	}
+
+	bool canCollide = (layer->Flags & SceneLayer::FLAGS_COLLIDEABLE);
+
+	int layerWidthInBits = layer->WidthInBits;
+	int layerWidthInPixels = layer->Width * Scene::TileWidth;
+	int layerWidth = layer->Width;
+	int sourceTileCellX, sourceTileCellY;
+	int tileID;
+
+	BlendState blendState = GetBlendState();
+
+	if (!Graphics::TextureBlend) {
+		blendState.Mode = BlendMode_NORMAL;
+		blendState.Opacity = 0xFF;
+	}
+
+	if (!AlterBlendState(blendState)) {
+		return;
+	}
+
+	int blendFlag = blendState.Mode;
+	int opacity = blendState.Opacity;
+	if (blendFlag & (BlendFlag_TINT_BIT | BlendFlag_FILTER_BIT)) {
+		SetTintFunction(blendFlag);
+	}
+
+	int* multTableAt = &MultTable[opacity << 8];
+	int* multSubTableAt = &MultSubTable[opacity << 8];
+
+	Uint32* tile;
+	Uint32* color;
+	Uint32* index;
+	int dst_strideY = dst_y1 * dstStride;
+
+	int viewWidth = (int)currentView->Width;
+	int maxTileDraw = ((int)currentView->Stride / Scene::TileWidth) - 1;
+
+	for (size_t i = 0; i < Scene::TileSpriteInfos.size(); i++) {
+		TileSpriteInfo& info = Scene::TileSpriteInfos[i];
+		AnimFrame& frameStr =
+			info.Sprite->Animations[info.AnimationIndex].Frames[info.FrameIndex];
+		Texture* texture = info.Sprite->Spritesheets[frameStr.SheetNumber];
+		Uint32* texturePixelData = SoftwareRenderer::GetTextureData(texture);
+		Uint32 srcStride = texture->Width;
+		srcStrides.push_back(srcStride);
+		tileSources.push_back(&texturePixelData[frameStr.X + frameStr.Y * srcStride]);
+		isPalettedSources.push_back(Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED);
 		paletteIDs.push_back(Scene::Tilesets[info.TilesetID].PaletteID);
 	}
 
@@ -4054,11 +4431,11 @@ void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View
 			}
 
 			// If y-flipped
-			if ((*tile & TILE_FLIPY_MASK)) {
+			if (*tile & TILE_FLIPY_MASK) {
 				srcTY ^= 15;
 			}
 			// If x-flipped
-			if ((*tile & TILE_FLIPX_MASK)) {
+			if (*tile & TILE_FLIPX_MASK) {
 				srcTX ^= 15;
 				color = &tileSources[tileID][srcTX + srcTY * srcStrides[tileID]];
 				if (isPalettedSources[tileID]) {
@@ -4130,14 +4507,14 @@ void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View
 
 				bool flipY = !!(*tile & TILE_FLIPY_MASK);
 				bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
-				TileConfig* tile = (&baseTileCfg[tileID] + tileFlipOffset);
+				TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
 				for (int gg = c_pixelsOfTileRemaining; gg < 16; gg++) {
 					if ((flipY == isCeiling &&
-						    (srcY & 15) >= tile->CollisionTop[gg] &&
-						    tile->CollisionTop[gg] < 0xF0) ||
+						    (srcY & 15) >= cfgTile->CollisionTop[gg] &&
+						    cfgTile->CollisionTop[gg] < 0xF0) ||
 						(flipY != isCeiling &&
-							(srcY & 15) <= tile->CollisionBottom[gg] &&
-							tile->CollisionBottom[gg] < 0xF0)) {
+							(srcY & 15) <= cfgTile->CollisionBottom[gg] &&
+							cfgTile->CollisionBottom[gg] < 0xF0)) {
 						PixelNoFiltSetOpaque(&DRAW_COLLISION,
 							&dstPxLine[c_dst_x],
 							CurrentBlendState,
@@ -4203,11 +4580,11 @@ void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View
 					index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
 				}
 				// If y-flipped
-				if ((*tile & TILE_FLIPY_MASK)) {
+				if (*tile & TILE_FLIPY_MASK) {
 					srcTYb ^= 15;
 				}
 				// If x-flipped
-				if ((*tile & TILE_FLIPX_MASK)) {
+				if (*tile & TILE_FLIPX_MASK) {
 					color = &tileSources[tileID][srcTYb * srcStrides[tileID]];
 					if (isPalettedSources[tileID]) {
 #define UNLOOPED(n, k) \
@@ -4330,15 +4707,15 @@ void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View
 
 					bool flipY = !!(*tile & TILE_FLIPY_MASK);
 					bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
-					TileConfig* tile = (&baseTileCfg[tileID] + tileFlipOffset);
+					TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
 					for (int gg = 0; gg < 16; gg++) {
 						if ((flipY == isCeiling &&
-							    (srcY & 15) >= tile->CollisionTop[gg] &&
-							    tile->CollisionTop[gg] < 0xF0) ||
+							    (srcY & 15) >= cfgTile->CollisionTop[gg] &&
+							    cfgTile->CollisionTop[gg] < 0xF0) ||
 							(flipY != isCeiling &&
 								(srcY & 15) <=
-									tile->CollisionBottom[gg] &&
-								tile->CollisionBottom[gg] < 0xF0)) {
+									cfgTile->CollisionBottom[gg] &&
+								cfgTile->CollisionBottom[gg] < 0xF0)) {
 							PixelNoFiltSetOpaque(&DRAW_COLLISION,
 								&dstPxLine[c_dst_x],
 								CurrentBlendState,
@@ -4408,11 +4785,11 @@ void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View
 			}
 
 			// If y-flipped
-			if ((*tile & TILE_FLIPY_MASK)) {
+			if (*tile & TILE_FLIPY_MASK) {
 				srcTY ^= 15;
 			}
 			// If x-flipped
-			if ((*tile & TILE_FLIPX_MASK)) {
+			if (*tile & TILE_FLIPX_MASK) {
 				srcTX ^= 15;
 				color = &tileSources[tileID][srcTX + srcTY * srcStrides[tileID]];
 				if (isPalettedSources[tileID]) {
@@ -4484,14 +4861,14 @@ void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View
 
 				bool flipY = !!(*tile & TILE_FLIPY_MASK);
 				bool isCeiling = !!baseTileCfg[tileID].IsCeiling;
-				TileConfig* tile = (&baseTileCfg[tileID] + tileFlipOffset);
+				TileConfig* cfgTile = (&baseTileCfg[tileID] + tileFlipOffset);
 				for (int gg = c_pixelsOfTileRemaining; gg < 16; gg++) {
 					if ((flipY == isCeiling &&
-						    (srcY & 15) >= tile->CollisionTop[gg] &&
-						    tile->CollisionTop[gg] < 0xF0) ||
+						    (srcY & 15) >= cfgTile->CollisionTop[gg] &&
+						    cfgTile->CollisionTop[gg] < 0xF0) ||
 						(flipY != isCeiling &&
-							(srcY & 15) <= tile->CollisionBottom[gg] &&
-							tile->CollisionBottom[gg] < 0xF0)) {
+							(srcY & 15) <= cfgTile->CollisionBottom[gg] &&
+							cfgTile->CollisionBottom[gg] < 0xF0)) {
 						PixelNoFiltSetOpaque(&DRAW_COLLISION,
 							&dstPxLine[c_dst_x],
 							CurrentBlendState,
@@ -4504,12 +4881,226 @@ void SoftwareRenderer::DrawSceneLayer_HorizontalParallax(SceneLayer* layer, View
 		}
 	}
 }
-void SoftwareRenderer::DrawSceneLayer_VerticalParallax(SceneLayer* layer, View* currentView) {}
-void SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(SceneLayer* layer, View* currentView) {
+void SoftwareRenderer::DrawTileLayer_VerticalParallax(TileLayer* layer, View* currentView) {
 	static vector<Uint32> srcStrides;
 	static vector<Uint32*> tileSources;
 	static vector<Uint8> isPalettedSources;
 	static vector<unsigned> paletteIDs;
+
+	BlendState blendState = GetBlendState();
+	if (!Graphics::TextureBlend) {
+		blendState.Mode = BlendFlag_OPAQUE;
+		blendState.Opacity = 0xFF;
+	}
+	if (!AlterBlendState(blendState)) {
+		return;
+	}
+
+	int dst_x1 = 0;
+	int dst_y1 = 0;
+	int dst_x2 = (int)Graphics::CurrentRenderTarget->Width;
+	int dst_y2 = (int)Graphics::CurrentRenderTarget->Height;
+
+	int clip_x1, clip_y1, clip_x2, clip_y2;
+	GetClipRegion(clip_x1, clip_y1, clip_x2, clip_y2);
+	if (!CheckClipRegion(clip_x1, clip_y1, clip_x2, clip_y2)) {
+		return;
+	}
+
+	if (dst_x1 < clip_x1) {
+		dst_x1 = clip_x1;
+	}
+	if (dst_y1 < clip_y1) {
+		dst_y1 = clip_y1;
+	}
+	if (dst_x2 > clip_x2) {
+		dst_x2 = clip_x2;
+	}
+	if (dst_y2 > clip_y2) {
+		dst_y2 = clip_y2;
+	}
+	if (dst_x2 > MAX_FRAMEBUFFER_HEIGHT) {
+		dst_x2 = MAX_FRAMEBUFFER_HEIGHT;
+	}
+
+	if (dst_x2 < 0 || dst_y2 < 0 || dst_x1 >= dst_x2 || dst_y1 >= dst_y2) {
+		return;
+	}
+
+	srcStrides.clear();
+	tileSources.clear();
+	isPalettedSources.clear();
+	paletteIDs.clear();
+	srcStrides.reserve(Scene::TileSpriteInfos.size());
+	tileSources.reserve(Scene::TileSpriteInfos.size());
+	isPalettedSources.reserve(Scene::TileSpriteInfos.size());
+	paletteIDs.reserve(Scene::TileSpriteInfos.size());
+
+	for (size_t i = 0; i < Scene::TileSpriteInfos.size(); i++) {
+		TileSpriteInfo& info = Scene::TileSpriteInfos[i];
+		AnimFrame& frameStr = info.Sprite->Animations[info.AnimationIndex].Frames[info.FrameIndex];
+		Texture* texture = info.Sprite->Spritesheets[frameStr.SheetNumber];
+		Uint32* texturePixelData = SoftwareRenderer::GetTextureData(texture);
+		Uint32 srcStride = texture->Width;
+		srcStrides.push_back(srcStride);
+		tileSources.push_back(&texturePixelData[frameStr.X + frameStr.Y * srcStride]);
+		isPalettedSources.push_back(Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED);
+		paletteIDs.push_back(Scene::Tilesets[info.TilesetID].PaletteID);
+	}
+
+	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
+	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
+
+	int layerWidthInPixels = layer->Width * Scene::TileWidth;
+	int layerHeightInPixels = layer->Height * Scene::TileHeight;
+	int layerWidthInBits = layer->WidthInBits;
+
+	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
+
+	Uint32 color;
+	Uint32* index;
+
+	for (int dst_x = dst_x1; dst_x < dst_x2; dst_x++) {
+		TileScanLine* scanLine = &Graphics::TileScanLineBuffer[dst_x];
+
+		Sint64 srcDX = scanLine->DeltaX, srcDY = scanLine->DeltaY;
+		// The column's source position is for the top of the view, so start it at the clip's top
+		Sint64 srcX = scanLine->SrcX + srcDX * dst_y1;
+		Sint64 srcY = scanLine->SrcY + srcDY * dst_y1;
+
+		int widthMax = layerWidthInPixels;
+		int heightMax = layerHeightInPixels;
+		if (scanLine->MaxHorzCells != 0) {
+			widthMax = scanLine->MaxHorzCells * Scene::TileWidth;
+		}
+		if (scanLine->MaxVertCells != 0) {
+			heightMax = scanLine->MaxVertCells * Scene::TileHeight;
+		}
+
+		BlendState columnBlendState = GetBlendState();
+		if (Graphics::TextureBlend) {
+			columnBlendState.Opacity -= 0xFF - scanLine->Opacity;
+			if (columnBlendState.Opacity < 0) {
+				columnBlendState.Opacity = 0;
+			}
+		}
+		else {
+			columnBlendState.Mode = BlendFlag_OPAQUE;
+			columnBlendState.Opacity = 0xFF;
+		}
+
+		if (!AlterBlendState(columnBlendState)) {
+			continue;
+		}
+
+		int blendFlag = columnBlendState.Mode;
+		int* multTableAt = &MultTable[columnBlendState.Opacity << 8];
+		int* multSubTableAt = &MultSubTable[columnBlendState.Opacity << 8];
+
+		PixelFunction columnPixelFunction = NULL;
+		if (blendFlag & (BlendFlag_TINT_BIT | BlendFlag_FILTER_BIT)) {
+			columnPixelFunction = PixelTintFunctions[blendFlag & BlendFlag_MODE_MASK];
+			SetTintFunction(blendFlag);
+		}
+		else {
+			columnPixelFunction = PixelNoFiltFunctions[blendFlag & BlendFlag_MODE_MASK];
+		}
+
+		Uint32* dstPxColumn = dstPx + (dst_y1 * dstStride) + dst_x;
+		for (int dst_y = dst_y1; dst_y < dst_y2; dst_y++) {
+			int srcTX = srcX >> 16;
+			int srcTY = srcY >> 16;
+
+			if (srcTX < 0) {
+				srcTX = (srcTX % widthMax + widthMax) % widthMax;
+			}
+			else if (srcTX >= widthMax) {
+				srcTX %= widthMax;
+			}
+
+			if (srcTY < 0) {
+				srcTY = (srcTY % heightMax + heightMax) % heightMax;
+			}
+			else if (srcTY >= heightMax) {
+				srcTY %= heightMax;
+			}
+
+			int sourceTileCellX = srcTX / Scene::TileWidth;
+			int sourceTileCellY = srcTY / Scene::TileHeight;
+
+			int tile = layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+			int tileID = tile & TILE_IDENT_MASK;
+			if (tileID != Scene::EmptyTile) {
+				int tileX = srcTX % Scene::TileWidth;
+				int tileY = srcTY % Scene::TileHeight;
+				// If y-flipped
+				if (tile & TILE_FLIPY_MASK) {
+					tileY = Scene::TileHeight - 1 - (tileY % Scene::TileHeight);
+				}
+				else {
+					tileY %= Scene::TileHeight;
+				}
+				// If x-flipped
+				if (tile & TILE_FLIPX_MASK) {
+					tileX = Scene::TileWidth - 1 - (tileX % Scene::TileWidth);
+				}
+				else {
+					tileX %= Scene::TileWidth;
+				}
+
+				color = tileSources[tileID][tileX + tileY * srcStrides[tileID]];
+				if (isPalettedSources[tileID]) {
+					if (usePaletteIndexLines) {
+						index = &Graphics::PaletteColors[Graphics::PaletteIndexLines[dst_y]][0];
+					}
+					else {
+						index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
+					}
+
+					if (color && (index[color] & 0xFF000000U)) {
+						columnPixelFunction(&index[color], dstPxColumn, columnBlendState, multTableAt, multSubTableAt);
+					}
+				}
+				else if (color & 0xFF000000U) {
+					columnPixelFunction(&color, dstPxColumn, columnBlendState, multTableAt, multSubTableAt);
+				}
+			}
+
+			srcX += srcDX;
+			srcY += srcDY;
+			dstPxColumn += dstStride;
+		}
+	}
+}
+void SoftwareRenderer::DrawTileLayer_CustomTileScanLines(TileLayer* layer, View* currentView) {
+	static vector<Uint32> srcStrides;
+	static vector<Uint32*> tileSources;
+	static vector<Uint8> isPalettedSources;
+	static vector<unsigned> paletteIDs;
+
+	BlendState blendState = GetBlendState();
+	if (!Graphics::TextureBlend) {
+		blendState.Mode = BlendFlag_OPAQUE;
+		blendState.Opacity = 0xFF;
+	}
+	if (!AlterBlendState(blendState)) {
+		return;
+	}
+
+	if (Scene::TileWidth == 16 && Scene::TileHeight == 16) {
+		if (blendState.Mode == BlendFlag_OPAQUE) {
+			DrawTileLayer_CustomTileScanLines_Opaque_16x16(layer);
+		}
+		else {
+			DrawTileLayer_CustomTileScanLines_16x16(layer);
+		}
+		return;
+	}
+	else if (blendState.Mode == BlendFlag_OPAQUE) {
+		DrawTileLayer_CustomTileScanLines_Opaque(layer);
+		return;
+	}
+
 	srcStrides.clear();
 	tileSources.clear();
 	isPalettedSources.clear();
@@ -4524,9 +5115,7 @@ void SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(SceneLayer* layer, Vie
 	int dst_x2 = (int)Graphics::CurrentRenderTarget->Width;
 	int dst_y2 = (int)Graphics::CurrentRenderTarget->Height;
 
-	// Uint32* srcPx = NULL;
 	Uint32 srcStride = 0;
-	// Uint32* srcPxLine;
 
 	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
 	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
@@ -4555,10 +5144,9 @@ void SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(SceneLayer* layer, Vie
 		return;
 	}
 
+	int layerWidthInPixels = layer->Width * Scene::TileWidth;
+	int layerHeightInPixels = layer->Height * Scene::TileHeight;
 	int layerWidthInBits = layer->WidthInBits;
-	int layerWidthTileMask = layer->WidthMask;
-	int layerHeightTileMask = layer->HeightMask;
-	int tile, sourceTileCellX, sourceTileCellY;
 
 	Uint32 color;
 	Uint32* index;
@@ -4569,10 +5157,12 @@ void SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(SceneLayer* layer, Vie
 		AnimFrame& frameStr =
 			info.Sprite->Animations[info.AnimationIndex].Frames[info.FrameIndex];
 		Texture* texture = info.Sprite->Spritesheets[frameStr.SheetNumber];
+		Uint32* texturePixelData = SoftwareRenderer::GetTextureData(texture);
 		srcStrides.push_back(srcStride = texture->Width);
 		tileSources.push_back(
-			(&((Uint32*)texture->Pixels)[frameStr.X + frameStr.Y * srcStride]));
-		isPalettedSources.push_back(Graphics::UsePalettes && texture->Paletted);
+			(&(texturePixelData)[frameStr.X + frameStr.Y * srcStride]));
+		isPalettedSources.push_back(
+			Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED);
 		paletteIDs.push_back(Scene::Tilesets[info.TilesetID].PaletteID);
 	}
 
@@ -4585,8 +5175,358 @@ void SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(SceneLayer* layer, Vie
 		Sint64 srcX = scanLine->SrcX, srcY = scanLine->SrcY, srcDX = scanLine->DeltaX,
 		       srcDY = scanLine->DeltaY;
 
-		Uint32 maxHorzCells = scanLine->MaxHorzCells;
-		Uint32 maxVertCells = scanLine->MaxVertCells;
+		int widthMax = layerWidthInPixels;
+		int heightMax = layerHeightInPixels;
+
+		if (scanLine->MaxHorzCells != 0) {
+			widthMax = scanLine->MaxHorzCells * Scene::TileWidth;
+		}
+		if (scanLine->MaxVertCells != 0) {
+			heightMax = scanLine->MaxVertCells * Scene::TileHeight;
+		}
+
+		PixelFunction linePixelFunction = NULL;
+
+		blendState = GetBlendState();
+		if (Graphics::TextureBlend) {
+			blendState.Opacity -= 0xFF - scanLine->Opacity;
+			if (blendState.Opacity < 0) {
+				blendState.Opacity = 0;
+			}
+		}
+		else {
+			blendState.Mode = BlendFlag_OPAQUE;
+			blendState.Opacity = 0xFF;
+		}
+
+		int* multTableAt;
+		int* multSubTableAt;
+		int blendFlag;
+
+		if (!AlterBlendState(blendState)) {
+			goto scanlineDone;
+		}
+
+		blendFlag = blendState.Mode;
+		multTableAt = &MultTable[blendState.Opacity << 8];
+		multSubTableAt = &MultSubTable[blendState.Opacity << 8];
+
+		// TODO: Set CurrentPixelFunction instead whenever this
+		// supports the stencil.
+		if (blendFlag & (BlendFlag_TINT_BIT | BlendFlag_FILTER_BIT)) {
+			linePixelFunction = PixelTintFunctions[blendFlag & BlendFlag_MODE_MASK];
+			SetTintFunction(blendFlag);
+		}
+		else {
+			linePixelFunction = PixelNoFiltFunctions[blendFlag & BlendFlag_MODE_MASK];
+		}
+
+		for (int dst_x = dst_x1; dst_x < dst_x2; dst_x++) {
+			int srcTX = srcX >> 16;
+			int srcTY = srcY >> 16;
+
+			if (srcTX < 0) {
+				srcTX = (srcTX % widthMax + widthMax) % widthMax;
+			}
+			else if (srcTX >= widthMax) {
+				srcTX %= widthMax;
+			}
+
+			if (srcTY < 0) {
+				srcTY = (srcTY % heightMax + heightMax) % heightMax;
+			}
+			else if (srcTY >= heightMax) {
+				srcTY %= heightMax;
+			}
+
+			int sourceTileCellX = srcTX / Scene::TileWidth;
+			int sourceTileCellY = srcTY / Scene::TileHeight;
+
+			int tile = layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+			int tileID = tile & TILE_IDENT_MASK;
+			if (tileID != Scene::EmptyTile) {
+				// If y-flipped
+				if (tile & TILE_FLIPY_MASK) {
+					srcTY ^= 15;
+				}
+				// If x-flipped
+				if (tile & TILE_FLIPX_MASK) {
+					srcTX ^= 15;
+				}
+
+				color = tileSources[tileID][(srcTX & 15) +
+					(srcTY & 15) * srcStrides[tileID]];
+				if (isPalettedSources[tileID]) {
+					if (usePaletteIndexLines) {
+						index = &Graphics::PaletteColors
+								[Graphics::PaletteIndexLines[dst_y]][0];
+					}
+					else {
+						index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
+					}
+
+					if (color && (index[color] & 0xFF000000U)) {
+						linePixelFunction(&index[color],
+							&dstPxLine[dst_x],
+							blendState,
+							multTableAt,
+							multSubTableAt);
+					}
+				}
+				else if (color & 0xFF000000U) {
+					linePixelFunction(&color,
+						&dstPxLine[dst_x],
+						blendState,
+						multTableAt,
+						multSubTableAt);
+				}
+			}
+			srcX += srcDX;
+			srcY += srcDY;
+		}
+
+	scanlineDone:
+		scanLine++;
+		dst_strideY += dstStride;
+	}
+}
+void SoftwareRenderer::DrawTileLayer_CustomTileScanLines_Opaque(TileLayer* layer) {
+	static vector<Uint32> srcStrides;
+	static vector<Uint32*> tileSources;
+	static vector<Uint8> isPalettedSources;
+	static vector<unsigned> paletteIDs;
+	srcStrides.clear();
+	tileSources.clear();
+	isPalettedSources.clear();
+	paletteIDs.clear();
+	srcStrides.reserve(Scene::TileSpriteInfos.size());
+	tileSources.reserve(Scene::TileSpriteInfos.size());
+	isPalettedSources.reserve(Scene::TileSpriteInfos.size());
+	paletteIDs.reserve(Scene::TileSpriteInfos.size());
+
+	int dst_x1 = 0;
+	int dst_y1 = 0;
+	int dst_x2 = (int)Graphics::CurrentRenderTarget->Width;
+	int dst_y2 = (int)Graphics::CurrentRenderTarget->Height;
+
+	Uint32 srcStride = 0;
+
+	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
+	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
+	Uint32* dstPxLine;
+
+	int clip_x1, clip_y1, clip_x2, clip_y2;
+	GetClipRegion(clip_x1, clip_y1, clip_x2, clip_y2);
+	if (!CheckClipRegion(clip_x1, clip_y1, clip_x2, clip_y2)) {
+		return;
+	}
+
+	if (dst_x1 < clip_x1) {
+		dst_x1 = clip_x1;
+	}
+	if (dst_y1 < clip_y1) {
+		dst_y1 = clip_y1;
+	}
+	if (dst_x2 > clip_x2) {
+		dst_x2 = clip_x2;
+	}
+	if (dst_y2 > clip_y2) {
+		dst_y2 = clip_y2;
+	}
+
+	if (dst_x2 < 0 || dst_y2 < 0 || dst_x1 >= dst_x2 || dst_y1 >= dst_y2) {
+		return;
+	}
+
+	int layerWidthInPixels = layer->Width * Scene::TileWidth;
+	int layerHeightInPixels = layer->Height * Scene::TileHeight;
+	int layerWidthInBits = layer->WidthInBits;
+
+	Uint32 color;
+	Uint32* index;
+	int dst_strideY = dst_y1 * dstStride;
+
+	for (size_t i = 0; i < Scene::TileSpriteInfos.size(); i++) {
+		TileSpriteInfo& info = Scene::TileSpriteInfos[i];
+		AnimFrame& frameStr =
+			info.Sprite->Animations[info.AnimationIndex].Frames[info.FrameIndex];
+		Texture* texture = info.Sprite->Spritesheets[frameStr.SheetNumber];
+		Uint32* texturePixelData = SoftwareRenderer::GetTextureData(texture);
+		srcStrides.push_back(srcStride = texture->Width);
+		tileSources.push_back(
+			(&(texturePixelData)[frameStr.X + frameStr.Y * srcStride]));
+		isPalettedSources.push_back(
+			Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED);
+		paletteIDs.push_back(Scene::Tilesets[info.TilesetID].PaletteID);
+	}
+
+	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
+
+	TileScanLine* scanLine = &Graphics::TileScanLineBuffer[dst_y1];
+	for (int dst_y = dst_y1; dst_y < dst_y2; dst_y++) {
+		dstPxLine = dstPx + dst_strideY;
+
+		Sint64 srcX = scanLine->SrcX, srcY = scanLine->SrcY, srcDX = scanLine->DeltaX,
+		       srcDY = scanLine->DeltaY;
+
+		int widthMax = layerWidthInPixels;
+		int heightMax = layerHeightInPixels;
+
+		if (scanLine->MaxHorzCells != 0) {
+			widthMax = scanLine->MaxHorzCells * Scene::TileWidth;
+		}
+		if (scanLine->MaxVertCells != 0) {
+			heightMax = scanLine->MaxVertCells * Scene::TileHeight;
+		}
+
+		for (int dst_x = dst_x1; dst_x < dst_x2; dst_x++) {
+			int srcTX = srcX >> 16;
+			int srcTY = srcY >> 16;
+
+			if (srcTX < 0) {
+				srcTX = (srcTX % widthMax + widthMax) % widthMax;
+			}
+			else if (srcTX >= widthMax) {
+				srcTX %= widthMax;
+			}
+
+			if (srcTY < 0) {
+				srcTY = (srcTY % heightMax + heightMax) % heightMax;
+			}
+			else if (srcTY >= heightMax) {
+				srcTY %= heightMax;
+			}
+
+			int sourceTileCellX = srcTX / Scene::TileWidth;
+			int sourceTileCellY = srcTY / Scene::TileHeight;
+
+			int tile = layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+			int tileID = tile & TILE_IDENT_MASK;
+			if (tileID != Scene::EmptyTile) {
+				// If y-flipped
+				if (tile & TILE_FLIPY_MASK) {
+					srcTY ^= 15;
+				}
+				// If x-flipped
+				if (tile & TILE_FLIPX_MASK) {
+					srcTX ^= 15;
+				}
+
+				color = tileSources[tileID][(srcTX & 15) +
+					(srcTY & 15) * srcStrides[tileID]];
+				if (isPalettedSources[tileID]) {
+					if (usePaletteIndexLines) {
+						index = &Graphics::PaletteColors
+								[Graphics::PaletteIndexLines[dst_y]][0];
+					}
+					else {
+						index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
+					}
+
+					if (color && (index[color] & 0xFF000000U)) {
+						dstPxLine[dst_x] = index[color];
+					}
+				}
+				else if (color & 0xFF000000U) {
+					dstPxLine[dst_x] = color;
+				}
+			}
+			srcX += srcDX;
+			srcY += srcDY;
+		}
+
+		scanLine++;
+		dst_strideY += dstStride;
+	}
+}
+void SoftwareRenderer::DrawTileLayer_CustomTileScanLines_16x16(TileLayer* layer) {
+	static vector<Uint32> srcStrides;
+	static vector<Uint32*> tileSources;
+	static vector<Uint8> isPalettedSources;
+	static vector<unsigned> paletteIDs;
+	srcStrides.clear();
+	tileSources.clear();
+	isPalettedSources.clear();
+	paletteIDs.clear();
+	srcStrides.reserve(Scene::TileSpriteInfos.size());
+	tileSources.reserve(Scene::TileSpriteInfos.size());
+	isPalettedSources.reserve(Scene::TileSpriteInfos.size());
+	paletteIDs.reserve(Scene::TileSpriteInfos.size());
+
+	int dst_x1 = 0;
+	int dst_y1 = 0;
+	int dst_x2 = (int)Graphics::CurrentRenderTarget->Width;
+	int dst_y2 = (int)Graphics::CurrentRenderTarget->Height;
+
+	Uint32 srcStride = 0;
+
+	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
+	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
+	Uint32* dstPxLine;
+
+	int clip_x1, clip_y1, clip_x2, clip_y2;
+	GetClipRegion(clip_x1, clip_y1, clip_x2, clip_y2);
+	if (!CheckClipRegion(clip_x1, clip_y1, clip_x2, clip_y2)) {
+		return;
+	}
+
+	if (dst_x1 < clip_x1) {
+		dst_x1 = clip_x1;
+	}
+	if (dst_y1 < clip_y1) {
+		dst_y1 = clip_y1;
+	}
+	if (dst_x2 > clip_x2) {
+		dst_x2 = clip_x2;
+	}
+	if (dst_y2 > clip_y2) {
+		dst_y2 = clip_y2;
+	}
+
+	if (dst_x2 < 0 || dst_y2 < 0 || dst_x1 >= dst_x2 || dst_y1 >= dst_y2) {
+		return;
+	}
+
+	int layerWidthInPixels = layer->Width << 4;
+	int layerHeightInPixels = layer->Height << 4;
+	int layerWidthInBits = layer->WidthInBits;
+
+	Uint32 color;
+	Uint32* index;
+	int dst_strideY = dst_y1 * dstStride;
+
+	for (size_t i = 0; i < Scene::TileSpriteInfos.size(); i++) {
+		TileSpriteInfo& info = Scene::TileSpriteInfos[i];
+		AnimFrame& frameStr =
+			info.Sprite->Animations[info.AnimationIndex].Frames[info.FrameIndex];
+		Texture* texture = info.Sprite->Spritesheets[frameStr.SheetNumber];
+		Uint32* texturePixelData = SoftwareRenderer::GetTextureData(texture);
+		srcStrides.push_back(srcStride = texture->Width);
+		tileSources.push_back(
+			(&(texturePixelData)[frameStr.X + frameStr.Y * srcStride]));
+		isPalettedSources.push_back(
+			Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED);
+		paletteIDs.push_back(Scene::Tilesets[info.TilesetID].PaletteID);
+	}
+
+	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
+
+	TileScanLine* scanLine = &Graphics::TileScanLineBuffer[dst_y1];
+	for (int dst_y = dst_y1; dst_y < dst_y2; dst_y++) {
+		dstPxLine = dstPx + dst_strideY;
+
+		Sint64 srcX = scanLine->SrcX, srcY = scanLine->SrcY, srcDX = scanLine->DeltaX,
+		       srcDY = scanLine->DeltaY;
+
+		int widthMax = layerWidthInPixels;
+		int heightMax = layerHeightInPixels;
+
+		if (scanLine->MaxHorzCells != 0) {
+			widthMax = scanLine->MaxHorzCells << 4;
+		}
+		if (scanLine->MaxVertCells != 0) {
+			heightMax = scanLine->MaxVertCells << 4;
+		}
 
 		PixelFunction linePixelFunction = NULL;
 
@@ -4628,42 +5568,51 @@ void SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(SceneLayer* layer, Vie
 			int srcTX = srcX >> 16;
 			int srcTY = srcY >> 16;
 
-			sourceTileCellX = (srcX >> 20) & layerWidthTileMask;
-			sourceTileCellY = (srcY >> 20) & layerHeightTileMask;
-
-			if (maxHorzCells != 0) {
-				sourceTileCellX %= maxHorzCells;
+			if (srcTX < 0) {
+				srcTX = (srcTX % widthMax + widthMax) % widthMax;
 			}
-			if (maxVertCells != 0) {
-				sourceTileCellY %= maxVertCells;
+			else if (srcTX >= widthMax) {
+				srcTX %= widthMax;
 			}
 
-			tile = layer->Tiles[sourceTileCellX +
-				(sourceTileCellY << layerWidthInBits)];
+			if (srcTY < 0) {
+				srcTY = (srcTY % heightMax + heightMax) % heightMax;
+			}
+			else if (srcTY >= heightMax) {
+				srcTY %= heightMax;
+			}
 
-			if ((tile & TILE_IDENT_MASK) != Scene::EmptyTile) {
-				int tileID = tile & TILE_IDENT_MASK;
+			int sourceTileCellX = srcTX / Scene::TileWidth;
+			int sourceTileCellY = srcTY / Scene::TileHeight;
 
-				if (usePaletteIndexLines) {
-					index = &Graphics::PaletteColors
-							[Graphics::PaletteIndexLines[dst_y]][0];
-				}
-				else {
-					index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
-				}
-
+			int tile = layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+			int tileID = tile & TILE_IDENT_MASK;
+			if (tileID != Scene::EmptyTile) {
 				// If y-flipped
 				if (tile & TILE_FLIPY_MASK) {
-					srcTY ^= 15;
+					srcTY = Scene::TileHeight - 1 - (srcTY % Scene::TileHeight);
+				}
+				else {
+					srcTY %= Scene::TileHeight;
 				}
 				// If x-flipped
 				if (tile & TILE_FLIPX_MASK) {
-					srcTX ^= 15;
+					srcTX = Scene::TileWidth - 1 - (srcTX % Scene::TileWidth);
+				}
+				else {
+					srcTX %= Scene::TileWidth;
 				}
 
-				color = tileSources[tileID][(srcTX & 15) +
-					(srcTY & 15) * srcStrides[tileID]];
+				color = tileSources[tileID][srcTX + srcTY * srcStrides[tileID]];
 				if (isPalettedSources[tileID]) {
+					if (usePaletteIndexLines) {
+						index = &Graphics::PaletteColors
+								[Graphics::PaletteIndexLines[dst_y]][0];
+					}
+					else {
+						index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
+					}
+
 					if (color && (index[color] & 0xFF000000U)) {
 						linePixelFunction(&index[color],
 							&dstPxLine[dst_x],
@@ -4691,12 +5640,157 @@ void SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(SceneLayer* layer, Vie
 		dst_strideY += dstStride;
 	}
 }
-void SoftwareRenderer::DrawSceneLayer(SceneLayer* layer,
-	View* currentView,
-	int layerIndex,
-	bool useCustomFunction) {
-	if (layer->UsingCustomRenderFunction && useCustomFunction) {
-		Graphics::RunCustomSceneLayerFunction(&layer->CustomRenderFunction, layerIndex);
+void SoftwareRenderer::DrawTileLayer_CustomTileScanLines_Opaque_16x16(TileLayer* layer) {
+	static vector<Uint32> srcStrides;
+	static vector<Uint32*> tileSources;
+	static vector<Uint8> isPalettedSources;
+	static vector<unsigned> paletteIDs;
+	srcStrides.clear();
+	tileSources.clear();
+	isPalettedSources.clear();
+	paletteIDs.clear();
+	srcStrides.reserve(Scene::TileSpriteInfos.size());
+	tileSources.reserve(Scene::TileSpriteInfos.size());
+	isPalettedSources.reserve(Scene::TileSpriteInfos.size());
+	paletteIDs.reserve(Scene::TileSpriteInfos.size());
+
+	int dst_x1 = 0;
+	int dst_y1 = 0;
+	int dst_x2 = (int)Graphics::CurrentRenderTarget->Width;
+	int dst_y2 = (int)Graphics::CurrentRenderTarget->Height;
+
+	Uint32 srcStride = 0;
+
+	Uint32* dstPx = (Uint32*)Graphics::CurrentRenderTarget->Pixels;
+	Uint32 dstStride = Graphics::CurrentRenderTarget->Width;
+	Uint32* dstPxLine;
+
+	int clip_x1, clip_y1, clip_x2, clip_y2;
+	GetClipRegion(clip_x1, clip_y1, clip_x2, clip_y2);
+	if (!CheckClipRegion(clip_x1, clip_y1, clip_x2, clip_y2)) {
+		return;
+	}
+
+	if (dst_x1 < clip_x1) {
+		dst_x1 = clip_x1;
+	}
+	if (dst_y1 < clip_y1) {
+		dst_y1 = clip_y1;
+	}
+	if (dst_x2 > clip_x2) {
+		dst_x2 = clip_x2;
+	}
+	if (dst_y2 > clip_y2) {
+		dst_y2 = clip_y2;
+	}
+
+	if (dst_x2 < 0 || dst_y2 < 0 || dst_x1 >= dst_x2 || dst_y1 >= dst_y2) {
+		return;
+	}
+
+	int layerWidthInPixels = layer->Width << 4;
+	int layerHeightInPixels = layer->Height << 4;
+	int layerWidthInBits = layer->WidthInBits;
+
+	Uint32 color;
+	Uint32* index;
+	int dst_strideY = dst_y1 * dstStride;
+
+	for (size_t i = 0; i < Scene::TileSpriteInfos.size(); i++) {
+		TileSpriteInfo& info = Scene::TileSpriteInfos[i];
+		AnimFrame& frameStr =
+			info.Sprite->Animations[info.AnimationIndex].Frames[info.FrameIndex];
+		Texture* texture = info.Sprite->Spritesheets[frameStr.SheetNumber];
+		Uint32* texturePixelData = SoftwareRenderer::GetTextureData(texture);
+		srcStrides.push_back(srcStride = texture->Width);
+		tileSources.push_back(
+			(&(texturePixelData)[frameStr.X + frameStr.Y * srcStride]));
+		isPalettedSources.push_back(
+			Graphics::UsePalettes && texture->Format == TextureFormat_INDEXED);
+		paletteIDs.push_back(Scene::Tilesets[info.TilesetID].PaletteID);
+	}
+
+	bool usePaletteIndexLines = Graphics::UsePaletteIndexLines && layer->UsePaletteIndexLines;
+
+	TileScanLine* scanLine = &Graphics::TileScanLineBuffer[dst_y1];
+	for (int dst_y = dst_y1; dst_y < dst_y2; dst_y++) {
+		dstPxLine = dstPx + dst_strideY;
+
+		Sint64 srcX = scanLine->SrcX, srcY = scanLine->SrcY, srcDX = scanLine->DeltaX,
+		       srcDY = scanLine->DeltaY;
+
+		int widthMax = layerWidthInPixels;
+		int heightMax = layerHeightInPixels;
+
+		if (scanLine->MaxHorzCells != 0) {
+			widthMax = scanLine->MaxHorzCells << 4;
+		}
+		if (scanLine->MaxVertCells != 0) {
+			heightMax = scanLine->MaxVertCells << 4;
+		}
+
+		for (int dst_x = dst_x1; dst_x < dst_x2; dst_x++) {
+			int srcTX = srcX >> 16;
+			int srcTY = srcY >> 16;
+
+			if (srcTX < 0) {
+				srcTX = (srcTX % widthMax + widthMax) % widthMax;
+			}
+			else if (srcTX >= widthMax) {
+				srcTX %= widthMax;
+			}
+
+			if (srcTY < 0) {
+				srcTY = (srcTY % heightMax + heightMax) % heightMax;
+			}
+			else if (srcTY >= heightMax) {
+				srcTY %= heightMax;
+			}
+
+			int sourceTileCellX = srcTX >> 4;
+			int sourceTileCellY = srcTY >> 4;
+
+			int tile = layer->Tiles[sourceTileCellX + (sourceTileCellY << layerWidthInBits)];
+			int tileID = tile & TILE_IDENT_MASK;
+			if (tileID != Scene::EmptyTile) {
+				// If y-flipped
+				if (tile & TILE_FLIPY_MASK) {
+					srcTY ^= 15;
+				}
+				// If x-flipped
+				if (tile & TILE_FLIPX_MASK) {
+					srcTX ^= 15;
+				}
+
+				color = tileSources[tileID][(srcTX & 15) +
+					(srcTY & 15) * srcStrides[tileID]];
+				if (isPalettedSources[tileID]) {
+					if (usePaletteIndexLines) {
+						index = &Graphics::PaletteColors
+								[Graphics::PaletteIndexLines[dst_y]][0];
+					}
+					else {
+						index = &Graphics::PaletteColors[paletteIDs[tileID]][0];
+					}
+
+					if (color && (index[color] & 0xFF000000U)) {
+						dstPxLine[dst_x] = index[color];
+					}
+				}
+				else if (color & 0xFF000000U) {
+					dstPxLine[dst_x] = color;
+				}
+			}
+			srcX += srcDX;
+			srcY += srcDY;
+		}
+
+		scanLine++;
+		dst_strideY += dstStride;
+	}
+}
+void SoftwareRenderer::DrawTileLayer(TileLayer* layer, int layerIndex, View* currentView) {
+	if (Scene::Tilesets.size() == 0) {
 		return;
 	}
 
@@ -4705,15 +5799,21 @@ void SoftwareRenderer::DrawSceneLayer(SceneLayer* layer,
 		Graphics::RunCustomSceneLayerFunction(&layer->CustomScanlineFunction, layerIndex);
 	}
 	else {
-		Graphics::DrawSceneLayer_InitTileScanLines(layer, currentView);
+		Graphics::DrawTileLayer_InitTileScanLines(layer, currentView);
+
+		if (layer->UsingCustomScanlineFunction && layer->DrawBehavior == DrawBehavior_VerticalParallax) {
+			Graphics::RunCustomSceneLayerFunction(&layer->CustomScanlineFunction, layerIndex);
+		}
 	}
 
 	// TODO: Implement view rotation
 	if (currentView->IsScaled()) {
-		float scrollOffset = Scene::Frame * layer->ConstantY;
+		float constantScrollH = Scene::Frame * layer->ConstantX;
+		float constantScrollV = Scene::Frame * layer->ConstantY;
+		Sint64 srcX = FP16_TO(
+			constantScrollH + (currentView->X * layer->RelativeX) + layer->OffsetX);
 		Sint64 srcY = FP16_TO(
-			scrollOffset + ((currentView->Y + layer->OffsetY) * layer->RelativeY));
-		Sint64 rowStartX = FP16_TO(currentView->X + layer->OffsetX);
+			constantScrollV + (currentView->Y * layer->RelativeY) + layer->OffsetY);
 		Sint64 iScaleX, iScaleY;
 
 		float scaleX = currentView->ScaleX;
@@ -4727,26 +5827,32 @@ void SoftwareRenderer::DrawSceneLayer(SceneLayer* layer,
 
 		for (int i = 0; i < currentView->Height; i++) {
 			TileScanLine* scanLine = &Graphics::TileScanLineBuffer[i];
-			scanLine->SrcX = rowStartX;
+			scanLine->SrcX = srcX;
 			scanLine->SrcY = srcY;
 			scanLine->DeltaX = iScaleX;
 			scanLine->DeltaY = 0;
 			srcY += iScaleY;
 		}
 
-		SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(layer, currentView);
+		SoftwareRenderer::DrawTileLayer_CustomTileScanLines(layer, currentView);
 		return;
 	}
 
 	switch (layer->DrawBehavior) {
 	case DrawBehavior_HorizontalParallax:
-		SoftwareRenderer::DrawSceneLayer_HorizontalParallax(layer, currentView);
+		if (Scene::TileWidth == 16 && Scene::TileHeight == 16) {
+			SoftwareRenderer::DrawTileLayer_HorizontalParallax_16x16(
+				layer, currentView);
+		}
+		else {
+			SoftwareRenderer::DrawTileLayer_HorizontalParallax(layer, currentView);
+		}
 		break;
 	case DrawBehavior_VerticalParallax:
-		SoftwareRenderer::DrawSceneLayer_VerticalParallax(layer, currentView);
+		SoftwareRenderer::DrawTileLayer_VerticalParallax(layer, currentView);
 		break;
 	case DrawBehavior_CustomTileScanLines:
-		SoftwareRenderer::DrawSceneLayer_CustomTileScanLines(layer, currentView);
+		SoftwareRenderer::DrawTileLayer_CustomTileScanLines(layer, currentView);
 		break;
 	}
 }

@@ -1,10 +1,10 @@
-#ifdef HSL_STANDALONE
-#include <Engine/Bytecode/StandaloneMain.h>
-#else
 #include <Engine/Application.h>
-#endif
 
-int main(int argc, char* args[]) {
+#if defined(WIN32) && !defined(WINDOWS_CONSOLE_APP) && !defined(_MSC_VER)
+int WinMain(int argc, char* argv[]) {
+#else
+int main(int argc, char* argv[]) {
+#endif
 	int result = 0;
 
 #if SWITCH
@@ -16,11 +16,7 @@ int main(int argc, char* args[]) {
 #endif
 #endif
 
-#ifndef HSL_STANDALONE
-	Application::Run(argc, args);
-#else
-	result = StandaloneMain(argc, args);
-#endif
+	Application::Run(argc, argv);
 
 #if SWITCH
 #if defined(SWITCH_ROMFS)

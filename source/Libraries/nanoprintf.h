@@ -675,8 +675,7 @@ static void npf_putc_cnt(char c, void* ctx) {
 	} while (0)
 
 #define THROW_TOO_FEW_FMT_ERR(thread) \
-	thread->ThrowRuntimeError( \
-		false, "Too few arguments for format string!")
+	thread->ThrowRuntimeError("Too few arguments for format string!")
 
 ObjString* npf_getarg_str(void* ctx) {
 	npf_cnt_putc_ctx_t* pc_cnt = (npf_cnt_putc_ctx_t*)ctx;
@@ -686,7 +685,7 @@ ObjString* npf_getarg_str(void* ctx) {
 	ObjString* result = NULL;
 	VMThread* thread = pc_cnt->thread;
 	if (index < pc_cnt->argcount) {
-		result = pc_cnt->thread->Manager->GetVMString(pc_cnt->args, index, thread);
+		result = pc_cnt->thread->GetVMString(pc_cnt->args, index);
 	}
 	else {
 		THROW_TOO_FEW_FMT_ERR(thread);
@@ -703,7 +702,7 @@ int npf_getarg_int(void* ctx) {
 	int result = 0;
 	VMThread* thread = pc_cnt->thread;
 	if (index < pc_cnt->argcount) {
-		result = pc_cnt->thread->Manager->GetInteger(pc_cnt->args, index, thread);
+		result = pc_cnt->thread->GetInteger(pc_cnt->args, index);
 	}
 	else {
 		THROW_TOO_FEW_FMT_ERR(thread);
@@ -720,7 +719,7 @@ float npf_getarg_float(void* ctx) {
 	float result = 0.0f;
 	VMThread* thread = pc_cnt->thread;
 	if (index < pc_cnt->argcount) {
-		result = pc_cnt->thread->Manager->GetDecimal(pc_cnt->args, index, thread);
+		result = pc_cnt->thread->GetDecimal(pc_cnt->args, index);
 	}
 	else {
 		THROW_TOO_FEW_FMT_ERR(thread);

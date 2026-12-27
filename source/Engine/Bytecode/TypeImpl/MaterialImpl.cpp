@@ -1,8 +1,6 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/MaterialImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Bytecode/Types.h>
 #include <Engine/Error.h>
 #include <Engine/Rendering/Material.h>
@@ -15,7 +13,7 @@
 MaterialImpl::MaterialImpl(ScriptManager* manager) {
 	Manager = manager;
 	Class = Manager->NewClass(CLASS_MATERIAL);
-	Class->NewFn = New;
+	Class->NewFn = Constructor;
 	Class->Initializer = OBJECT_VAL(Manager->NewNative(VM_Initializer));
 
 	Hash_Name = Murmur::EncryptString("Name");
@@ -137,21 +135,19 @@ MaterialImpl::MaterialImpl(ScriptManager* manager) {
 #endif
 
 	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::ExposeClass(manager, CLASS_MATERIAL, Class);
-
-	TypeImpl::DefinePrintableName(Class, "material");
+	TypeImpl::ExposeClass(manager, Class);
 }
 
-#define GET_ARG(argIndex, argFunction) (thread->Manager->argFunction(args, argIndex, thread))
+#define GET_ARG(argIndex, argFunction) (GetScriptManager(thread)->argFunction(args, argIndex, thread))
 
 /***
  * \constructor
  * \desc Creates a material.
  * \ns Material
  */
-Obj* MaterialImpl::New(VMThread* thread) {
+Obj* MaterialImpl::Constructor(VMThread* thread) {
 	Material* materialPtr = Material::Create(nullptr);
-	return (Obj*)thread->Manager->ImplMaterial->New((void*)materialPtr);
+	return (Obj*)GetScriptManager(thread)->ImplMaterial->New((void*)materialPtr);
 }
 ObjMaterial* MaterialImpl::New(void* materialPtr) {
 	ObjMaterial* material = (ObjMaterial*)Manager->NewNativeInstance(sizeof(ObjMaterial));
@@ -186,11 +182,11 @@ VMValue MaterialImpl::VM_Initializer(int argCount, VMValue* args, VMThread* thre
 
 #undef GET_ARG
 
-#define IS_FIELD(fieldName) (hash == thread->Manager->ImplMaterial->Hash_##fieldName)
+#define IS_FIELD(fieldName) (hash == GetScriptManager(thread)->ImplMaterial->Hash_##fieldName)
 
 #define GET_COLOR(type, col, idx) \
 	{ \
-		if (hash == thread->Manager->ImplMaterial->Hash_##type##col) { \
+		if (hash == GetScriptManager(thread)->ImplMaterial->Hash_##type##col) { \
 			if (result) \
 				*result = DECIMAL_VAL(material->Color##type[idx]); \
 			return true; \
@@ -199,7 +195,7 @@ VMValue MaterialImpl::VM_Initializer(int argCount, VMValue* args, VMThread* thre
 
 #define GET_TEXTURE(type) \
 	{ \
-		if (hash == thread->Manager->ImplMaterial->Hash_##type##Texture) { \
+		if (hash == GetScriptManager(thread)->ImplMaterial->Hash_##type##Texture) { \
 			Image* image = material->Texture##type; \
 			if (image != nullptr) { \
 				*result = INTEGER_VAL(image->ID); \
@@ -215,8 +211,7 @@ bool MaterialImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMT
 	ObjMaterial* objMaterial = (ObjMaterial*)object;
 	Material* material = objMaterial->MaterialPtr;
 	if (material == nullptr) {
-		thread->ThrowRuntimeError(
-			false, "Material is no longer valid!");
+		thread->ThrowRuntimeError("Material is no longer valid!");
 		return false;
 	}
 
@@ -265,8 +260,8 @@ bool MaterialImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMT
 
 #define SET_COLOR(type, col, idx) \
 	{ \
-		if (hash == thread->Manager->ImplMaterial->Hash_##type##col) { \
-			if (thread->DoDecimalConversion(value)) \
+		if (hash == GetScriptManager(thread)->ImplMaterial->Hash_##type##col) { \
+			if (thread->DoDecimalConversion(value, hash)) \
 				material->Color##type[idx] = AS_DECIMAL(value); \
 			return true; \
 		} \
@@ -285,8 +280,7 @@ static void DoTextureRemoval(Image** image) {
 static void DoTextureReplacement(int imageID, Image** image, VMThread* thread) {
 	ResourceType* resource = Scene::GetImageResource(imageID);
 	if (!resource) {
-		thread->ThrowRuntimeError(
-			false, "Image index \"%d\" is not valid!", imageID);
+		thread->ThrowRuntimeError("Image index \"%d\" is not valid!", imageID);
 		return;
 	}
 
@@ -299,11 +293,11 @@ static void DoTextureReplacement(int imageID, Image** image, VMThread* thread) {
 
 #define SET_TEXTURE(type) \
 	{ \
-		if (hash == thread->Manager->ImplMaterial->Hash_##type##Texture) { \
+		if (hash == GetScriptManager(thread)->ImplMaterial->Hash_##type##Texture) { \
 			if (IS_NULL(value)) { \
 				DoTextureRemoval(&material->Texture##type); \
 			} \
-			else if (thread->DoIntegerConversion(value)) { \
+			else if (thread->DoIntegerConversion(value, hash)) { \
 				DoTextureReplacement( \
 					AS_INTEGER(value), &material->Texture##type, thread); \
 			} \
@@ -315,14 +309,12 @@ bool MaterialImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, VMThr
 	ObjMaterial* objMaterial = (ObjMaterial*)object;
 	Material* material = objMaterial->MaterialPtr;
 	if (material == nullptr) {
-		thread->ThrowRuntimeError(
-			false, "Material is no longer valid!");
+		thread->ThrowRuntimeError("Material is no longer valid!");
 		return false;
 	}
 
 	if (IS_FIELD(Name)) {
-		thread->ThrowRuntimeError(
-			false, "Field cannot be written to!");
+		thread->ThrowRuntimeError("Field cannot be written to!");
 		return true;
 	}
 
