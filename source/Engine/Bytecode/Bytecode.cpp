@@ -97,7 +97,8 @@ const char* Bytecode::OpcodeNames[OP_LAST] = {"OP_NOP",
 	"OP_LOCATION_SUPER_PROPERTY",
 	"OP_LOCATION_ELEMENT",
 	"OP_LOAD_INDIRECT",
-	"OP_STORE_INDIRECT"};
+	"OP_STORE_INDIRECT",
+	"OP_COPY_AND_LOAD_INDIRECT"};
 
 OpCodeInfo* Bytecode::OpcodeInfo = NULL;
 
@@ -219,6 +220,7 @@ void Bytecode::MakeOpcodeInfo() {
     OP(OP_LOCATION_ELEMENT,         0,                                  false,  0);
     OP(OP_LOAD_INDIRECT,            0,                                  false,  0);
     OP(OP_STORE_INDIRECT,           0,                                  false,  0);
+    OP(OP_COPY_AND_LOAD_INDIRECT,   0,                                  false,  0);
 
 #undef OP
 }
@@ -522,10 +524,10 @@ void Bytecode::WriteChunk(Stream* stream, ObjFunction* function) {
 			break;
 		case VAL_HITBOX:
 			stream->WriteByte(Bytecode::VALUE_TYPE_HITBOX);
-			stream->WriteInt16(constt.as.Hitbox[HITBOX_LEFT]);
-			stream->WriteInt16(constt.as.Hitbox[HITBOX_TOP]);
-			stream->WriteInt16(constt.as.Hitbox[HITBOX_RIGHT]);
-			stream->WriteInt16(constt.as.Hitbox[HITBOX_BOTTOM]);
+			stream->WriteInt16(constt.as.Value.Hitbox[HITBOX_LEFT]);
+			stream->WriteInt16(constt.as.Value.Hitbox[HITBOX_TOP]);
+			stream->WriteInt16(constt.as.Value.Hitbox[HITBOX_RIGHT]);
+			stream->WriteInt16(constt.as.Value.Hitbox[HITBOX_BOTTOM]);
 			break;
 		case VAL_OBJECT:
 			if (OBJECT_TYPE(constt) == OBJ_STRING) {

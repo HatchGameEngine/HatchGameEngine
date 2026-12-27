@@ -157,6 +157,10 @@ void GarbageCollector::GrayValue(VMValue value) {
 	if (IS_OBJECT(value)) {
 		GrayObject(AS_OBJECT(value));
 	}
+	else if (IS_LOCATION(value) && (value.LocationType == LOC_PROPERTY || value.LocationType == LOC_ELEMENT)) {
+		// This could be the only reference to a temporary object
+		GrayValue(GET_LOCATION_OBJECT(value));
+	}
 }
 void GarbageCollector::GrayObject(void* obj) {
 	if (obj == NULL) {

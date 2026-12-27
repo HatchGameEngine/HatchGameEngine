@@ -844,7 +844,8 @@ int VMThread::RunInstruction() {
 		VM_ADD_DISPATCH(OP_LOCATION_SUPER_PROPERTY),
 		VM_ADD_DISPATCH(OP_LOCATION_ELEMENT),
 		VM_ADD_DISPATCH(OP_LOAD_INDIRECT),
-		VM_ADD_DISPATCH(OP_STORE_INDIRECT)
+		VM_ADD_DISPATCH(OP_STORE_INDIRECT),
+		VM_ADD_DISPATCH(OP_COPY_AND_LOAD_INDIRECT)
 	};
 #define VM_START(ins) \
 	goto* dispatch_table[(ins)]; \
@@ -2046,86 +2047,42 @@ int VMThread::RunInstruction() {
 
 	VM_CASE(OP_LOCATION_STACK) {
 		Uint8 slot = ReadByte(frame);
-		Push(LOCATION_VAL(STACK_LOCATION(slot)));
+		VMValue* value = &frame->Slots[slot];
+		Push(STACK_LOCATION(value));
 		VM_BREAK;
 	}
 	VM_CASE(OP_LOCATION_MODULE_LOCAL) {
 		Uint16 slot = ReadUInt16(frame);
-		Push(LOCATION_VAL(MODULE_LOCATION(slot)));
+		VMValue* value = &((*frame->Module->Locals)[slot]);
+		Push(MODULE_LOCATION(value));
 		VM_BREAK;
 	}
 	VM_CASE(OP_LOCATION_GLOBAL) {
 		Uint32 hash = ReadUInt32(frame);
-		Push(LOCATION_VAL(GLOBAL_LOCATION(hash)));
+		Push(GLOBAL_LOCATION(hash));
 		VM_BREAK;
 	}
 
 	VM_CASE(OP_LOCATION_PROPERTY) {
 		Uint32 hash = ReadUInt32(frame);
+		VMValue object = Pop();
 
-		if (IS_LOCATION(Peek(0))) {
-			VMLocation location = AS_LOCATION(Pop());
-
-			// This is just what OP_LOAD_INDIRECT does.
-			switch (location.Type) {
-			case LOC_STACK:
-				Push(frame->Slots[location.as.Slot]);
-				break;
-			case LOC_MODULE:
-				Push((*frame->Module->Locals)[location.as.Slot]);
-				break;
-			case LOC_GLOBAL:
-				Push(GetGlobal(location.as.Hash));
-				break;
-			case LOC_PROPERTY: {
-				VMValue object = Pop();
-				Push(GetProperty(object, location.as.Hash));
-				break;
-			}
-			case LOC_ELEMENT: {
-				VMValue at = Pop();
-				VMValue obj = Pop();
-				Push(GetElement(obj, at));
-				break;
-			}
-			}
+		if (IS_LOCATION(object)) {
+			object = LoadIndirect(object);
 		}
 
-		Push(LOCATION_VAL(PROPERTY_LOCATION(hash)));
-
+		Push(PROPERTY_LOCATION(object, hash));
 		VM_BREAK;
 	}
 	VM_CASE(OP_LOCATION_SUPER_PROPERTY) {
 		Uint32 hash = ReadUInt32(frame);
 		ObjClass* klass = nullptr;
+		VMValue location = Peek(0);
 		VMValue value;
 
-		if (IS_LOCATION(Peek(0))) {
-			VMLocation location = AS_LOCATION(Pop());
-
-			// This is just what OP_LOAD_INDIRECT does.
-			switch (location.Type) {
-			case LOC_STACK:
-				value = frame->Slots[location.as.Slot];
-				break;
-			case LOC_MODULE:
-				value = (*frame->Module->Locals)[location.as.Slot];
-				break;
-			case LOC_GLOBAL:
-				value = GetGlobal(location.as.Hash);
-				break;
-			case LOC_PROPERTY: {
-				VMValue object = Pop();
-				value = GetProperty(object, location.as.Hash);
-				break;
-			}
-			case LOC_ELEMENT: {
-				VMValue at = Pop();
-				VMValue obj = Pop();
-				value = GetElement(obj, at);
-				break;
-			}
-			}
+		if (IS_LOCATION(location)) {
+			Pop();
+			value = LoadIndirect(location);
 		}
 		else {
 			value = Pop();
@@ -2154,43 +2111,20 @@ int VMThread::RunInstruction() {
 			VM_BREAK;
 		}
 
-		Push(OBJECT_VAL(klass->Parent));
-		Push(LOCATION_VAL(PROPERTY_LOCATION(hash)));
+		location = PROPERTY_LOCATION(OBJECT_VAL(klass->Parent), hash);
+		Push(location);
 		VM_BREAK;
 	}
 	VM_CASE(OP_LOCATION_ELEMENT) {
-		if (IS_LOCATION(Peek(1))) {
-			VMValue value = Pop();
-			VMLocation location = AS_LOCATION(Pop());
+		VMValue at = Pop();
+		VMValue object = Pop();
 
-			// This is just what OP_LOAD_INDIRECT does.
-			switch (location.Type) {
-			case LOC_STACK:
-				Push(frame->Slots[location.as.Slot]);
-				break;
-			case LOC_MODULE:
-				Push((*frame->Module->Locals)[location.as.Slot]);
-				break;
-			case LOC_GLOBAL:
-				Push(GetGlobal(location.as.Hash));
-				break;
-			case LOC_PROPERTY: {
-				VMValue object = Pop();
-				Push(GetProperty(object, location.as.Hash));
-				break;
-			}
-			case LOC_ELEMENT: {
-				VMValue at = Pop();
-				VMValue obj = Pop();
-				Push(GetElement(obj, at));
-				break;
-			}
-			}
-
-			Push(value);
+		if (IS_LOCATION(object)) {
+			object = LoadIndirect(object);
 		}
 
-		Push(LOCATION_VAL(ELEMENT_LOCATION()));
+		Push(at);
+		Push(ELEMENT_LOCATION(object));
 		VM_BREAK;
 	}
 
@@ -2201,30 +2135,7 @@ int VMThread::RunInstruction() {
 			VM_BREAK;
 		}
 
-		VMLocation location = AS_LOCATION(Pop());
-
-		switch (location.Type) {
-		case LOC_STACK:
-			Push(frame->Slots[location.as.Slot]);
-			break;
-		case LOC_MODULE:
-			Push((*frame->Module->Locals)[location.as.Slot]);
-			break;
-		case LOC_GLOBAL:
-			Push(GetGlobal(location.as.Hash));
-			break;
-		case LOC_PROPERTY: {
-			VMValue object = Pop();
-			Push(GetProperty(object, location.as.Hash));
-			break;
-		}
-		case LOC_ELEMENT: {
-			VMValue at = Pop();
-			VMValue obj = Pop();
-			Push(GetElement(obj, at));
-			break;
-		}
-		}
+		Push(LoadIndirect(Pop()));
 
 		VM_BREAK;
 	}
@@ -2234,33 +2145,27 @@ int VMThread::RunInstruction() {
 			VM_BREAK;
 		}
 
-		VMValue value = Pop();
-		VMLocation location = AS_LOCATION(Pop());
+		// The index of an element is below the location
+		VMValue value = Peek(0);
+		VMValue* location = StackTop - 2;
+		StoreIndirect(*location, location - 1, value);
 
-		switch (location.Type) {
-		case LOC_STACK:
-			frame->Slots[location.as.Slot] = value;
-			break;
-		case LOC_MODULE:
-			(*frame->Module->Locals)[location.as.Slot] = value;
-			break;
-		case LOC_GLOBAL:
-			SetGlobal(location.as.Hash, value);
-			break;
-		case LOC_PROPERTY: {
-			VMValue object = Pop();
-			SetProperty(object, location.as.Hash, value);
-			break;
+		if (location->LocationType == LOC_ELEMENT) {
+			StackTop--;
 		}
-		case LOC_ELEMENT: {
-			VMValue at = Pop();
-			VMValue object = Pop();
-			SetElement(object, at, value);
-			break;
-		}
+		StackTop--;
+		*(StackTop - 1) = value;
+
+		VM_BREAK;
+	}
+	VM_CASE(OP_COPY_AND_LOAD_INDIRECT) {
+		if (!IS_LOCATION(Peek(0))) {
+			ThrowRuntimeError(false, "Cannot indirectly load from value.");
+			Push(NULL_VAL);
+			VM_BREAK;
 		}
 
-		Push(value);
+		Push(LoadIndirect(*(StackTop - 1), StackTop - 2));
 
 		VM_BREAK;
 	}
@@ -2281,6 +2186,47 @@ int VMThread::RunInstruction() {
 #endif
 
 	return result;
+}
+
+VMValue VMThread::LoadIndirect(VMValue location) {
+	if (location.LocationType == LOC_ELEMENT) {
+		VMValue at = Pop();
+		return LoadIndirect(location, &at);
+	}
+
+	return LoadIndirect(location, nullptr);
+}
+VMValue VMThread::LoadIndirect(const VMValue& location, const VMValue* at) {
+	switch (location.LocationType) {
+	case LOC_STACK:
+	case LOC_MODULE:
+		return *location.as.Slot;
+	case LOC_GLOBAL:
+		return GetGlobal(location.LocationHash);
+	case LOC_PROPERTY:
+		return GetProperty(GET_LOCATION_OBJECT(location), location.LocationHash);
+	case LOC_ELEMENT:
+		return GetElement(GET_LOCATION_OBJECT(location), *at);
+	}
+
+	return NULL_VAL;
+}
+void VMThread::StoreIndirect(const VMValue& location, const VMValue* at, const VMValue& value) {
+	switch (location.LocationType) {
+	case LOC_STACK:
+	case LOC_MODULE:
+		*location.as.Slot = value;
+		break;
+	case LOC_GLOBAL:
+		SetGlobal(location.LocationHash, value);
+		break;
+	case LOC_PROPERTY:
+		SetProperty(GET_LOCATION_OBJECT(location), location.LocationHash, value);
+		break;
+	case LOC_ELEMENT:
+		SetElement(GET_LOCATION_OBJECT(location), *at, value);
+		break;
+	}
 }
 
 void VMThread::RunInstructionSet() {

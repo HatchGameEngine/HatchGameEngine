@@ -187,6 +187,7 @@ int BytecodeDebugger::DebugInstruction(Chunk* chunk, int offset) {
 	case OP_UNUSED_1:
 	case OP_LOAD_INDIRECT:
 	case OP_STORE_INDIRECT:
+	case OP_COPY_AND_LOAD_INDIRECT:
 	case OP_LOCATION_ELEMENT:
 		return SimpleInstruction(instruction, chunk, offset);
 	case OP_COPY:

@@ -16,6 +16,9 @@ private:
 	void Breakpoint(VMThreadBreakpoint* breakpoint);
 	bool ShowBranchLimitMessage(const char* errorMessage, ...);
 #endif
+	VMValue LoadIndirect(VMValue location);
+	VMValue LoadIndirect(const VMValue& location, const VMValue* at);
+	void StoreIndirect(const VMValue& location, const VMValue* at, const VMValue& value);
 	VMValue GetElement(VMValue object, VMValue at);
 	VMValue SetElement(VMValue object, VMValue at, VMValue value);
 	VMValue GetGlobal(Uint32 hash);
@@ -237,6 +240,7 @@ public:
 	VM_ADD_OPFUNC(OP_LOCATION_ELEMENT);
 	VM_ADD_OPFUNC(OP_LOAD_INDIRECT);
 	VM_ADD_OPFUNC(OP_STORE_INDIRECT);
+	VM_ADD_OPFUNC(OP_COPY_AND_LOAD_INDIRECT);
 #endif
 };
 
