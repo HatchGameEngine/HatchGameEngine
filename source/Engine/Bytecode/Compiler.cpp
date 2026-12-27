@@ -1133,6 +1133,10 @@ void Compiler::EmitCopy(Uint8 count) {
 	EmitByte(count);
 }
 void Compiler::EmitCopyAndLoadIndirect() {
+	if (DoNotEmit) {
+		return;
+	}
+
 	Uint8* op = GetLastOpcodePtr(CurrentChunk(), 0);
 	if (*op == OP_LOCATION_PROPERTY || *op == OP_LOCATION_SUPER_PROPERTY) {
 		EmitCopy(2);
@@ -2206,7 +2210,7 @@ ExprContext Compiler::GetAssignment(ExprContext context) {
 	Uint8 setOp = OP_NOP;
 	int arg = -1;
 
-	if (CurrentSettings.DoOptimizations && assignmentToken.Type == TOKEN_ASSIGNMENT) {
+	if (CurrentSettings.DoOptimizations && !DoNotEmit && assignmentToken.Type == TOKEN_ASSIGNMENT) {
 		Uint8* op = nullptr;
 
 		if (MakeIndirectLoadsDirect()) {
