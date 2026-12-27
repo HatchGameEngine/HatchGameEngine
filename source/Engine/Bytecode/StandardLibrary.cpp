@@ -4416,7 +4416,8 @@ VMValue Draw_Layer(int argCount, VMValue* args, Uint32 threadID) {
 	int current_view = Scene::ViewCurrent; \
 	Scene::RenderView(view_index, false); \
 	Scene::SetView(current_view); \
-	Graphics::PopState()
+	Graphics::PopState(); \
+	Scene::SetupViewProjection(&Scene::Views[current_view])
 VMValue Draw_View(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(3);
 
@@ -6343,7 +6344,7 @@ VMValue Draw_ResetTextureTarget(int argCount, VMValue* args, Uint32 threadID) {
 		Graphics::SetRenderTarget(!Graphics::CurrentView->UseDrawTarget
 				? NULL
 				: Graphics::CurrentView->DrawTarget);
-		Graphics::UpdateProjectionMatrix();
+		Scene::SetupViewProjection(Graphics::CurrentView);
 	}
 	return NULL_VAL;
 }
