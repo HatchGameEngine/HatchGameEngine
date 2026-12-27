@@ -2313,7 +2313,7 @@ struct ContinueStatement {
 };
 struct SwitchCase {
 	bool IsDefault;
-	bool IsConstant;
+	bool IsConstant = false;
 	VMValue ConstantVal;
 	Token CaseLocation;
 	Uint32 CasePosition;
