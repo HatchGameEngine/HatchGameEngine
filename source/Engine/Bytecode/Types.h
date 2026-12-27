@@ -56,30 +56,15 @@ typedef union {
 	Sint16 Hitbox[NUM_HITBOX_SIDES];
 } VMValueUnion;
 
-struct VMLocation {
-	Uint8 Type;
-	union {
-		struct VMValue* Slot;
-		Uint32 Global;
-		struct {
-			VMValueUnion Object;
-			Uint8 ObjectType;
-			Uint32 Hash;
-		} Property;
-		struct {
-			VMValueUnion Object;
-			Uint8 ObjectType;
-			VMValueUnion At;
-			Uint8 AtType;
-		} Element;
-	} as;
-};
-
+// The location fields are only used by VAL_LOCATION and take up what would otherwise be padding
 struct VMValue {
 	Uint8 Type;
+	Uint8 LocationType;
+	Uint8 LocationObjectType;
+	Uint32 LocationHash;
 	union {
 		VMValueUnion Value;
-		VMLocation Location;
+		VMValue* Slot;
 	} as;
 };
 
@@ -160,7 +145,6 @@ const char* GetValueTypeString(VMValue value);
 #define AS_DECIMAL(value) \
 	(value.Type == VAL_DECIMAL ? (value).as.Value.Decimal : *((value).as.Value.LinkedDecimal))
 #define AS_OBJECT(value) ((value).as.Value.Object)
-#define AS_LOCATION(value) ((value).as.Location)
 
 #ifdef WIN32
 #define NULL_VAL (VMValue{})
@@ -182,12 +166,6 @@ static inline VMValue OBJECT_VAL(void* value) {
 	val.as.Value.Object = (Obj*)value;
 	return val;
 }
-static inline VMValue LOCATION_VAL(VMLocation location) {
-	VMValue val;
-	val.Type = VAL_LOCATION;
-	val.as.Location = location;
-	return val;
-}
 static inline VMValue INTEGER_LINK_VAL(int* value) {
 	VMValue val;
 	val.Type = VAL_LINKED_INTEGER;
@@ -201,13 +179,12 @@ static inline VMValue DECIMAL_LINK_VAL(float* value) {
 	return val;
 }
 #else
-#define NULL_VAL ((VMValue){VAL_NULL, {{.Integer = 0}}})
-#define INTEGER_VAL(value) ((VMValue){VAL_INTEGER, {{.Integer = value}}})
-#define DECIMAL_VAL(value) ((VMValue){VAL_DECIMAL, {{.Decimal = value}}})
-#define OBJECT_VAL(object) ((VMValue){VAL_OBJECT, {{.Object = (Obj*)object}}})
-#define LOCATION_VAL(location) ((VMValue){VAL_LOCATION, {.Location = location}})
-#define INTEGER_LINK_VAL(value) ((VMValue){VAL_LINKED_INTEGER, {{.LinkedInteger = value}}})
-#define DECIMAL_LINK_VAL(value) ((VMValue){VAL_LINKED_DECIMAL, {{.LinkedDecimal = value}}})
+#define NULL_VAL ((VMValue){VAL_NULL, 0, 0, 0, {{.Integer = 0}}})
+#define INTEGER_VAL(value) ((VMValue){VAL_INTEGER, 0, 0, 0, {{.Integer = value}}})
+#define DECIMAL_VAL(value) ((VMValue){VAL_DECIMAL, 0, 0, 0, {{.Decimal = value}}})
+#define OBJECT_VAL(object) ((VMValue){VAL_OBJECT, 0, 0, 0, {{.Object = (Obj*)object}}})
+#define INTEGER_LINK_VAL(value) ((VMValue){VAL_LINKED_INTEGER, 0, 0, 0, {{.LinkedInteger = value}}})
+#define DECIMAL_LINK_VAL(value) ((VMValue){VAL_LINKED_DECIMAL, 0, 0, 0, {{.LinkedDecimal = value}}})
 #endif
 
 #define IS_LINKED_INTEGER(value) ((value).Type == VAL_LINKED_INTEGER)
@@ -245,64 +222,50 @@ static inline VMValue HITBOX_VAL(Sint16* values) {
 #define IS_HITBOX(value) ((value).Type == VAL_HITBOX)
 #define AS_HITBOX(value) (&((value).as.Value.Hitbox[0]))
 
-#ifdef WIN32
-static inline VMLocation STACK_LOCATION(VMValue* slot) {
-	VMLocation location;
-	location.Type = LOC_STACK;
+static inline VMValue STACK_LOCATION(VMValue* slot) {
+	VMValue location;
+	location.Type = VAL_LOCATION;
+	location.LocationType = LOC_STACK;
 	location.as.Slot = slot;
 	return location;
 }
-static inline VMLocation MODULE_LOCATION(VMValue* slot) {
-	VMLocation location;
-	location.Type = LOC_MODULE;
+static inline VMValue MODULE_LOCATION(VMValue* slot) {
+	VMValue location;
+	location.Type = VAL_LOCATION;
+	location.LocationType = LOC_MODULE;
 	location.as.Slot = slot;
 	return location;
 }
-static inline VMLocation GLOBAL_LOCATION(Uint32 hash) {
-	VMLocation location;
-	location.Type = LOC_GLOBAL;
-	location.as.Global = hash;
+static inline VMValue GLOBAL_LOCATION(Uint32 hash) {
+	VMValue location;
+	location.Type = VAL_LOCATION;
+	location.LocationType = LOC_GLOBAL;
+	location.LocationHash = hash;
 	return location;
 }
-#else
-#define STACK_LOCATION(slot) ((VMLocation){LOC_STACK, {.Slot = slot}})
-#define MODULE_LOCATION(slot) ((VMLocation){LOC_MODULE, {.Slot = slot}})
-#define GLOBAL_LOCATION(hash) ((VMLocation){LOC_GLOBAL, {.Global = hash}})
-#endif
-
-static inline VMLocation PROPERTY_LOCATION(VMValue object, Uint32 hash) {
-	VMLocation location;
-	location.Type = LOC_PROPERTY;
-	location.as.Property.ObjectType = object.Type;
-	location.as.Property.Object = object.as.Value;
-	location.as.Property.Hash = hash;
+static inline VMValue PROPERTY_LOCATION(VMValue object, Uint32 hash) {
+	VMValue location;
+	location.Type = VAL_LOCATION;
+	location.LocationType = LOC_PROPERTY;
+	location.LocationObjectType = object.Type;
+	location.LocationHash = hash;
+	location.as.Value = object.as.Value;
 	return location;
 }
-static inline VMLocation ELEMENT_LOCATION(VMValue object, VMValue at) {
-	VMLocation location;
-	location.Type = LOC_ELEMENT;
-	location.as.Element.ObjectType = object.Type;
-	location.as.Element.Object = object.as.Value;
-	location.as.Element.AtType = at.Type;
-	location.as.Element.At = at.as.Value;
+// The index is on the stack, below the location
+static inline VMValue ELEMENT_LOCATION(VMValue object) {
+	VMValue location;
+	location.Type = VAL_LOCATION;
+	location.LocationType = LOC_ELEMENT;
+	location.LocationObjectType = object.Type;
+	location.as.Value = object.as.Value;
 	return location;
 }
-
-static inline bool IsStructureLocation(VMLocation location) {
-	return location.Type == LOC_PROPERTY || location.Type == LOC_ELEMENT;
-}
-
-static inline bool IsStructureLocationValueObject(VMLocation location) {
-	if (IsStructureLocation(location)) {
-		switch (location.Type) {
-		case LOC_PROPERTY:
-			return location.as.Property.ObjectType == VAL_OBJECT;
-		case LOC_ELEMENT:
-			return location.as.Element.ObjectType == VAL_OBJECT;
-		}
-	}
-
-	return false;
+static inline VMValue GET_LOCATION_OBJECT(VMValue location) {
+	VMValue object;
+	object.Type = location.LocationObjectType;
+	object.as.Value = location.as.Value;
+	return object;
 }
 
 typedef VMValue (*NativeFn)(int argCount, VMValue* args, Uint32 threadID);
