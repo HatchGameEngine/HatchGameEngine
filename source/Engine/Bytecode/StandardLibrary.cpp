@@ -18934,6 +18934,15 @@ struct _Thread_Bundle {
 	void* Thread;
 };
 
+static SDL_mutex* ScriptLock = NULL;
+
+static int _Thread_Lock(hsl_Context* context) {
+	return SDL_LockMutex(ScriptLock) == 0;
+}
+static int _Thread_Unlock(hsl_Context* context) {
+	return SDL_UnlockMutex(ScriptLock) == 0;
+}
+
 int _Thread_RunEvent(void* op) {
 	_Thread_Bundle* bundle;
 	bundle = (_Thread_Bundle*)op;
@@ -18989,6 +18998,16 @@ VMValue Thread_RunEvent(int argCount, VMValue* args, VMThread* thread) {
 	}
 
 	int subArgCount = argCount - 1;
+
+	// Locking is only needed once a script starts another thread
+	if (!ScriptLock) {
+		ScriptLock = SDL_CreateMutex();
+		hsl_set_lock_function(_Thread_Lock);
+		hsl_set_unlock_function(_Thread_Unlock);
+
+		// The VM unlocks after calling this function
+		SDL_LockMutex(ScriptLock);
+	}
 
 	VMThread* newThread = thread->Manager->NewThread();
 	if (!newThread) {
