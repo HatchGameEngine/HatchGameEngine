@@ -3507,6 +3507,12 @@ void Compiler::GetVariableDeclaration(bool constant) {
 
 		Token token = parser.Previous;
 
+		// A constant's value is needed even if its code isn't going to be emitted
+		int doNotEmit = DoNotEmit;
+		if (constant) {
+			DoNotEmit = 0;
+		}
+
 		int pre = CodePointer();
 		if (MatchToken(TOKEN_ASSIGNMENT)) {
 			if (constant) {
@@ -3543,6 +3549,8 @@ void Compiler::GetVariableDeclaration(bool constant) {
 		else if (constant) {
 			ErrorAtCurrent("'const' variables must be set to a constant.");
 		}
+
+		DoNotEmit = doNotEmit;
 
 		DefineVariableToken(token, constant);
 		if (constant && variable == -1) {
