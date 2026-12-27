@@ -986,6 +986,7 @@ bool VMThreadDebugger::ExecuteCode(const char* code) {
 
 	CompilerSettings settings = Compiler::Settings;
 	settings.PrintToLog = false;
+	settings.ShowWarnings = false;
 
 	Compiler* compiler = new Compiler;
 	compiler->InREPL = true;
