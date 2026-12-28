@@ -159,9 +159,6 @@ set(USING_HSL_VM ON)
 set(USING_HSL_COMPILER ON)
 set(USING_CLOCK ON)
 
-# The engine already has nanoprintf
-set(ENABLE_HAVE_NANOPRINTF OFF)
-
 set(BUILD_LIBHSL ON)
 set(BUILD_STATIC_LIBHSL ON)
 
