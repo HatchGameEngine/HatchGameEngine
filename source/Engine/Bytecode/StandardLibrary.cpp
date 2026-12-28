@@ -1499,7 +1499,7 @@ VMValue Application_ShowFPSCounter(int argCount, VMValue* args, VMThread* thread
  * \param enable (boolean): Whether to enable the game menu.
  * \ns Application
  */
-VMValue Application_EnableGameMenu(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_EnableGameMenu(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Application::GameMenuEnabled = !!GET_ARG(0, GetInteger);
 	return NULL_VAL;
