@@ -115,8 +115,8 @@ AnimatorImpl::AnimatorImpl(ScriptManager* manager) {
 	*/
 	Hash_Ended = Murmur::EncryptString("Ended");
 
-	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::ExposeClass(manager, Class);
+	RegisterClass();
+	ExposeClass();
 }
 
 #define GET_ARG(argIndex, argFunction) (ScriptTypes::argFunction(args, argIndex, thread))

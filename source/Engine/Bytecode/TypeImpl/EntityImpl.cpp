@@ -33,11 +33,11 @@ EntityImpl::EntityImpl(ScriptManager* manager) {
 	Hash_HitboxRight = Murmur::EncryptString("HitboxRight");
 	Hash_HitboxBottom = Murmur::EncryptString("HitboxBottom");
 
-	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::RegisterClass(manager, ParentClass);
+	RegisterClass();
+	RegisterClass(ParentClass);
 
-	// NativeEntity is not put into Globals so that you can't do anything with it.
-	Manager->Globals->Put(Class->Hash, OBJECT_VAL(Class));
+	// NativeEntity is not exposed, so that you can't do anything with it.
+	ExposeClass();
 }
 
 Obj* EntityImpl::New(ObjClass* klass) {

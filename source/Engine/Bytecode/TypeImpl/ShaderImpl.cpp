@@ -37,8 +37,8 @@ ShaderImpl::ShaderImpl(ScriptManager* manager) {
 	Manager->DefineNative(Class, "SetTexture", VM_SetTexture);
 	Manager->DefineNative(Class, "Delete", VM_Delete);
 
-	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::ExposeClass(manager, Class);
+	RegisterClass();
+	ExposeClass();
 }
 
 #define CHECK_EXISTS(ptr) \

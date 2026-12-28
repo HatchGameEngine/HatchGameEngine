@@ -37,8 +37,8 @@ FontImpl::FontImpl(ScriptManager* manager) {
 		Class, "SetPixelCoverageThreshold", VM_SetPixelCoverageThreshold);
 	Manager->DefineNative(Class, "SetAntialiasing", VM_SetAntialiasing);
 
-	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::ExposeClass(manager, Class);
+	RegisterClass();
+	ExposeClass();
 }
 
 #define GET_ARG(argIndex, argFunction) (ScriptTypes::argFunction(args, argIndex, thread))

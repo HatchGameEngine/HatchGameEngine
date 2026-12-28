@@ -24,10 +24,6 @@ ScriptManager::ScriptManager() {
 	ImplShader = new ShaderImpl(this);
 	ImplTexture = new TextureImpl(this);
 
-	hsl::TypeImpl::ExposeClass(this, ImplFunction->Class);
-	hsl::TypeImpl::ExposeClass(this, ImplMap->Class);
-	hsl::TypeImpl::ExposeClass(this, ImplStream->Class);
-
 #if defined(DEVELOPER_MODE) && defined(VM_DEBUG)
 #if defined(WIN32) || defined(LINUX) || defined(MACOSX)
 	BreakpointsEnabled = true;

@@ -59,8 +59,8 @@ TextureImpl::TextureImpl(ScriptManager* manager) {
 	Manager->DefineNative(Class, "CanConvertBetweenFormats", VM_CanConvertBetweenFormats);
 	Manager->DefineNative(Class, "FormatHasAlphaChannel", VM_FormatHasAlphaChannel);
 
-	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::ExposeClass(manager, Class);
+	RegisterClass();
+	ExposeClass();
 }
 
 #define GET_ARG(argIndex, argFunction) (ScriptTypes::argFunction(args, argIndex, thread))

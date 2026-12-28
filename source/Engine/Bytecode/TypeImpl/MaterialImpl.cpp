@@ -134,8 +134,8 @@ MaterialImpl::MaterialImpl(ScriptManager* manager) {
 	Hash_EmissiveTexture = Murmur::EncryptString("EmissiveTexture");
 #endif
 
-	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::ExposeClass(manager, Class);
+	RegisterClass();
+	ExposeClass();
 }
 
 #define GET_ARG(argIndex, argFunction) (GetScriptManager(thread)->argFunction(args, argIndex, thread))
