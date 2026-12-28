@@ -4566,15 +4566,10 @@ bool Scene::CheckEntityTouch(Entity* thisEntity,
 		thisEntity->Direction,
 		&otherBox); // NOTE: This is intentionally using thisEntity's direction
 
-	int thisIX = ENTITY_PIXEL_POS(thisEntity->X);
-	int thisIY = ENTITY_PIXEL_POS(thisEntity->Y);
-	int otherIX = ENTITY_PIXEL_POS(otherEntity->X);
-	int otherIY = ENTITY_PIXEL_POS(otherEntity->Y);
-
-	bool collided = thisIX + thisBox.Left < otherIX + otherBox.Right &&
-		thisIX + thisBox.Right > otherIX + otherBox.Left &&
-		thisIY + thisBox.Top < otherIY + otherBox.Bottom &&
-		thisIY + thisBox.Bottom > otherIY + otherBox.Top;
+	bool collided = thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
+		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left &&
+		thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
+		thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top;
 
 	if (ShowHitboxes) {
 		int thisHitboxID =
@@ -4599,9 +4594,9 @@ bool Scene::CheckEntityCircle(Entity* thisEntity,
 		return false;
 	}
 
-	int x = ENTITY_PIXEL_POS(thisEntity->X - otherEntity->X);
-	int y = ENTITY_PIXEL_POS(thisEntity->Y - otherEntity->Y);
-	int r = ENTITY_PIXEL_POS(thisRadius + otherRadius);
+	float x = thisEntity->X - otherEntity->X;
+	float y = thisEntity->Y - otherEntity->Y;
+	float r = thisRadius + otherRadius;
 	bool collided = (x * x + y * y) < (r * r);
 
 	if (ShowHitboxes) {
