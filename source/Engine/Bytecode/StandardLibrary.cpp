@@ -13284,19 +13284,30 @@ VMValue Scene_Restart(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
- * Scene.PropertyExists
+ * Scene.HasProperty
  * \desc Checks if a property exists.
  * \param property (string): Name of property to check.
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_HasProperty(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	char* property = GET_ARG(0, GetString);
 	if (!Scene::Properties) {
 		return INTEGER_VAL(0);
 	}
 	return INTEGER_VAL(Scene::Properties->Exists(property));
+}
+/***
+ * Scene.PropertyExists
+ * \desc Checks if a property exists.
+ * \param property (string): Name of property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref Scene.HasProperty> instead.
+ * \ns Scene
+ */
+VMValue Scene_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+	return Scene_HasProperty(argCount, args, threadID);
 }
 /***
  * Scene.GetProperty
@@ -16689,14 +16700,14 @@ VMValue Settings_GetSectionCount(int argCount, VMValue* args, Uint32 threadID) {
 	return INTEGER_VAL(Application::Settings->GetSectionCount());
 }
 /***
- * Settings.PropertyExists
+ * Settings.HasProperty
  * \desc Checks if a property exists.
  * \param section (string): The section where the property resides. If this is `null`, the global section is used instead.
  * \param property (string): The property name.
  * \return boolean Returns whether the property exists.
  * \ns Settings
  */
-VMValue Settings_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_HasProperty(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -16709,6 +16720,18 @@ VMValue Settings_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	return INTEGER_VAL(Application::Settings->PropertyExists(section, GET_ARG(1, GetString)));
+}
+/***
+ * Settings.PropertyExists
+ * \desc Checks if a property exists.
+ * \param section (string): The section where the property resides. If this is `null`, the global section is used instead.
+ * \param property (string): The property name.
+ * \return boolean Returns whether the property exists.
+ * \deprecated Use <ref Settings.HasProperty> instead.
+ * \ns Settings
+ */
+VMValue Settings_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+	return Settings_HasProperty(argCount, args, threadID);
 }
 /***
  * Settings.RemoveProperty
@@ -19470,14 +19493,14 @@ VMValue TileInfo_GetProperty(int argCount, VMValue* args, Uint32 threadID) {
 	return Value::FromProperty(properties->Get(property));
 }
 /***
- * TileInfo.PropertyExists
+ * TileInfo.HasProperty
  * \desc Checks if a property exists in the desired tile.
  * \param tileID (integer): ID of the tile to check.
  * \param property (string): Name of the property to check.
  * \return boolean Returns a boolean value.
  * \ns TileInfo
  */
-VMValue TileInfo_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_HasProperty(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
@@ -19497,6 +19520,18 @@ VMValue TileInfo_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	return INTEGER_VAL(properties->Exists(property));
+}
+/***
+ * TileInfo.PropertyExists
+ * \desc Checks if a property exists in the desired tile.
+ * \param tileID (integer): ID of the tile to check.
+ * \param property (string): Name of the property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref TileInfo.HasProperty> instead.
+ * \ns TileInfo
+ */
+VMValue TileInfo_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+	return TileInfo_HasProperty(argCount, args, threadID);
 }
 // #endregion
 
@@ -22959,7 +22994,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, AddTileset);
 	DEF_NATIVE(Scene, SetTileGraphics);
 	DEF_NATIVE(Scene, Restart);
-	DEF_NATIVE(Scene, PropertyExists);
+	DEF_NATIVE(Scene, HasProperty);
+	DEF_NATIVE(Scene, PropertyExists); // deprecated
 	DEF_NATIVE(Scene, GetProperty);
 	DEF_NATIVE(Scene, GetPropertyNames);
 	DEF_NATIVE(Scene, GetLayerCount);
@@ -23245,7 +23281,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Settings, RemoveSection);
 	DEF_NATIVE(Settings, SectionExists);
 	DEF_NATIVE(Settings, GetSectionCount);
-	DEF_NATIVE(Settings, PropertyExists);
+	DEF_NATIVE(Settings, HasProperty);
+	DEF_NATIVE(Settings, PropertyExists); // deprecated
 	DEF_NATIVE(Settings, RemoveProperty);
 	DEF_NATIVE(Settings, GetPropertyCount);
 	// #endregion
@@ -23564,7 +23601,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(TileInfo, GetBehaviorFlag);
 	DEF_NATIVE(TileInfo, IsCeiling);
 	DEF_NATIVE(TileInfo, GetProperty);
-	DEF_NATIVE(TileInfo, PropertyExists);
+	DEF_NATIVE(TileInfo, HasProperty);
+	DEF_NATIVE(TileInfo, PropertyExists); // deprecated
 	// #endregion
 
 	// #region Thread
