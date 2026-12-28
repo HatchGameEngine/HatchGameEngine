@@ -13552,19 +13552,31 @@ VMValue Scene_GetLayerDeformOffsetB(int argCount, VMValue* args, Uint32 threadID
 	return INTEGER_VAL(layer->DeformOffsetB);
 }
 /***
- * Scene.LayerPropertyExists
+ * Scene.HasLayerProperty
  * \desc Checks if a property exists in the specified layer.
  * \param layerIndex (integer): Index of layer.
  * \param property (string): Name of property to check.
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_HasLayerProperty(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
 	CHECK_SCENE_LAYER_INDEX(index);
 	return INTEGER_VAL(!!Scene::Layers[index]->PropertyExists(property));
+}
+/***
+ * Scene.LayerPropertyExists
+ * \desc Checks if a property exists in the specified layer.
+ * \param layerIndex (integer): Index of layer.
+ * \param property (string): Name of property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref Scene.HasLayerProperty> instead.
+ * \ns Scene
+ */
+VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+	return Scene_HasLayerProperty(argCount, args, threadID);
 }
 /***
  * Scene.GetName
@@ -23011,7 +23023,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, GetLayerDeformSplitLine);
 	DEF_NATIVE(Scene, GetLayerDeformOffsetA);
 	DEF_NATIVE(Scene, GetLayerDeformOffsetB);
-	DEF_NATIVE(Scene, LayerPropertyExists);
+	DEF_NATIVE(Scene, HasLayerProperty);
+	DEF_NATIVE(Scene, LayerPropertyExists); // deprecated
 	DEF_NATIVE(Scene, GetName);
 	DEF_NATIVE(Scene, GetType);
 	DEF_NATIVE(Scene, GetWidth);
