@@ -21541,6 +21541,11 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	// #endregion
 
 	// #region Stream
+	/***
+	* \class Stream
+	* \desc An abstraction of a continuous sequence of data.<br/>\
+	Use <ref Stream.FromResource> or <ref Stream.FromFile> to open a stream.
+	*/
 	GET_CLASS(Stream);
 	DEF_NATIVE(Stream, FromResource);
 	DEF_NATIVE(Stream, FromFile);
