@@ -28,6 +28,7 @@ public:
 	Frustum ViewFrustum[NUM_FRUSTUM_PLANES];
 
 	static int FaceSortFunction(const void* a, const void* b);
+	static Uint32 CalcLightingColor(Scene3D* scene, Uint32 color, int normalY);
 	void BuildFrustumPlanes(float nearClippingPlane, float farClippingPlane);
 	bool SetBuffers();
 	void
@@ -38,6 +39,7 @@ public:
 	void DrawVertexBuffer();
 	int ClipPolygon(PolygonClipBuffer& clipper, VertexAttribute* input, int numVertices);
 	static bool CheckPolygonVisible(VertexAttribute* vertex, int vertexCount);
+	static Matrix4x4* GetProjectionMatrix(Scene3D* scene);
 	static void CopyVertices(VertexAttribute* buffer, VertexAttribute* output, int numVertices);
 };
 

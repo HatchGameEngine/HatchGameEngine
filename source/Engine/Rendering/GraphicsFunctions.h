@@ -13,15 +13,15 @@ struct GraphicsFunctions {
 	void (*SetGraphicsFunctions)();
 	void (*Dispose)();
 
-	Texture* (*CreateTexture)(Uint32 format, Uint32 access, Uint32 width, Uint32 height);
-	Texture* (*CreateTextureFromPixels)(Uint32 format,
+	Texture* (*CreateTexture)(int format, int access, Uint32 width, Uint32 height);
+	Texture* (*CreateTextureFromPixels)(int format,
 		Uint32 width,
 		Uint32 height,
 		void* pixels,
 		int pitch);
 	bool (*ReinitializeTexture)(Texture* texture,
-		Uint32 format,
-		Uint32 access,
+		int format,
+		int access,
 		Uint32 width,
 		Uint32 height);
 	int (*LockTexture)(Texture* texture, void** pixels, int* pitch);
@@ -75,6 +75,7 @@ struct GraphicsFunctions {
 
 	void (*SetBlendColor)(float r, float g, float b, float a);
 	void (*SetBlendMode)(int srcC, int dstC, int srcA, int dstA);
+	void (*SetBlendEquation)(int equ);
 	void (*SetTintColor)(float r, float g, float b, float a);
 	void (*SetTintMode)(int mode);
 	void (*SetTintEnabled)(bool enabled);

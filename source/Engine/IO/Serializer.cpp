@@ -1,4 +1,4 @@
-#include <Engine/Bytecode/Value.h>
+#include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/IO/Serializer.h>
 #include <Engine/Utilities/StringUtils.h>
@@ -6,7 +6,8 @@
 Uint32 Serializer::Magic = 0x9D939FF0;
 Uint32 Serializer::Version = 0x00000002;
 
-Serializer::Serializer(Stream* stream) {
+Serializer::Serializer(Stream* stream, ScriptManager* manager) {
+	Manager = manager;
 	StreamPtr = stream;
 	CurrentVersion = Serializer::Version;
 
@@ -57,6 +58,10 @@ void Serializer::WriteValue(VMValue val) {
 				return;
 			}
 		}
+		else {
+			StreamPtr->WriteByte(Serializer::VAL_TYPE_NULL);
+		}
+		return;
 	}
 	default:
 		StreamPtr->WriteByte(Serializer::VAL_TYPE_NULL);
@@ -91,10 +96,10 @@ void Serializer::WriteObject(Obj* obj) {
 
 		ObjMap* map = (ObjMap*)obj;
 		StreamPtr->WriteUInt32(map->Keys->Count());
-		map->Keys->WithAll([this](Uint32 hash, VMValue mapKey) -> void {
+		map->Keys->WithAll([this](Uint32, VMValue mapKey) -> void {
 			WriteValue(mapKey);
 		});
-		map->Values->WithAll([this](Uint32 hash, VMValue mapVal) -> void {
+		map->Values->WithAll([this](Uint32, VMValue mapVal) -> void {
 			WriteValue(mapVal);
 		});
 		break;
@@ -322,7 +327,7 @@ void Serializer::GetObject() {
 		}
 
 		Uint32 length = StringList[stringID].Length;
-		char* chars = (char*)Memory::Malloc(length + 1);
+		char* chars = (char*)Memory::TrackedMalloc("Serializer::GetObject.chars", length + 1);
 		if (!chars) {
 			ObjList.push_back(nullptr);
 			return;
@@ -331,18 +336,18 @@ void Serializer::GetObject() {
 		memcpy(chars, StringList[stringID].Chars, length);
 		chars[length] = '\0'; // Ensure it's NULL-terminated
 
-		ObjString* string = TakeString(chars, length);
+		ObjString* string = Manager->TakeString(chars, length);
 		ObjList.push_back((Obj*)string);
 		return;
 	}
 	case Serializer::OBJ_TYPE_ARRAY: {
-		ObjArray* array = NewArray();
+		ObjArray* array = Manager->NewArray();
 		ObjList.push_back((Obj*)array);
 		StreamPtr->Skip(size);
 		return;
 	}
 	case Serializer::OBJ_TYPE_MAP: {
-		ObjMap* map = NewMap();
+		ObjMap* map = Manager->NewMap();
 		ObjList.push_back((Obj*)map);
 		StreamPtr->Skip(size);
 		return;
@@ -399,7 +404,7 @@ void Serializer::ReadObject(Obj* obj) {
 				}
 				else if (StringList[stringID].Chars != nullptr) {
 					Uint32 length = StringList[stringID].Length;
-					mapKey = OBJECT_VAL(CopyString(StringList[stringID].Chars, length));
+					mapKey = OBJECT_VAL(Manager->CopyString(StringList[stringID].Chars, length));
 				}
 			}
 			// Version 2 and newer serializes keys as values.
@@ -504,7 +509,7 @@ bool Serializer::ReadTextChunk() {
 	for (Uint32 i = 0; i < count; i++) {
 		Serializer::String str;
 		str.Length = StreamPtr->ReadUInt32();
-		str.Chars = (char*)Memory::Calloc(str.Length, sizeof(char));
+		str.Chars = (char*)Memory::TrackedCalloc("Serializer::ReadTextChunk.str.Chars", str.Length, sizeof(char));
 		if (str.Chars) {
 			StreamPtr->ReadBytes(str.Chars, str.Length);
 		}

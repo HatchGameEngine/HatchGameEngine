@@ -3,6 +3,7 @@
 #include <Engine/Math/Matrix4x4.h>
 #include <Engine/Rendering/3D.h>
 #include <Engine/ResourceTypes/ModelFormats/Importer.h>
+#include <Engine/Utilities/ColorUtils.h>
 #include <Engine/Utilities/StringUtils.h>
 
 vector<int> ModelImporter::MeshIDs;
@@ -30,11 +31,6 @@ static void LogWarn(const char* format, ...) {
 static void LogError(const char* format, ...) {
 	LOG_FMT(string);
 	Log::Print(Log::LOG_ERROR, "Model importer: %s", string);
-}
-
-static void LogVerbose(const char* format, ...) {
-	LOG_FMT(string);
-	Log::Print(Log::LOG_VERBOSE, "Model importer: %s", string);
 }
 
 static void CopyColors(float dest[4], aiColor4D& src) {
@@ -105,7 +101,7 @@ Mesh* ModelImporter::LoadMesh(IModel* imodel, struct aiMesh* amesh) {
 
 	mesh->VertexIndexCount = numFaces * 3;
 	mesh->VertexIndexBuffer =
-		(Sint32*)Memory::Malloc((mesh->VertexIndexCount + 1) * sizeof(Sint32));
+		(Sint32*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.VertexIndexBuffer", (mesh->VertexIndexCount + 1) * sizeof(Sint32));
 
 	mesh->MaterialIndex = (int)amesh->mMaterialIndex;
 
@@ -115,22 +111,22 @@ Mesh* ModelImporter::LoadMesh(IModel* imodel, struct aiMesh* amesh) {
 	Uint32* color = nullptr;
 
 	mesh->VertexFlag = VertexType_Position;
-	mesh->PositionBuffer = vert = (Vector3*)Memory::Malloc(numVertices * sizeof(Vector3));
+	mesh->PositionBuffer = vert = (Vector3*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.PositionBuffer", numVertices * sizeof(Vector3));
 
 	if (amesh->HasNormals()) {
 		mesh->VertexFlag |= VertexType_Normal;
-		mesh->NormalBuffer = norm = (Vector3*)Memory::Malloc(numVertices * sizeof(Vector3));
+		mesh->NormalBuffer = norm = (Vector3*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.NormalBuffer", numVertices * sizeof(Vector3));
 	}
 
 	if (amesh->HasTextureCoords(0)) {
 		mesh->VertexFlag |= VertexType_UV;
-		mesh->UVBuffer = uv = (Vector2*)Memory::Malloc(numVertices * sizeof(Vector2));
+		mesh->UVBuffer = uv = (Vector2*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.UVBuffer", numVertices * sizeof(Vector2));
 	}
 
 	if (amesh->HasVertexColors(0)) {
 		mesh->VertexFlag |= VertexType_Color;
-		mesh->ColorBuffer = color = (Uint32*)Memory::Malloc(numVertices * sizeof(Uint32));
-		for (int i = 0; i < numVertices; i++) {
+		mesh->ColorBuffer = color = (Uint32*)Memory::TrackedMalloc("ModelImporter::LoadMesh.mesh.ColorBuffer", numVertices * sizeof(Uint32));
+		for (size_t i = 0; i < numVertices; i++) {
 			mesh->ColorBuffer[i] = 0xFFFFFFFF;
 		}
 	}
@@ -161,7 +157,7 @@ Mesh* ModelImporter::LoadMesh(IModel* imodel, struct aiMesh* amesh) {
 			int g = (int)(amesh->mColors[0][v].g * 0xFF);
 			int b = (int)(amesh->mColors[0][v].b * 0xFF);
 			int a = (int)(amesh->mColors[0][v].a * 0xFF);
-			*color = a << 24 | r << 16 | g << 8 | b;
+			*color = ColorUtils::ToRGB(r, g, b, a);
 			color++;
 		}
 	}
@@ -179,7 +175,7 @@ Mesh* ModelImporter::LoadMesh(IModel* imodel, struct aiMesh* amesh) {
 	return mesh;
 }
 
-Material* ModelImporter::LoadMaterial(IModel* imodel, struct aiMaterial* mat, unsigned i) {
+Material* ModelImporter::LoadMaterial(struct aiMaterial* mat, unsigned i) {
 	aiString matName;
 
 	aiString texDiffuse;
@@ -284,7 +280,7 @@ Skeleton* ModelImporter::LoadBones(IModel* imodel, Mesh* mesh, struct aiMesh* am
 	skeleton->NumBones = amesh->mNumBones;
 	skeleton->NumVertices = mesh->VertexCount;
 	skeleton->Bones = new MeshBone*[skeleton->NumBones];
-	skeleton->VertexWeights = (Uint32*)Memory::Calloc(skeleton->NumVertices, sizeof(Uint32));
+	skeleton->VertexWeights = (Uint32*)Memory::TrackedCalloc("ModelImporter::LoadBones.skeleton.VertexWeights", skeleton->NumVertices, sizeof(Uint32));
 	skeleton->PositionBuffer = mesh->PositionBuffer;
 	skeleton->NormalBuffer = mesh->NormalBuffer;
 	skeleton->GlobalInverseMatrix = imodel->GlobalInverseMatrix;
@@ -328,8 +324,7 @@ Skeleton* ModelImporter::LoadBones(IModel* imodel, Mesh* mesh, struct aiMesh* am
 	return skeleton;
 }
 
-SkeletalAnim*
-ModelImporter::LoadAnimation(IModel* imodel, ModelAnim* parentAnim, struct aiAnimation* aanim) {
+SkeletalAnim* ModelImporter::LoadAnimation(ModelAnim* parentAnim, struct aiAnimation* aanim) {
 	SkeletalAnim* anim = new SkeletalAnim;
 	anim->Channels.resize(aanim->mNumChannels);
 	anim->NodeLookup = new HashMap<NodeAnim*>(NULL, 256); // Might be enough
@@ -423,7 +418,7 @@ bool ModelImporter::DoConversion(const struct aiScene* scene, IModel* imodel) {
 	// Load materials
 	if (scene->HasMaterials()) {
 		for (size_t i = 0; i < scene->mNumMaterials; i++) {
-			Material* material = LoadMaterial(imodel, scene->mMaterials[i], i);
+			Material* material = LoadMaterial(scene->mMaterials[i], i);
 			imodel->AddUniqueMaterial(material);
 		}
 	}
@@ -496,7 +491,7 @@ bool ModelImporter::DoConversion(const struct aiScene* scene, IModel* imodel) {
 			ModelAnim* parentAnim = new ModelAnim;
 			parentAnim->Name = GetString(aanim->mName);
 
-			SkeletalAnim* skAnim = LoadAnimation(imodel, parentAnim, aanim);
+			SkeletalAnim* skAnim = LoadAnimation(parentAnim, aanim);
 			skAnim->ParentAnim = parentAnim;
 			parentAnim->Skeletal = skAnim;
 
@@ -516,7 +511,7 @@ int ModelImporter::GetConversionFlags() {
 bool ModelImporter::IsValid(Stream* stream) {
 #ifdef USING_ASSIMP
 	size_t size = stream->Length();
-	void* data = Memory::Malloc(size);
+	void* data = Memory::TrackedMalloc("ModelImporter::IsValid.data", size);
 	if (data) {
 		stream->ReadBytes(data, size);
 	}
@@ -542,7 +537,7 @@ bool ModelImporter::IsValid(Stream* stream) {
 bool ModelImporter::Convert(IModel* model, Stream* stream, const char* path) {
 #ifdef USING_ASSIMP
 	size_t size = stream->Length();
-	void* data = Memory::Malloc(size);
+	void* data = Memory::TrackedMalloc("ModelImporter::Convert.data", size);
 	if (data) {
 		stream->ReadBytes(data, size);
 	}

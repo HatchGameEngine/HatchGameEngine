@@ -362,6 +362,7 @@ void PolygonRasterizer::DrawBasicBlend(Vector2* positions,
 			dst_strideY += dstStride;
 			continue;
 		}
+		contLen = contour.MapRight - contour.MapLeft;
 		SCANLINE_INIT_RGB();
 		if (contour.MapLeft < contour.MinX) {
 			int diff = contour.MinX - contour.MapLeft;
@@ -445,7 +446,7 @@ void PolygonRasterizer::DrawShaded(Vector3* positions,
 			dst_strideY += dstStride; \
 			continue; \
 		} \
-		int spanEnd = contour.MaxX < spanRight ? contour.MaxX + 1 : spanRight; \
+		int spanEnd = contour.MaxX + lastPixel < spanRight ? contour.MaxX + lastPixel : spanRight; \
 		for (int dst_x = contour.MinX; dst_x < spanEnd; dst_x++) { \
 			pixelRead(); \
 		} \
@@ -459,13 +460,14 @@ void PolygonRasterizer::DrawShaded(Vector3* positions,
 			dst_strideY += dstStride; \
 			continue; \
 		} \
+		contLen = contour.MapRight - contour.MapLeft; \
 		if (contLen == 0) \
 			contLen = 1; \
 		SCANLINE_INIT_Z(); \
 		if (contour.MapLeft < contour.MinX) { \
 			SCANLINE_STEP_Z_BY(contour.MinX - contour.MapLeft); \
 		} \
-		int spanEnd = contour.MaxX < spanRight ? contour.MaxX + 1 : spanRight; \
+		int spanEnd = contour.MaxX + lastPixel < spanRight ? contour.MaxX + lastPixel : spanRight; \
 		for (int dst_x = contour.MinX; dst_x < spanEnd; dst_x++) { \
 			SCANLINE_GET_MAPZ(); \
 			pixelRead(); \
@@ -478,6 +480,8 @@ void PolygonRasterizer::DrawShaded(Vector3* positions,
 	if (Graphics::CurrentClip.Enabled && Graphics::CurrentClip.X + Graphics::CurrentClip.Width < spanRight) {
 		spanRight = Graphics::CurrentClip.X + Graphics::CurrentClip.Width;
 	}
+
+	int lastPixel = (blendFlag & BlendFlag_MODE_MASK) == BlendFlag_OPAQUE;
 
 	if (blendFlag & (BlendFlag_TINT_BIT | BlendFlag_FILTER_BIT)) {
 		SoftwareRenderer::SetTintFunction(blendFlag);
@@ -579,6 +583,7 @@ void PolygonRasterizer::DrawBlendShaded(Vector3* positions,
 			dst_strideY += dstStride; \
 			continue; \
 		} \
+		contLen = contour.MapRight - contour.MapLeft; \
 		SCANLINE_INIT_Z(); \
 		SCANLINE_INIT_RGB(); \
 		if (contour.MapLeft < contour.MinX) { \
@@ -1412,6 +1417,7 @@ void PolygonRasterizer::DrawDepth(Vector3* positions,
 			dst_strideY += dstStride; \
 			continue; \
 		} \
+		contLen = contour.MapRight - contour.MapLeft; \
 		SCANLINE_INIT_Z(); \
 		if (contour.MapLeft < contour.MinX) { \
 			SCANLINE_STEP_Z_BY(contour.MinX - contour.MapLeft); \
@@ -1534,6 +1540,7 @@ void PolygonRasterizer::DrawBlendDepth(Vector3* positions,
 			dst_strideY += dstStride; \
 			continue; \
 		} \
+		contLen = contour.MapRight - contour.MapLeft; \
 		SCANLINE_INIT_Z(); \
 		SCANLINE_INIT_RGB(); \
 		if (contour.MapLeft < contour.MinX) { \

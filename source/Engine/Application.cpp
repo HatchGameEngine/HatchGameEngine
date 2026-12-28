@@ -1,11 +1,9 @@
 #include <Engine/Application.h>
 #include <Engine/Graphics.h>
 
-#include <Engine/Bytecode/GarbageCollector.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/SourceFileMap.h>
-#include <Engine/Bytecode/VMThreadDebugger.h>
 #include <Engine/Data/DefaultFonts.h>
 #include <Engine/Diagnostics/Clock.h>
 #include <Engine/Diagnostics/Log.h>
@@ -16,6 +14,7 @@
 #include <Engine/Filesystem/Directory.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/Filesystem/VFS/MemoryCache.h>
+#include <Engine/IO/ResourceStream.h>
 #include <Engine/ResourceTypes/ImageFormats/PNG.h>
 #include <Engine/ResourceTypes/ModLoader.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
@@ -28,6 +27,14 @@
 
 #include <Engine/Media/MediaPlayer.h>
 #include <Engine/Media/MediaSource.h>
+
+#ifdef HSL_COMPILER
+#include <HSL/Compiler.h>
+#endif
+#include <HSL/GarbageCollector.h>
+#include <HSL/VMThreadDebugger.h>
+#include <Utilities/Log.h>
+#include <Utilities/Memory.h>
 
 #ifdef IOS
 extern "C" {
@@ -125,6 +132,8 @@ int Application::MasterVolume = 100;
 int Application::MusicVolume = 100;
 int Application::SoundVolume = 100;
 
+ScriptManager* Application::GlobalScriptManager = nullptr;
+
 bool HitScreenshotKey = false;
 
 bool Application::DisableDefaultActions = false;
@@ -191,7 +200,12 @@ void Application::Init(int argc, char* args[]) {
 
 	Log::Init();
 
+	// Make the hsl library allocate memory the same way the engine does
+	hsl::Memory::SetFunctions({Memory::Malloc, Memory::Calloc, Memory::Realloc, Memory::Free});
+
+#if 0
 	MemoryPools::Init();
+#endif
 
 	Application::InitPerformanceMetrics();
 
@@ -413,25 +427,95 @@ size_t Application::ProcessCommandLineOption(std::string arg, size_t i) {
 	return i;
 }
 
+static void HandleScriptLog(int level, const char* text) {
+	int sev = Log::LOG_INFO;
+
+	switch (level) {
+	case HSL_LOG_VERBOSE:
+		sev = Log::LOG_VERBOSE;
+		break;
+	case HSL_LOG_WARN:
+		sev = Log::LOG_WARN;
+		break;
+	case HSL_LOG_ERROR:
+		sev = Log::LOG_ERROR;
+		break;
+	case HSL_LOG_IMPORTANT:
+		sev = Log::LOG_IMPORTANT;
+		break;
+	case HSL_LOG_FATAL:
+		sev = Log::LOG_FATAL;
+		break;
+	case HSL_LOG_API:
+		sev = Log::LOG_API;
+		break;
+	}
+
+	Log::Print(sev, "%s", text);
+}
+static void HandleScriptSimpleLog(const char* text) {
+	Log::PrintSimple("%s", text);
+}
+
+#ifdef HSL_COMPILER
+void Application::InitScriptCompiler() {
+	hsl::CompilerSettings& settings = hsl::Compiler::Settings;
+
+#ifdef DEVELOPER_MODE
+	bool writeDebugInfo = true;
+	bool writeSourceFilename = true;
+#else
+	bool writeDebugInfo = false;
+	bool writeSourceFilename = false;
+#endif
+
+#define GET_SETTING(name, var, def) \
+	var = def; \
+	Application::Settings->GetBool("compiler", name, &var)
+
+	GET_SETTING("log", hsl::Compiler::DoLogging, true);
+	GET_SETTING("showWarnings", settings.ShowWarnings, true);
+	GET_SETTING("warnUnusedVariables", settings.WarnUnusedVariables, true);
+	GET_SETTING("warnConstVariables", settings.WarnConstVariables, true);
+	GET_SETTING("warnShadowedVariables", settings.WarnShadowedVariables, true);
+	GET_SETTING("warnUnreachable", settings.WarnUnreachable, true);
+	GET_SETTING("warnDivideByZero", settings.WarnDivideByZero, true);
+	GET_SETTING("warnModuloByZero", settings.WarnModuloByZero, true);
+	GET_SETTING("warnEnumerationTypeChange", settings.WarnEnumerationTypeChange, true);
+
+	GET_SETTING("writeDebugInfo", settings.WriteDebugInfo, writeDebugInfo);
+	GET_SETTING("writeSourceFilename", settings.WriteSourceFilename, writeSourceFilename);
+	GET_SETTING("optimizations", settings.DoOptimizations, true);
+
+#undef GET_SETTING
+
+	Application::Settings->GetBool("dev", "debugCompiler", &settings.PrintChunks);
+}
+#endif
 void Application::InitScripting() {
 	SourceFileMap::Init();
-	GarbageCollector::Init();
 
-	Compiler::Init();
+	hsl_init();
+	hsl_set_scripts_directory(SCRIPTS_DIRECTORY_NAME);
+	hsl_set_log_callback(HandleScriptLog);
+	hsl::Log::SetSimpleCallback(HandleScriptSimpleLog);
+
+#ifdef HSL_COMPILER
+	InitScriptCompiler();
+#endif
 
 	ScriptManager::Init();
-	ScriptManager::ResetStack();
-	ScriptManager::LinkStandardLibrary();
-	ScriptManager::LinkExtensions();
 
-	Compiler::GetStandardConstants();
+	GlobalScriptManager = new ScriptManager;
+	GlobalScriptManager->NewThread();
+	GlobalScriptManager->LinkStandardLibrary();
 
-#ifdef VM_DEBUG
-	VMThreadDebugger::Initialize();
+#ifdef HSL_COMPILER
+	hsl::Compiler::GetStandardConstants(GlobalScriptManager);
 #endif
 
 	if (SourceFileMap::CheckForUpdate()) {
-		ScriptManager::ForceGarbageCollection();
+		GlobalScriptManager->ForceGarbageCollection(false);
 	}
 }
 void Application::LogEngineVersion() {
@@ -673,7 +757,7 @@ char* Application::GenerateIdentifier(const char* string) {
 		return nullptr;
 	}
 
-	char* buf = (char*)Memory::Malloc(strlen(string) + 1);
+	char* buf = (char*)Memory::TrackedMalloc("Application::GenerateIdentifier.buf", strlen(string) + 1);
 	size_t i = 0;
 
 	const char* ptr = string;
@@ -862,7 +946,7 @@ void Application::GetPerformanceSnapshot() {
 		if (padding < 1) {
 			padding = 1;
 		}
-		for (int i = 0; i < padding; i++) {
+		for (int j = 0; j < padding; j++) {
 			padStr[i] = ' ';
 		}
 		padStr[padding] = '\0';
@@ -970,7 +1054,9 @@ void Application::GetPerformanceSnapshot() {
 			totalRender / 1000.0);
 	}
 
-	Log::Print(Log::LOG_IMPORTANT, "Garbage Size: %u", (Uint32)GarbageCollector::GarbageSize);
+	if (GlobalScriptManager && GlobalScriptManager->GC) {
+		Log::Print(Log::LOG_IMPORTANT, "Garbage Size: %u", (Uint32)GlobalScriptManager->GC->GarbageSize);
+	}
 }
 double Application::GetOverdelay() {
 	return Overdelay;
@@ -1029,11 +1115,11 @@ void Application::UpdateWindowTitle() {
 
 void Application::EndGame() {
 	// Call Application.OnGameEnd
-	ScriptManager::CallStaticClassFunction("Application", "OnGameEnd");
+	GlobalScriptManager->CallStaticClassFunction("Application", "OnGameEnd");
 
 	if (!Running) {
 		// Call Application.OnQuit if no longer running
-		ScriptManager::CallStaticClassFunction("Application", "OnQuit");
+		GlobalScriptManager->CallStaticClassFunction("Application", "OnQuit");
 	}
 
 	Application::UnloadDefaultFont();
@@ -1051,9 +1137,9 @@ void Application::EndGame() {
 
 	AudioManager::LowPassFilter = 0.0f;
 
-	Application::TerminateScripting();
+	Entity::UnloadAll(GlobalScriptManager);
 
-	Entity::UnloadAll();
+	Application::TerminateScripting();
 
 	Entity::DisableAutoAnimate = false;
 	Entity::UseAnimationFrameSkip = true;
@@ -1165,7 +1251,7 @@ bool Application::ChangeGame(const char* path) {
 	Application::UpdateWindowTitle();
 
 	// Call Application.OnGameChange
-	ScriptManager::CallStaticClassFunction("Application", "OnGameChange");
+	GlobalScriptManager->CallStaticClassFunction("Application", "OnGameChange");
 
 	return true;
 }
@@ -1396,7 +1482,9 @@ void Application::LoadDevSettings() {
 
 	if (!Running) {
 		Application::Settings->GetBool("dev", "writeLogFile", &Log::WriteToFile);
+#ifdef MEMORY_TRACKING
 		Application::Settings->GetBool("dev", "trackMemory", &Memory::IsTracking);
+#endif
 	}
 
 	int logLevel = 0;
@@ -1960,9 +2048,9 @@ void Application::TakeScreenshot(const char* path, Operation operation) {
 		const char* extension = ".png";
 
 		std::string basePath = Application::GetFilenameForScreenshot();
-		std::string path = basePath + extension;
+		std::string finalPath = basePath + extension;
 
-		if (Screenshot::Exists(path)) {
+		if (Screenshot::Exists(finalPath)) {
 			int attempt = 0;
 			do {
 				attempt++;
@@ -1980,11 +2068,11 @@ void Application::TakeScreenshot(const char* path, Operation operation) {
 					return;
 				}
 
-				path = basePath + "-" + std::to_string(attempt) + extension;
-			} while (Screenshot::Exists(path));
+				finalPath = basePath + "-" + std::to_string(attempt) + extension;
+			} while (Screenshot::Exists(finalPath));
 		}
 
-		op.Path = path;
+		op.Path = finalPath;
 	}
 
 	op.OnFinish = operation;
@@ -2094,17 +2182,17 @@ void Application::StartGame(const char* startingScene) {
 	Application::LoadDefaultFont();
 	Application::InitScripting();
 
-	Entity::InitAll();
+	Entity::InitAll(GlobalScriptManager);
 
 	Scene::Init();
 	Scene::Prepare();
 	Scene::Initialize();
 
 	// Load initial scripts
-	ScriptManager::LoadScript("init.hsl");
+	GlobalScriptManager->LoadScript(&GlobalScriptManager->Threads[0], "init.hsl");
 
 	if (ScriptManager::LoadAllClasses) {
-		ScriptManager::LoadClasses();
+		GlobalScriptManager->LoadClasses();
 	}
 
 	// Load Static class
@@ -2196,8 +2284,8 @@ void Application::MainLoop() {
 	}
 
 #ifdef VM_DEBUG
-	if (ToggleDebugger && ScriptManager::ThreadCount > 0) {
-		VMThreadDebugger* debugger;
+	if (ToggleDebugger && GlobalScriptManager->ThreadCount > 0) {
+		hsl::VMThreadDebugger* debugger;
 		bool wasInterrupted;
 
 		printf("Entering debugger.\n");
@@ -2209,7 +2297,7 @@ void Application::MainLoop() {
 			AudioManager::SetInterrupted(true);
 		}
 
-		debugger = new VMThreadDebugger(&ScriptManager::Threads[0]);
+		debugger = new hsl::VMThreadDebugger(&GlobalScriptManager->Threads[0]);
 		debugger->Enter();
 		debugger->MainLoop();
 		debugger->Exit();
@@ -2226,7 +2314,7 @@ void Application::MainLoop() {
 
 	Application::RunFrame(adjustedUpdateFrames);
 
-	if (!Graphics::VsyncEnabled || UseFixedTimestep) {
+	if (UseFixedTimestep) {
 		Application::DelayFrame();
 	}
 
@@ -2302,7 +2390,9 @@ void Application::Cleanup() {
 	Memory::PrintLeak();
 	Memory::ClearTrackedMemory();
 
+#if 0
 	MemoryPools::Dispose();
+#endif
 
 	Log::Close();
 
@@ -2315,14 +2405,13 @@ void Application::Cleanup() {
 #endif
 }
 void Application::TerminateScripting() {
-	ScriptManager::Dispose();
+	if (GlobalScriptManager) {
+		delete GlobalScriptManager;
+		GlobalScriptManager = nullptr;
+	}
+
 	SourceFileMap::Dispose();
-	Compiler::Dispose();
-	GarbageCollector::Dispose();
-#ifdef VM_DEBUG
-	VMThreadDebugger::Dispose();
-	ScriptManager::BreakpointsEnabled = false;
-#endif
+	hsl_finish();
 
 	ScriptManager::LoadAllClasses = false;
 }
@@ -3268,7 +3357,7 @@ void Application::DevMenu_DrawMainMenu() {
 	DrawRectangle(144, 82, Application::WindowWidth - 144, 124, 0x000000, 0xC0);
 
 	for (size_t i = 0, y = 109; i < std::size(DevMenuOptions); ++i, y += 14) {
-		DrawDevString(DevMenuOptionNames[DevMenuOptions[i]], 16, y, ALIGN_LEFT, DevMenu.Selection == i);
+		DrawDevString(DevMenuOptionNames[DevMenuOptions[i]], 16, y, ALIGN_LEFT, (size_t)DevMenu.Selection == i);
 	}
 }
 
@@ -3428,7 +3517,7 @@ void Application::DevMenu_CategorySelectMenu() {
 			160,
 			y,
 			ALIGN_LEFT,
-			(DevMenu.SubSelection - DevMenu.SubScrollPos) == i);
+			(size_t)(DevMenu.SubSelection - DevMenu.SubScrollPos) == i);
 	}
 
 	if (DevMenu_MoveSelection(DevMenu.SubSelection, (int)SceneInfo::Categories.size())) {
@@ -3595,7 +3684,7 @@ void Application::DevMenu_ResourcesBrowserMenu() {
 			160,
 			y,
 			ALIGN_LEFT,
-			(DevMenu.SubSelection - DevMenu.SubScrollPos) == i);
+			(size_t)(DevMenu.SubSelection - DevMenu.SubScrollPos) == i);
 	}
 
 	if (DevMenu_MoveSelection(DevMenu.SubSelection, (int)ResourcesBrowserEntries.size())) {
@@ -3660,7 +3749,7 @@ void Application::DevMenu_SceneSelectMenu() {
 			160,
 			y,
 			ALIGN_LEFT,
-			DevMenu.SubSelection - DevMenu.SubScrollPos == i);
+			(size_t)(DevMenu.SubSelection - DevMenu.SubScrollPos) == i);
 	}
 
 	bool moveUp = DevMenu_IsActionRepeated("Up");
@@ -3754,7 +3843,7 @@ void Application::DevMenu_SettingsMenu() {
 			160,
 			y,
 			ALIGN_LEFT,
-			DevMenu.SubSelection - DevMenu.SubScrollPos == i);
+			(size_t)(DevMenu.SubSelection - DevMenu.SubScrollPos) == i);
 	}
 
 	if (DevMenu_MoveSelection(DevMenu.SubSelection, (int)labelCount)) {
@@ -3822,19 +3911,19 @@ void Application::DevMenu_VideoMenu() {
 			(Application::WindowWidth / 2) - 124,
 			105 + (i * 16),
 			ALIGN_LEFT,
-			DevMenu.SubSelection == i);
+			(size_t)DevMenu.SubSelection == i);
 	}
 
 	DrawDevString("Confirm",
 		Application::WindowWidth / 2,
 		161,
 		ALIGN_CENTER,
-		DevMenu.SubSelection == std::size(labels));
+		(size_t)DevMenu.SubSelection == std::size(labels));
 	DrawDevString("Cancel",
 		Application::WindowWidth / 2,
 		177,
 		ALIGN_CENTER,
-		DevMenu.SubSelection == std::size(labels) + 1);
+		(size_t)DevMenu.SubSelection == std::size(labels) + 1);
 
 	char scale[2];
 	snprintf(scale, sizeof scale, "%d", DevMenu.WindowScale);
@@ -3908,21 +3997,35 @@ void Application::DevMenu_AudioMenu() {
 			(Application::WindowWidth / 2) - 124,
 			105 + (i * 16),
 			ALIGN_LEFT,
-			DevMenu.SubSelection == i);
+			(size_t)DevMenu.SubSelection == i);
 	}
 
 	DrawDevString("Confirm",
 		Application::WindowWidth / 2,
 		169,
 		ALIGN_CENTER,
-		DevMenu.SubSelection == std::size(labels));
+		(size_t)DevMenu.SubSelection == std::size(labels));
 
 	for (size_t i = 0, y = 105; i < std::size(labels); i++, y += 16) {
+		int volume;
+
+		switch (i) {
+		case 0:
+			volume = Application::MasterVolume;
+			break;
+		case 1:
+			volume = Application::MusicVolume;
+			break;
+		case 2:
+			volume = Application::SoundVolume;
+			break;
+		}
+
 		DrawRectangle(
 			(Application::WindowWidth / 2.0) + 22.0, y, 104.0, 15.0, 0x303030, 0xC0);
 		DrawRectangle((Application::WindowWidth / 2.0) + 24.0,
 			y + 2,
-			(float)((int*)&Application::MasterVolume)[i],
+			volume,
 			11.0,
 			0xFFFFFF,
 			0xC0);
@@ -3932,14 +4035,14 @@ void Application::DevMenu_AudioMenu() {
 
 	const char* volumeDirs[] = {"Left", "Right"};
 	for (const char* dir : volumeDirs) {
-		if (DevMenu.SubSelection < std::size(labels) && DevMenu_IsActionHeld(dir)) {
+		if ((size_t)DevMenu.SubSelection < std::size(labels) && DevMenu_IsActionHeld(dir)) {
 			int& volume = DevMenu.SubSelection == 0 ? Application::MasterVolume : DevMenu.SubSelection == 1 ? Application::MusicVolume : Application::SoundVolume;
 			volume = std::clamp(volume + (dir[0] == 'L' ? -1 : 1), 0, 100);
 			Application::Settings->SetInteger("audio", keys[DevMenu.SubSelection], volume);
 		}
 	}
 
-	if (DevMenu.SubSelection == std::size(labels) && DevMenu_IsConfirmPressed()) {
+	if ((size_t)DevMenu.SubSelection == std::size(labels) && DevMenu_IsConfirmPressed()) {
 		Application::LoadAudioSettings();
 		DevMenu.State = DevMenu_SettingsMenu;
 		DevMenu.SubSelection = 1;
@@ -3968,7 +4071,7 @@ void Application::DevMenu_ModsMenu() {
 
 	for (size_t i = 0, y = 86; i < 8 && DevMenu.SubScrollPos + i < ModLoader::Mods.size(); i++, y += 14) {
 		ModInfo& mod = ModLoader::Mods[DevMenu.SubScrollPos + i];
-		bool isSelected = (DevMenu.SubSelection - DevMenu.SubScrollPos) == i;
+		bool isSelected = (size_t)(DevMenu.SubSelection - DevMenu.SubScrollPos) == i;
 
 		int statusX = Application::WindowWidth - 28;
 

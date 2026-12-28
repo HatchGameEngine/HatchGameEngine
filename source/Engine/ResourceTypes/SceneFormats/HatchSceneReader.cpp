@@ -132,7 +132,8 @@ TileLayer* HatchSceneReader::ReadLayer(Stream* r) {
 	layer->ScrollInfoCount = r->ReadUInt16();
 
 	if (layer->ScrollInfoCount > 0) {
-		layer->ScrollInfos = (ScrollingInfo*)Memory::Malloc(
+		layer->ScrollInfos = (ScrollingInfo*)Memory::TrackedMalloc(
+		    "HatchSceneReader::ReadLayer.layer.ScrollInfos",
 			layer->ScrollInfoCount * sizeof(ScrollingInfo));
 
 		if (!layer->ScrollInfos) {
@@ -239,7 +240,7 @@ void HatchSceneReader::ReadScrollData(Stream* r, TileLayer* layer) {
 			dataSize);
 	}
 
-	layer->ScrollIndexes = (Uint8*)Memory::Malloc(dataSize);
+	layer->ScrollIndexes = (Uint8*)Memory::TrackedMalloc("HatchSceneReader::ReadScrollData.layer.ScrollIndexes", dataSize);
 	r->ReadCompressed(layer->ScrollIndexes, dataSize);
 }
 
@@ -457,7 +458,6 @@ void HatchSceneReader::ReadEntities(Stream* r) {
 		}
 
 		// Get the correct object list from the class name
-		Uint32 objectHash = CRC32::EncryptData(&classHash.A, 16);
 		char* objectName = scnClass->Name;
 
 		if (!filter) {
@@ -494,7 +494,7 @@ void HatchSceneReader::ReadEntities(Stream* r) {
 
 		// Add "filter" property
 		obj->Filter = filter;
-		obj->Properties->Put("filter", Property::MakeInteger(filter));
+		obj->Properties->Put(ENTITY_FILTER_PROPERTY_NAME, Property::MakeInteger(filter));
 
 		// Add all properties
 		for (Uint8 j = 0; j < numProps; j++) {
@@ -577,8 +577,8 @@ void HatchSceneReader::ReadEntities(Stream* r) {
 						"Out of memory in HatchSceneReader::ReadEntities!");
 				}
 
-				for (size_t i = 0; i < strLength; i++) {
-					strVar[i] = r->ReadInt16();
+				for (size_t k = 0; k < strLength; k++) {
+					strVar[k] = r->ReadInt16();
 				}
 
 				val = Property::MakeString(strVar, strLength);

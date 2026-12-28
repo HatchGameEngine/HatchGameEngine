@@ -1,7 +1,7 @@
 #ifndef ENGINE_TEXTFORMATS_XML_XMLPARSER_H
 #define ENGINE_TEXTFORMATS_XML_XMLPARSER_H
 
-#include <Engine/Bytecode/CompilerEnums.h>
+#include <Engine/Includes/Token.h>
 #include <Engine/IO/Stream.h>
 #include <Engine/IO/TextStream.h>
 #include <Engine/Includes/HashMap.h>

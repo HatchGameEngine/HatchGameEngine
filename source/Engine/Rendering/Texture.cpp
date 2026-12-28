@@ -1,3 +1,4 @@
+#include <Engine/Application.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Diagnostics/Memory.h>
 #include <Engine/Graphics.h>
@@ -7,14 +8,14 @@
 #include <Engine/Utilities/ColorUtils.h>
 #include <Libraries/ankerl/unordered_dense.h>
 
-Texture* Texture::New(Uint32 format, Uint32 access, Uint32 width, Uint32 height) {
+Texture* Texture::New(int format, int access, Uint32 width, Uint32 height) {
 	Texture* texture = (Texture*)Memory::TrackedCalloc("Texture::Texture", 1, sizeof(Texture));
 	Texture::Initialize(texture, format, access, width, height);
 	return texture;
 }
 bool Texture::Initialize(Texture* texture,
-	Uint32 format,
-	Uint32 access,
+	int format,
+	int access,
 	Uint32 width,
 	Uint32 height) {
 	if (texture->Pixels) {
@@ -39,8 +40,8 @@ bool Texture::Initialize(Texture* texture,
 	return texture->Pixels != nullptr;
 }
 bool Texture::Reinitialize(Texture* texture,
-	Uint32 format,
-	Uint32 access,
+	int format,
+	int access,
 	Uint32 width,
 	Uint32 height) {
 	// Free palette if no longer indexed
@@ -909,7 +910,10 @@ void Texture::Dispose() {
 	Memory::Free(Pixels);
 	Memory::Free(DriverPixelData);
 
-	ScriptManager::RegistryRemove(this);
+	// Textures can outlive the script manager
+	if (Application::GlobalScriptManager) {
+		Application::GlobalScriptManager->RegistryRemove(this);
+	}
 
 	PaletteColors = nullptr;
 	Pixels = nullptr;

@@ -7,13 +7,13 @@ HashMap<EntitySpawnFunction>* Entity::SpawnFunctions = nullptr;
 bool Entity::DisableAutoAnimate = false;
 bool Entity::UseAnimationFrameSkip = true;
 
-void Entity::InitAll() {
+void Entity::InitAll(void* manager) {
 	SpawnFunctions = new HashMap<EntitySpawnFunction>();
 
 	// Init all C++ side classes here.
 	ENTITY_INIT(Camera);
 }
-void Entity::UnloadAll() {
+void Entity::UnloadAll(void* manager) {
 	// De-init all C++ side classes here.
 	ENTITY_DEINIT(Camera);
 
@@ -22,20 +22,20 @@ void Entity::UnloadAll() {
 	SpawnFunctions = nullptr;
 }
 
-Entity* Entity::Spawn() {
+Entity* Entity::Spawn(void* manager) {
 	throw std::runtime_error("Cannot directly spawn Entity!");
 }
-Entity* Entity::SpawnNamed(const char* objectName) {
+Entity* Entity::SpawnNamed(void* manager, const char* objectName) {
 	EntitySpawnFunction spawnFunction;
 	if (SpawnFunctions->GetIfExists(objectName, &spawnFunction)) {
-		return spawnFunction();
+		return spawnFunction(manager);
 	}
 	return nullptr;
 }
 
 void Entity::InitProperties() {
 	if (!Properties) {
-		Properties = new HashMap<Property>(NULL, 4);
+		Properties = new PropertyMap();
 	}
 }
 
@@ -76,7 +76,7 @@ void Entity::Animate() {
 				OnAnimationFinish();
 
 				// Sprite may have changed after a call to OnAnimationFinish
-				ResourceType* resource = Scene::GetSpriteResource(Sprite);
+				resource = Scene::GetSpriteResource(Sprite);
 				if (resource) {
 					sprite = resource->AsSprite;
 				}
@@ -89,7 +89,7 @@ void Entity::Animate() {
 			// Update duration for the new frame
 			// Check range for strange loop points or if CurrentAnimation is now invalid
 			if (sprite && CurrentFrame < CurrentFrameCount && CurrentAnimation >= 0
-				&& CurrentAnimation < sprite->Animations.size()) {
+				&& (size_t)CurrentAnimation < sprite->Animations.size()) {
 				AnimationFrameDuration = sprite->Animations[CurrentAnimation].Frames[CurrentFrame].Duration;
 			}
 			else {
@@ -110,14 +110,14 @@ void Entity::Animate() {
 					OnAnimationFinish();
 
 					// Sprite may have changed after a call to OnAnimationFinish
-					ResourceType* resource = Scene::GetSpriteResource(Sprite);
+					resource = Scene::GetSpriteResource(Sprite);
 					sprite = resource ? resource->AsSprite : nullptr;
 				}
 
 				// Update duration for the new frame
 				// Check range for strange loop points or if CurrentAnimation is now invalid
 				if (sprite && CurrentFrame < CurrentFrameCount && CurrentAnimation >= 0
-					&& CurrentAnimation < sprite->Animations.size()) {
+					&& (size_t)CurrentAnimation < sprite->Animations.size()) {
 					AnimationFrameDuration = sprite->Animations[CurrentAnimation].Frames[CurrentFrame].Duration;
 				}
 				else {
@@ -553,6 +553,8 @@ void Entity::Copy(Entity* other) {
 		other->List->Add(other);
 	}
 
+	other->PriorityListIndex = -1;
+
 	for (int l = 0; l < Scene::PriorityPerLayer; l++) {
 		DrawGroupList* drawGroupList = Scene::PriorityLists[l];
 		if (drawGroupList) {
@@ -560,7 +562,12 @@ void Entity::Copy(Entity* other) {
 				// If the other object isn't in this priority
 				// list already, it's added into it
 				if (!drawGroupList->Contains(other)) {
-					drawGroupList->Add(other);
+					other->PriorityListIndex = drawGroupList->Add(other);
+				}
+				else {
+					// Already in this list!
+					// Get the PriorityListIndex
+					other->PriorityListIndex = drawGroupList->GetEntityIndex(other);
 				}
 			}
 			else {
@@ -622,7 +629,6 @@ void Entity::CopyFields(Entity* other) {
 	COPY(AutoPhysics);
 
 	COPY(Priority);
-	COPY(PriorityListIndex);
 	COPY(PriorityOld);
 
 	COPY(Depth);
@@ -791,9 +797,6 @@ void Entity::Dispose() {
 	}
 
 	if (Properties) {
-		Properties->ForAll([](Uint32, Property property) -> void {
-			Property::Delete(property);
-		});
 		delete Properties;
 	}
 }

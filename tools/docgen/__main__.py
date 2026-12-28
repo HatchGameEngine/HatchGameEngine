@@ -70,6 +70,7 @@ def read_file(file):
 
 def read_docs(input_paths):
   for path in input_paths:
+    doc_globals.previous_hrefs = set(doc_globals.hrefs)
     if os.path.isdir(path):
       open_and_read_files_in_folder(path)
     else:

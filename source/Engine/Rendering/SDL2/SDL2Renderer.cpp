@@ -210,7 +210,7 @@ bool SDL2Renderer::InitializeTexture(Texture* texture) {
 
 	return true;
 }
-Texture* SDL2Renderer::CreateTexture(Uint32 format, Uint32 access, Uint32 width, Uint32 height) {
+Texture* SDL2Renderer::CreateTexture(int format, int access, Uint32 width, Uint32 height) {
 	Texture* texture = Texture::New(format, access, width, height);
 
 	if (!SDL2Renderer::InitializeTexture(texture)) {
@@ -225,8 +225,8 @@ Texture* SDL2Renderer::CreateTexture(Uint32 format, Uint32 access, Uint32 width,
 	return texture;
 }
 bool SDL2Renderer::ReinitializeTexture(Texture* texture,
-	Uint32 format,
-	Uint32 access,
+	int format,
+	int access,
 	Uint32 width,
 	Uint32 height) {
 	if (texture->DriverData != nullptr) {
@@ -284,8 +284,6 @@ bool SDL2Renderer::SetRenderTarget(Texture* texture) {
 	return SDL_SetRenderTarget(Renderer, *(SDL_Texture**)texture->DriverData) == 0;
 }
 void SDL2Renderer::CopyScreen(void* pixels, int width, int height) {
-	Viewport* vp = &Graphics::CurrentViewport;
-
 	SDL_Rect r = {0, 0, width, height};
 
 	int format = 0;
@@ -494,10 +492,6 @@ void SDL2Renderer::DrawSprite(ISprite* sprite,
 	float scaleH,
 	float rotation,
 	int paletteID) {
-	if (Graphics::SpriteRangeCheck(sprite, animation, frame)) {
-		return;
-	}
-
 	AnimFrame animframe = sprite->Animations[animation].Frames[frame];
 	float fX = flipX ? -1.0 : 1.0;
 	float fY = flipY ? -1.0 : 1.0;
@@ -530,10 +524,6 @@ void SDL2Renderer::DrawSpritePart(ISprite* sprite,
 	float scaleH,
 	float rotation,
 	int paletteID) {
-	if (Graphics::SpriteRangeCheck(sprite, animation, frame)) {
-		return;
-	}
-
 	AnimFrame animframe = sprite->Animations[animation].Frames[frame];
 	if (sx == animframe.Width) {
 		return;

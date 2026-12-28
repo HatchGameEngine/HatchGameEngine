@@ -2,22 +2,19 @@
 #include <Engine/Bytecode/StandardLibrary.h>
 
 #include <Engine/Audio/AudioManager.h>
-#include <Engine/Bytecode/Compiler.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
+#include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
-#include <Engine/Bytecode/TypeImpl/StreamImpl.h>
+#include <HSL/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/TextureImpl.h>
-#include <Engine/Bytecode/Value.h>
-#include <Engine/Bytecode/ValuePrinter.h>
 #include <Engine/Diagnostics/Clock.h>
 #include <Engine/Error.h>
 #include <Engine/Extensions/Discord.h>
 #include <Engine/Filesystem/Directory.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/Graphics.h>
-#include <Engine/Hashing/CRC32.h>
 #include <Engine/Hashing/CombinedHash.h>
 #include <Engine/Hashing/FNV1A.h>
 #include <Engine/IO/FileStream.h>
@@ -58,7 +55,7 @@
 
 #include <Libraries/nanoprintf.h>
 
-#define THROW_ERROR(...) ScriptManager::Threads[threadID].ThrowRuntimeError(false, __VA_ARGS__)
+#define THROW_ERROR VM_THROW_ERROR
 
 #define CHECK_ARGCOUNT(expects) \
 	if (argCount != expects) { \
@@ -75,579 +72,11 @@
 			return NULL_VAL; \
 		return NULL_VAL; \
 	}
-#define GET_ARG(argIndex, argFunction) (argFunction(args, argIndex, threadID))
+#define GET_ARG(argIndex, argFunction) (argFunction(args, argIndex, thread))
 #define GET_ARG_OPT(argIndex, argFunction, argDefault) \
 	(argIndex < argCount ? GET_ARG(argIndex, argFunction) : argDefault)
 
-// Get([0-9A-Za-z]+)\(([0-9A-Za-z]+), ([0-9A-Za-z]+)\)
-// Get$1($2, $3, threadID)
-
-namespace LOCAL {
-inline int GetInteger(VMValue* args, int index, Uint32 threadID) {
-	int value = 0;
-	switch (args[index].Type) {
-	case VAL_INTEGER:
-	case VAL_LINKED_INTEGER:
-		value = AS_INTEGER(args[index]);
-		break;
-	default:
-		if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-			    index + 1,
-			    GetTypeString(VAL_INTEGER),
-			    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-	}
-	return value;
-}
-inline float GetDecimal(VMValue* args, int index, Uint32 threadID) {
-	float value = 0.0f;
-	switch (args[index].Type) {
-	case VAL_DECIMAL:
-	case VAL_LINKED_DECIMAL:
-		value = AS_DECIMAL(args[index]);
-		break;
-	case VAL_INTEGER:
-	case VAL_LINKED_INTEGER:
-		value = AS_DECIMAL(Value::CastAsDecimal(args[index]));
-		break;
-	default:
-		if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-			    index + 1,
-			    GetTypeString(VAL_DECIMAL),
-			    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-	}
-	return value;
-}
-inline char* GetString(VMValue* args, int index, Uint32 threadID) {
-	char* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_STRING(args[index])) {
-			value = AS_CSTRING(args[index]);
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    GetObjectTypeString(OBJ_STRING),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Unlock();
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjString* GetVMString(VMValue* args, int index, Uint32 threadID) {
-	ObjString* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_STRING(args[index])) {
-			value = AS_STRING(args[index]);
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    GetObjectTypeString(OBJ_STRING),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Unlock();
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjArray* GetArray(VMValue* args, int index, Uint32 threadID) {
-	ObjArray* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_ARRAY(args[index])) {
-			value = (ObjArray*)(AS_OBJECT(args[index]));
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    GetObjectTypeString(OBJ_ARRAY),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjMap* GetMap(VMValue* args, int index, Uint32 threadID) {
-	ObjMap* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_MAP(args[index])) {
-			value = (ObjMap*)(AS_OBJECT(args[index]));
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    GetObjectTypeString(OBJ_MAP),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline CollisionBox GetHitbox(VMValue* args, int index, Uint32 threadID) {
-	CollisionBox box;
-	if (IS_HITBOX(args[index])) {
-		Sint16* values = AS_HITBOX(args[index]);
-		box.Left = values[HITBOX_LEFT];
-		box.Top = values[HITBOX_TOP];
-		box.Right = values[HITBOX_RIGHT];
-		box.Bottom = values[HITBOX_BOTTOM];
-	}
-	else if (IS_ARRAY(args[index])) {
-		if (ScriptManager::Lock()) {
-			Sint16 values[NUM_HITBOX_SIDES];
-
-			ObjArray* array = AS_ARRAY(args[index]);
-
-			if (array->Values->size() != NUM_HITBOX_SIDES) {
-				if (THROW_ERROR("Expected array to have %d elements instead of %d.",
-					    NUM_HITBOX_SIDES,
-					    array->Values->size()) == ERROR_RES_CONTINUE) {
-					ScriptManager::Threads[threadID].ReturnFromNative();
-				}
-				ScriptManager::Unlock();
-				return box;
-			}
-
-			for (int i = 0; i < NUM_HITBOX_SIDES; i++) {
-				VMValue value = (*array->Values)[i];
-				if (!IS_INTEGER(value)) {
-					THROW_ERROR(
-						"Expected value at index %d to be of type %s instead of %s.",
-						i,
-						GetTypeString(VAL_INTEGER),
-						GetValueTypeString(value));
-					ScriptManager::Unlock();
-					return box;
-				}
-				values[i] = AS_INTEGER(value);
-			}
-
-			box.Left = values[HITBOX_LEFT];
-			box.Top = values[HITBOX_TOP];
-			box.Right = values[HITBOX_RIGHT];
-			box.Bottom = values[HITBOX_BOTTOM];
-
-			ScriptManager::Unlock();
-		}
-	}
-	else {
-		if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-			    index + 1,
-			    GetTypeString(VAL_HITBOX),
-			    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-	}
-	return box;
-}
-inline ObjBoundMethod* GetBoundMethod(VMValue* args, int index, Uint32 threadID) {
-	ObjBoundMethod* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_BOUND_METHOD(args[index])) {
-			value = (ObjBoundMethod*)(AS_OBJECT(args[index]));
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    GetObjectTypeString(OBJ_BOUND_METHOD),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjFunction* GetFunction(VMValue* args, int index, Uint32 threadID) {
-	ObjFunction* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_FUNCTION(args[index])) {
-			value = (ObjFunction*)(AS_OBJECT(args[index]));
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    GetObjectTypeString(OBJ_FUNCTION),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline VMValue GetCallable(VMValue* args, int index, Uint32 threadID) {
-	VMValue value = NULL_VAL;
-	if (ScriptManager::Lock()) {
-		if (IS_CALLABLE(args[index])) {
-			value = args[index];
-		}
-		else {
-			if (THROW_ERROR(
-				    "Expected argument %d to be of type callable instead of %s.",
-				    index + 1,
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjInstance* GetInstance(VMValue* args, int index, Uint32 threadID) {
-	ObjInstance* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_INSTANCEABLE(args[index])) {
-			value = AS_INSTANCE(args[index]);
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    GetObjectTypeString(OBJ_INSTANCE),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjEntity* GetEntity(VMValue* args, int index, Uint32 threadID) {
-	ObjEntity* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_ENTITY(args[index])) {
-			value = AS_ENTITY(args[index]);
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    GetObjectTypeString(OBJ_ENTITY),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjStream* GetStream(VMValue* args, int index, Uint32 threadID) {
-	ObjStream* value = NULL;
-	if (ScriptManager::Lock()) {
-		if (IS_STREAM(args[index])) {
-			value = AS_STREAM(args[index]);
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    Value::GetObjectTypeName(StreamImpl::Class),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjShader* GetShader(VMValue* args, int index, Uint32 threadID) {
-	ObjShader* value = nullptr;
-	if (ScriptManager::Lock()) {
-		if (IS_SHADER(args[index])) {
-			value = AS_SHADER(args[index]);
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    Value::GetObjectTypeName(ShaderImpl::Class),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline ObjFont* GetFont(VMValue* args, int index, Uint32 threadID) {
-	ObjFont* value = nullptr;
-	if (ScriptManager::Lock()) {
-		if (IS_FONT(args[index])) {
-			value = AS_FONT(args[index]);
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    Value::GetObjectTypeName(FontImpl::Class),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-
-inline ISprite* GetSpriteIndex(int where, Uint32 threadID) {
-	if (where < 0 || where >= (int)Scene::SpriteList.size()) {
-		if (THROW_ERROR("Sprite index \"%d\" outside bounds of list.", where) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-
-		return NULL;
-	}
-
-	if (!Scene::SpriteList[where]) {
-		return NULL;
-	}
-
-	return Scene::SpriteList[where]->AsSprite;
-}
-inline ISprite* GetSprite(VMValue* args, int index, Uint32 threadID) {
-	int where = GetInteger(args, index, threadID);
-	return GetSpriteIndex(where, threadID);
-}
-inline Image* GetImage(VMValue* args, int index, Uint32 threadID) {
-	int where = GetInteger(args, index, threadID);
-	if (where < 0 || where >= (int)Scene::ImageList.size()) {
-		if (THROW_ERROR("Image index \"%d\" outside bounds of list.", where) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-
-		return NULL;
-	}
-
-	if (!Scene::ImageList[where]) {
-		return NULL;
-	}
-
-	return Scene::ImageList[where]->AsImage;
-}
-inline ObjTexture* GetTexture(VMValue* args, int index, Uint32 threadID) {
-	ObjTexture* value = nullptr;
-	if (ScriptManager::Lock()) {
-		if (IS_TEXTURE(args[index])) {
-			value = AS_TEXTURE(args[index]);
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    Value::GetObjectTypeName(TextureImpl::Class),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return value;
-}
-inline Texture* GetDrawable(VMValue* args, int index, Uint32 threadID) {
-	Texture* texture = nullptr;
-	if (ScriptManager::Lock()) {
-		if (IS_TEXTURE(args[index])) {
-			ObjTexture* textureObj = AS_TEXTURE(args[index]);
-
-			texture = (Texture*)TextureImpl::GetTexture(textureObj);
-
-			if (texture == nullptr) {
-				THROW_ERROR("Texture is no longer valid!");
-			}
-		}
-		else if (IS_INTEGER(args[index])) {
-			ScriptManager::Unlock();
-
-			Image* image = GetImage(args, index, threadID);
-			if (!image) {
-				return nullptr;
-			}
-
-			return image->TexturePtr;
-		}
-		else {
-			if (THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-				    index + 1,
-				    Value::GetObjectTypeName(TextureImpl::Class),
-				    GetValueTypeString(args[index])) == ERROR_RES_CONTINUE) {
-				ScriptManager::Threads[threadID].ReturnFromNative();
-			}
-		}
-		ScriptManager::Unlock();
-	}
-	return texture;
-}
-inline ISound* GetSound(VMValue* args, int index, Uint32 threadID) {
-	int where = GetInteger(args, index, threadID);
-	if (where < 0 || where >= (int)Scene::SoundList.size()) {
-		if (THROW_ERROR("Sound index \"%d\" outside bounds of list.", where) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-
-		return NULL;
-	}
-
-	if (!Scene::SoundList[where]) {
-		return NULL;
-	}
-
-	return Scene::SoundList[where]->AsSound;
-}
-inline ISound* GetMusic(VMValue* args, int index, Uint32 threadID) {
-	int where = GetInteger(args, index, threadID);
-	if (where < 0 || where >= (int)Scene::MusicList.size()) {
-		if (THROW_ERROR("Music index \"%d\" outside bounds of list.", where) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-
-		return NULL;
-	}
-
-	if (!Scene::MusicList[where]) {
-		return NULL;
-	}
-
-	return Scene::MusicList[where]->AsMusic;
-}
-inline IModel* GetModel(VMValue* args, int index, Uint32 threadID) {
-	int where = GetInteger(args, index, threadID);
-	if (where < 0 || where >= (int)Scene::ModelList.size()) {
-		if (THROW_ERROR("Model index \"%d\" outside bounds of list.", where) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-
-		return NULL;
-	}
-
-	if (!Scene::ModelList[where]) {
-		return NULL;
-	}
-
-	return Scene::ModelList[where]->AsModel;
-}
-inline MediaBag* GetVideo(VMValue* args, int index, Uint32 threadID) {
-	int where = GetInteger(args, index, threadID);
-	if (where < 0 || where >= (int)Scene::MediaList.size()) {
-		if (THROW_ERROR("Video index \"%d\" outside bounds of list.", where) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-
-		return NULL;
-	}
-
-	if (!Scene::MediaList[where]) {
-		return NULL;
-	}
-
-	return Scene::MediaList[where]->AsMedia;
-}
-inline Animator* GetAnimator(VMValue* args, int index, Uint32 threadID) {
-	int where = GetInteger(args, index, threadID);
-	if (where < 0 || where >= (int)Scene::AnimatorList.size()) {
-		if (THROW_ERROR("Animator index \"%d\" outside bounds of list.", where) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-
-		return NULL;
-	}
-
-	if (!Scene::AnimatorList[where]) {
-		return NULL;
-	}
-
-	return Scene::AnimatorList[where];
-}
-} // namespace LOCAL
-
-// NOTE:
-// Integers specifically need to be whole integers.
-// Floats can be just any countable real number.
-int StandardLibrary::GetInteger(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetInteger(args, index, threadID);
-}
-float StandardLibrary::GetDecimal(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetDecimal(args, index, threadID);
-}
-char* StandardLibrary::GetString(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetString(args, index, threadID);
-}
-ObjString* StandardLibrary::GetVMString(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetVMString(args, index, threadID);
-}
-ObjArray* StandardLibrary::GetArray(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetArray(args, index, threadID);
-}
-ObjMap* StandardLibrary::GetMap(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetMap(args, index, threadID);
-}
-ISprite* StandardLibrary::GetSprite(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetSprite(args, index, threadID);
-}
-Image* StandardLibrary::GetImage(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetImage(args, index, threadID);
-}
-ObjTexture* StandardLibrary::GetTexture(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetTexture(args, index, threadID);
-}
-Texture* StandardLibrary::GetDrawable(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetDrawable(args, index, threadID);
-}
-ISound* StandardLibrary::GetSound(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetSound(args, index, threadID);
-}
-ObjInstance* StandardLibrary::GetInstance(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetInstance(args, index, threadID);
-}
-ObjEntity* StandardLibrary::GetEntity(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetEntity(args, index, threadID);
-}
-ObjFunction* StandardLibrary::GetFunction(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetFunction(args, index, threadID);
-}
-ObjShader* StandardLibrary::GetShader(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetShader(args, index, threadID);
-}
-ObjFont* StandardLibrary::GetFont(VMValue* args, int index, Uint32 threadID) {
-	return LOCAL::GetFont(args, index, threadID);
-}
-
-void StandardLibrary::CheckArgCount(int argCount, int expects) {
-	Uint32 threadID = 0;
-	if (argCount != expects) {
-		if (THROW_ERROR("Expected %d arguments but got %d.", expects, argCount) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-	}
-}
-void StandardLibrary::CheckAtLeastArgCount(int argCount, int expects) {
-	Uint32 threadID = 0;
-	if (argCount < expects) {
-		if (THROW_ERROR("Expected at least %d arguments but got %d.", expects, argCount) ==
-			ERROR_RES_CONTINUE) {
-			ScriptManager::Threads[threadID].ReturnFromNative();
-		}
-	}
-}
-
-using namespace LOCAL;
-
-Uint8 String_ToUpperCase_Map_ExtendedASCII[0x100];
-Uint8 String_ToLowerCase_Map_ExtendedASCII[0x100];
+using namespace ScriptTypes;
 
 typedef float MatrixHelper[4][4];
 
@@ -664,21 +93,23 @@ void MatrixHelper_CopyTo(MatrixHelper* helper, ObjArray* array) {
 	}
 }
 
-VMValue ReturnString(const char* str) {
-	if (str && ScriptManager::Lock()) {
-		ObjString* string = CopyString(str);
-		ScriptManager::Unlock();
+#define COPY_STRING(str) thread->Manager->CopyString(str)
+
+VMValue ReturnString(VMThread* thread, const char* str) {
+	if (str && thread->Manager->Lock()) {
+		ObjString* string = COPY_STRING(str);
+		thread->Manager->Unlock();
 		return OBJECT_VAL(string);
 	}
 	return NULL_VAL;
 }
 
-VMValue ReturnString(std::string str) {
-	return ReturnString(str.c_str());
+VMValue ReturnString(VMThread* thread, std::string str) {
+	return ReturnString(thread, str.c_str());
 }
 
-void AddToMap(ObjMap* map, const char* key, VMValue value) {
-	VMValue keyValue = OBJECT_VAL(CopyString(key));
+void AddToMap(VMThread* thread, ObjMap* map, const char* key, VMValue value) {
+	VMValue keyValue = OBJECT_VAL(thread->Manager->CopyString(key));
 	Uint32 hash = Value::Hash(keyValue);
 	map->Keys->Put(hash, keyValue);
 	map->Values->Put(hash, value);
@@ -792,7 +223,7 @@ bool GetAnimatorSpace(vector<Animator*>* list, size_t* index, bool* foundEmpty) 
 }
 /***
  * Animator.Create
- * \desc Creates a new animator.
+ * \desc Creates a new animator in the scene's animator list.
  * \paramOpt sprite (integer): The index of the sprite.
  * \paramOpt animationID (integer): Which animation to use.
  * \paramOpt frameID (integer): Which frame to use.
@@ -800,14 +231,18 @@ bool GetAnimatorSpace(vector<Animator*>* list, size_t* index, bool* foundEmpty) 
  * \return integer Returns the index of the Animator.
  * \ns Animator
  */
-VMValue Animator_Create(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_Create(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(0);
 
+	int spriteIndex = argCount >= 1 ? GET_ARG(0, GetInteger) : -1;
+	int animationID = argCount >= 2 ? GET_ARG(1, GetInteger) : 0;
+	int frameID = argCount >= 3 ? GET_ARG(2, GetInteger) : 0;
+
 	Animator* animator = new Animator();
-	animator->Sprite = argCount >= 1 ? GET_ARG(0, GetInteger) : -1;
-	animator->CurrentAnimation = argCount >= 2 ? GET_ARG(1, GetInteger) : -1;
-	animator->CurrentFrame = argCount >= 3 ? GET_ARG(2, GetInteger) : -1;
 	animator->UnloadPolicy = argCount >= 4 ? GET_ARG(3, GetInteger) : SCOPE_SCENE;
+	if (spriteIndex >= 0) {
+		AnimatorImpl::ApplyAnimation(animator, spriteIndex, animationID, frameID, true);
+	}
 
 	size_t index = 0;
 	bool emptySlot = false;
@@ -826,12 +261,15 @@ VMValue Animator_Create(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Animator.Remove
- * \desc Removes an animator.
+ * \desc Removes an animator. This is not needed for Animator objects.
  * \param animator (integer): The index of the animator.
  * \ns Animator
  */
-VMValue Animator_Remove(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_Remove(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
+	if (IS_ANIMATOR(args[0])) {
+		return NULL_VAL;
+	}
 	int animator = GET_ARG(0, GetInteger);
 	if (animator < 0 || animator >= (int)Scene::AnimatorList.size()) {
 		return NULL_VAL;
@@ -844,6 +282,68 @@ VMValue Animator_Remove(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
+ * Animator.Copy
+ * \desc Creates an animator object with the same state as another animator.
+ * \param animator (Animator): The animator to copy.
+ * \return Animator Returns a new animator object, or `null` if the animator is not valid.
+ * \ns Animator
+ */
+ /***
+ * Animator.Copy
+ * \desc Creates an animator object with the same state as another animator.
+ * \param animator (integer): The animator to copy.
+ * \return Animator Returns a new animator object, or `null` if the animator is not valid.
+ * \ns Animator
+ */
+VMValue Animator_Copy(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return NULL_VAL;
+	}
+	return OBJECT_VAL(GetScriptManager(thread)->ImplAnimator->New(new Animator(*animator)));
+}
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (Animator): The animator to change.
+ * \param source (Animator): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (integer): The animator to change.
+ * \param source (integer): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (Animator): The animator to change.
+ * \param source (integer): The animator to copy from.
+ * \ns Animator
+ */
+/***
+ * Animator.CopyFrom
+ * \desc Copies the state of one animator into another.
+ * \param animator (integer): The animator to change.
+ * \param source (Animator): The animator to copy from.
+ * \ns Animator
+ */
+VMValue Animator_CopyFrom(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(2);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	Animator* source = GET_ARG(1, GetAnimator);
+	if (!animator || !source || animator == source) {
+		return NULL_VAL;
+	}
+	Uint32 unloadPolicy = animator->UnloadPolicy;
+	*animator = *source;
+	animator->UnloadPolicy = unloadPolicy;
+	return NULL_VAL;
+}
+/***
  * Animator.SetAnimation
  * \desc Sets the current animation and frame of an animator.
  * \param animator (integer): The index of the animator.
@@ -853,7 +353,7 @@ VMValue Animator_Remove(int argCount, VMValue* args, Uint32 threadID) {
  * \param forceApply (boolean): Whether to force the animation to go back to the frame if the animation is the same as the current animation.
  * \ns Animator
  */
-VMValue Animator_SetAnimation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetAnimation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	int spriteIndex = GET_ARG(1, GetInteger);
@@ -865,50 +365,7 @@ VMValue Animator_SetAnimation(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	if (spriteIndex < 0 || spriteIndex >= (int)Scene::SpriteList.size() || !Scene::SpriteList[spriteIndex]) {
-		if (animator) {
-			animator->Frames.clear();
-			animator->Sprite = -1;
-			animator->CurrentAnimation = -1;
-			animator->CurrentFrame = -1;
-		}
-		return NULL_VAL;
-	}
-
-	ISprite* sprite = Scene::SpriteList[spriteIndex]->AsSprite;
-	if (!sprite || animationID < 0 || animationID >= (int)sprite->Animations.size()) {
-		animator->CurrentAnimation = -1;
-		return NULL_VAL;
-	}
-
-	if (frameID < 0 || frameID >= (int)sprite->Animations[animationID].Frames.size()) {
-		animator->CurrentFrame = -1;
-		return NULL_VAL;
-	}
-
-	Animation anim = sprite->Animations[animationID];
-	vector<AnimFrame> frames = anim.Frames;
-
-	if (animator->CurrentAnimation == animationID && !forceApply) {
-		return NULL_VAL;
-	}
-
-	animator->Frames = frames;
-	animator->AnimationTimer = 0;
-	animator->Sprite = spriteIndex;
-	animator->CurrentFrame = frameID;
-	animator->FrameCount = anim.FrameCount;
-	animator->Duration = animator->Frames[frameID].Duration;
-	animator->AnimationSpeed = anim.AnimationSpeed;
-	animator->RotationStyle = anim.Flags;
-	animator->LoopIndex = anim.FrameToLoop;
-	animator->PrevAnimation = animator->CurrentAnimation;
-	animator->CurrentAnimation = animationID;
-
-	if (animator->RotationStyle == ROTSTYLE_STATICFRAMES) {
-		animator->FrameCount >>= 1;
-	}
-
+	AnimatorImpl::ApplyAnimation(animator, spriteIndex, animationID, frameID, forceApply);
 	return NULL_VAL;
 }
 /***
@@ -917,9 +374,12 @@ VMValue Animator_SetAnimation(int argCount, VMValue* args, Uint32 threadID) {
  * \param animator (integer): The index of the animator.
  * \ns Animator
  */
-VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_Animate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
+
+	if (animator->Ended)
+		return NULL_VAL;
 
 	if (!animator || !animator->Frames.size()) {
 		return NULL_VAL;
@@ -935,11 +395,8 @@ VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	if (animator->CurrentAnimation < 0 ||
-		animator->CurrentAnimation >= (int)sprite->Animations.size() ||
-		animator->CurrentFrame < 0 ||
-		animator->CurrentFrame >=
-			(int)sprite->Animations[animator->CurrentAnimation].Frames.size()) {
+	if (animator->CurrentAnimation < 0 || animator->CurrentAnimation >= (int)sprite->Animations.size() ||
+		animator->CurrentFrame < 0 || animator->CurrentFrame >= (int)sprite->Animations[animator->CurrentAnimation].Frames.size()) {
 		return NULL_VAL;
 	}
 
@@ -950,7 +407,14 @@ VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
 
 		animator->AnimationTimer -= animator->Duration;
 		if (animator->CurrentFrame >= animator->FrameCount) {
-			animator->CurrentFrame = animator->LoopIndex;
+			if(animator->IsLooping)
+				animator->CurrentFrame = animator->LoopIndex;
+			else
+			{
+				animator->CurrentFrame = animator->FrameCount - 1;
+				animator->Update = false;
+				animator->Ended = true;
+			}
 		}
 
 		animator->Duration = animator->Frames[animator->CurrentFrame].Duration;
@@ -959,13 +423,63 @@ VMValue Animator_Animate(int argCount, VMValue* args, Uint32 threadID) {
 	return NULL_VAL;
 }
 /***
+ * Animator.StartAnimation
+ * \desc Starts a previously stopped animation.
+ * \param animator (integer): The animator index to change.
+ * \ns Animator
+ */
+VMValue Animator_StartAnimation(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return NULL_VAL;
+	}
+	animator->Ended = false;
+	return NULL_VAL;
+}
+
+/***
+ * Animator.StopAnimation
+ * \desc Stops the currently playing animation.
+ * \param animator (integer): The animator index to change.
+ * \ns Animator
+ */
+VMValue Animator_StopAnimation(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return NULL_VAL;
+	}
+	animator->Ended = true;
+	return NULL_VAL;
+}
+
+/***
+ * Animator.AnimationEnded
+ * \desc Checks if the animation of an animator has ended.
+ * \param animator (integer): The index of the animator.
+ * \return boolean Returns a boolean.
+ * \ns Animator
+ */
+VMValue Animator_AnimationEnded(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+
+	if (!animator) {
+		return INTEGER_VAL(0);
+	}
+
+	return INTEGER_VAL(animator->Ended);
+}
+
+/***
  * Animator.GetSprite
  * \desc Gets the sprite index of an animator.
  * \param animator (integer): The index of the animator.
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetSprite(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetSprite(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -980,7 +494,7 @@ VMValue Animator_GetSprite(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetCurrentAnimation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetCurrentAnimation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -995,7 +509,7 @@ VMValue Animator_GetCurrentAnimation(int argCount, VMValue* args, Uint32 threadI
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetCurrentFrame(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetCurrentFrame(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1010,15 +524,15 @@ VMValue Animator_GetCurrentFrame(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the frame ID of the animator's current sprite frame.
  * \ns Animator
  */
-VMValue Animator_GetFrameID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetFrameID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (animator && animator->Sprite >= 0 && animator->CurrentAnimation >= 0 &&
 		animator->CurrentFrame >= 0) {
-		ISprite* sprite = GetSpriteIndex(animator->Sprite, threadID);
+		ISprite* sprite = GetSpriteIndex(animator->Sprite, thread);
 
-		if (!sprite || animator->CurrentAnimation >= sprite->Animations.size()
-			|| animator->CurrentFrame >= sprite->Animations[animator->CurrentAnimation].Frames.size()) {
+		if (!sprite || animator->CurrentAnimation >= (int)sprite->Animations.size()
+			|| animator->CurrentFrame >= (int)sprite->Animations[animator->CurrentAnimation].Frames.size()) {
 			return INTEGER_VAL(0);
 		}
 
@@ -1034,24 +548,23 @@ VMValue Animator_GetFrameID(int argCount, VMValue* args, Uint32 threadID) {
  * \return hitbox Returns a Hitbox value.
  * \ns Animator
  */
-VMValue Animator_GetHitbox(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetHitbox(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	int hitboxID = GET_ARG_OPT(1, GetInteger, 0);
 	// Do not throw errors here because Animators are allowed to have negative sprite, animation, and frame indexes
 	if (animator && animator->Sprite >= 0 && animator->CurrentAnimation >= 0 &&
 		animator->CurrentFrame >= 0) {
-		ISprite* sprite = GetSpriteIndex(animator->Sprite, threadID);
+		ISprite* sprite = GetSpriteIndex(animator->Sprite, thread);
 		if (!sprite) {
 			return NULL_VAL;
 		}
 
-		if (animator->CurrentAnimation >= sprite->Animations.size()) {
+		if (animator->CurrentAnimation >= (int)sprite->Animations.size()) {
 			return NULL_VAL;
 		}
 
-		if (animator->CurrentFrame >=
-			sprite->Animations[animator->CurrentAnimation].Frames.size()) {
+		if (animator->CurrentFrame >= (int)sprite->Animations[animator->CurrentAnimation].Frames.size()) {
 			return NULL_VAL;
 		}
 
@@ -1064,7 +577,7 @@ VMValue Animator_GetHitbox(int argCount, VMValue* args, Uint32 threadID) {
 				animator->CurrentAnimation);
 			return NULL_VAL;
 		}
-		else if (!(hitboxID > -1 && hitboxID < frame.Boxes.size())) {
+		else if (!(hitboxID > -1 && (size_t)hitboxID < frame.Boxes.size())) {
 			THROW_ERROR("Hitbox %d is not in bounds of frame %d of animation %d.",
 				hitboxID,
 				animator->CurrentFrame,
@@ -1086,7 +599,7 @@ VMValue Animator_GetHitbox(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetPrevAnimation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetPrevAnimation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1101,7 +614,7 @@ VMValue Animator_GetPrevAnimation(int argCount, VMValue* args, Uint32 threadID) 
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetAnimationSpeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetAnimationSpeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1116,7 +629,7 @@ VMValue Animator_GetAnimationSpeed(int argCount, VMValue* args, Uint32 threadID)
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetAnimationTimer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetAnimationTimer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1131,7 +644,7 @@ VMValue Animator_GetAnimationTimer(int argCount, VMValue* args, Uint32 threadID)
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetDuration(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1146,7 +659,7 @@ VMValue Animator_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetFrameCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetFrameCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1161,7 +674,7 @@ VMValue Animator_GetFrameCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetLoopIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetLoopIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1176,7 +689,7 @@ VMValue Animator_GetLoopIndex(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Animator
  */
-VMValue Animator_GetRotationStyle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_GetRotationStyle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1185,13 +698,28 @@ VMValue Animator_GetRotationStyle(int argCount, VMValue* args, Uint32 threadID) 
 	return INTEGER_VAL(animator->RotationStyle);
 }
 /***
+ * Animator.GetAnimationLoop
+ * \desc Gets the looping status of an animation.
+ * \param animator (integer): The index of the animator.
+ * \return boolean Returns a boolean value.
+ * \ns Animator
+ */
+VMValue Animator_GetAnimationLoop(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return INTEGER_VAL(0);
+	}
+	return INTEGER_VAL(animator->IsLooping);
+}
+/***
  * Animator.SetSprite
  * \desc Sets the sprite index of an animator.
  * \param animator (integer): The animator index to change.
  * \param spriteID (integer): The sprite ID.
  * \ns Animator
  */
-VMValue Animator_SetSprite(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetSprite(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1207,7 +735,7 @@ VMValue Animator_SetSprite(int argCount, VMValue* args, Uint32 threadID) {
  * \param animationID (integer): The animation ID.
  * \ns Animator
  */
-VMValue Animator_SetCurrentAnimation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetCurrentAnimation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1223,7 +751,7 @@ VMValue Animator_SetCurrentAnimation(int argCount, VMValue* args, Uint32 threadI
  * \param frameID (integer): The frame ID.
  * \ns Animator
  */
-VMValue Animator_SetCurrentFrame(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetCurrentFrame(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1239,7 +767,7 @@ VMValue Animator_SetCurrentFrame(int argCount, VMValue* args, Uint32 threadID) {
  * \param prevAnimationID (integer): The animation ID.
  * \ns Animator
  */
-VMValue Animator_SetPrevAnimation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetPrevAnimation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1255,7 +783,7 @@ VMValue Animator_SetPrevAnimation(int argCount, VMValue* args, Uint32 threadID) 
  * \param speed (integer): The animation speed.
  * \ns Animator
  */
-VMValue Animator_SetAnimationSpeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetAnimationSpeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1271,7 +799,7 @@ VMValue Animator_SetAnimationSpeed(int argCount, VMValue* args, Uint32 threadID)
  * \param timer (integer): The animation timer.
  * \ns Animator
  */
-VMValue Animator_SetAnimationTimer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetAnimationTimer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1287,7 +815,7 @@ VMValue Animator_SetAnimationTimer(int argCount, VMValue* args, Uint32 threadID)
  * \param duration (integer): The animator's changed duration.
  * \ns Animator
  */
-VMValue Animator_SetDuration(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetDuration(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1303,7 +831,7 @@ VMValue Animator_SetDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \param frameCount (integer): The animator's changed frame count.
  * \ns Animator
  */
-VMValue Animator_SetFrameCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetFrameCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1319,7 +847,7 @@ VMValue Animator_SetFrameCount(int argCount, VMValue* args, Uint32 threadID) {
  * \param loopIndex (integer): The animator's changed loop index.
  * \ns Animator
  */
-VMValue Animator_SetLoopIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetLoopIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1335,7 +863,7 @@ VMValue Animator_SetLoopIndex(int argCount, VMValue* args, Uint32 threadID) {
  * \param rotationStyle (integer): The animator's changed rotation style.
  * \ns Animator
  */
-VMValue Animator_SetRotationStyle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_SetRotationStyle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1344,6 +872,24 @@ VMValue Animator_SetRotationStyle(int argCount, VMValue* args, Uint32 threadID) 
 	animator->RotationStyle = GET_ARG(1, GetInteger);
 	return NULL_VAL;
 }
+
+/***
+ * Animator.SetAnimationLoop
+ * \desc Sets the animation of an animator to loop.
+ * \param animator (integer): The animator index to change.
+ * \param loop (boolean): The animator's changed loop status.
+ * \ns Animator
+ */
+VMValue Animator_SetAnimationLoop(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(2);
+	Animator* animator = GET_ARG(0, GetAnimator);
+	if (!animator) {
+		return NULL_VAL;
+	}
+	animator->IsLooping = GET_ARG(1, GetInteger);
+	return NULL_VAL;
+}
+
 /***
  * Animator.AdjustCurrentAnimation
  * \desc Adjusts the current animation of an animator by an amount.
@@ -1351,7 +897,7 @@ VMValue Animator_SetRotationStyle(int argCount, VMValue* args, Uint32 threadID) 
  * \param amount (integer): The amount to adjust the animator's animation ID.
  * \ns Animator
  */
-VMValue Animator_AdjustCurrentAnimation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_AdjustCurrentAnimation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1367,7 +913,7 @@ VMValue Animator_AdjustCurrentAnimation(int argCount, VMValue* args, Uint32 thre
  * \param amount (integer): The amount to adjust the animator's frame ID.
  * \ns Animator
  */
-VMValue Animator_AdjustCurrentFrame(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_AdjustCurrentFrame(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1383,7 +929,7 @@ VMValue Animator_AdjustCurrentFrame(int argCount, VMValue* args, Uint32 threadID
  * \param amount (integer): The amount to adjust the animator's animation speed.
  * \ns Animator
  */
-VMValue Animator_AdjustAnimationSpeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_AdjustAnimationSpeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1399,7 +945,7 @@ VMValue Animator_AdjustAnimationSpeed(int argCount, VMValue* args, Uint32 thread
  * \param amount (integer): The amount to adjust the animator's animation timer.
  * \ns Animator
  */
-VMValue Animator_AdjustAnimationTimer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_AdjustAnimationTimer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1415,7 +961,7 @@ VMValue Animator_AdjustAnimationTimer(int argCount, VMValue* args, Uint32 thread
  * \param amount (integer): The amount to adjust the animator's duration.
  * \ns Animator
  */
-VMValue Animator_AdjustDuration(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_AdjustDuration(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1431,7 +977,7 @@ VMValue Animator_AdjustDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \param amount (integer): The amount to adjust the animator's duration.
  * \ns Animator
  */
-VMValue Animator_AdjustFrameCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_AdjustFrameCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1447,7 +993,7 @@ VMValue Animator_AdjustFrameCount(int argCount, VMValue* args, Uint32 threadID) 
  * \param amount (integer): The amount to adjust the animator's loop index.
  * \ns Animator
  */
-VMValue Animator_AdjustLoopIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Animator_AdjustLoopIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Animator* animator = GET_ARG(0, GetAnimator);
 	if (!animator) {
@@ -1466,7 +1012,7 @@ VMValue Animator_AdjustLoopIndex(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an API response code.
  * \ns API.Discord
  */
-VMValue Discord_Init(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_Init(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	const char* applicationID = GET_ARG(0, GetString);
 	int result = Discord::Init(applicationID);
@@ -1503,7 +1049,7 @@ The integration must have been initialized with `API.Discord.Init` before callin
  * \paramOpt startTime (integer): A Unix timestamp of when the activity started. If `0`, the timer is disabled.
  * \ns API.Discord
  */
-VMValue Discord_UpdateRichPresence(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_UpdateRichPresence(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	const char* details = GET_ARG(0, GetString);
 	const char* state = GET_ARG_OPT(1, GetString, nullptr);
@@ -1546,7 +1092,7 @@ This doesn't update the user's presence; you must call `API.Discord.UpdateActivi
  * \param details (string): The first line of text in the Rich Presence.
  * \ns API.Discord
  */
-VMValue Discord_SetActivityDetails(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_SetActivityDetails(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	const char* details = GET_ARG(0, GetString);
 
@@ -1565,7 +1111,7 @@ This doesn't update the user's presence; you must call `API.Discord.UpdateActivi
  * \param details (string): The second line of text, appearing below details.
  * \ns API.Discord
  */
-VMValue Discord_SetActivityState(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_SetActivityState(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	const char* state = GET_ARG(0, GetString);
 
@@ -1585,7 +1131,7 @@ This doesn't update the user's presence; you must call `API.Discord.UpdateActivi
  * \paramOpt largeImageText (string): The hover text of the large image.
  * \ns API.Discord
  */
-VMValue Discord_SetActivityLargeImage(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_SetActivityLargeImage(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	const char* key = GET_ARG(0, GetString);
 	const char* text = GET_ARG_OPT(1, GetString, nullptr);
@@ -1611,7 +1157,7 @@ This doesn't update the user's presence; you must call `API.Discord.UpdateActivi
  * \paramOpt smallImageText (string): The hover text of the small image.
  * \ns API.Discord
  */
-VMValue Discord_SetActivitySmallImage(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_SetActivitySmallImage(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	const char* key = GET_ARG(0, GetString);
 	const char* text = GET_ARG_OPT(1, GetString, nullptr);
@@ -1636,7 +1182,7 @@ This doesn't update the user's presence; you must call `API.Discord.UpdateActivi
  * \param timestamp (integer): A Unix timestamp of when the timer started. If `0`, the timer is disabled.
  * \ns API.Discord
  */
-VMValue Discord_SetActivityElapsedTimer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_SetActivityElapsedTimer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int timestamp = GET_ARG(0, GetInteger);
 
@@ -1655,7 +1201,7 @@ This doesn't update the user's presence; you must call `API.Discord.UpdateActivi
  * \param timestamp (integer): A Unix timestamp of when the timer will end. If `0`, the timer is disabled.
  * \ns API.Discord
  */
-VMValue Discord_SetActivityRemainingTimer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_SetActivityRemainingTimer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int timestamp = GET_ARG(0, GetInteger);
 
@@ -1675,7 +1221,7 @@ This doesn't update the user's presence; you must call `API.Discord.UpdateActivi
  * \paramOpt maxSize (integer): The max size of the party.
  * \ns API.Discord
  */
-VMValue Discord_SetActivityPartySize(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_SetActivityPartySize(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int currentSize = GET_ARG(0, GetInteger);
 	int maxSize = GET_ARG_OPT(1, GetInteger, 0);
@@ -1697,7 +1243,7 @@ VMValue Discord_SetActivityPartySize(int argCount, VMValue* args, Uint32 threadI
 The integration must have been initialized with `API.Discord.Init` before calling this.
  * \ns API.Discord
  */
-VMValue Discord_UpdateActivity(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_UpdateActivity(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 
 	if (!Discord::Initialized) {
@@ -1715,7 +1261,7 @@ This returns `null` if the integration hasn't received the user's information ye
  * \return string Returns a string value, or `null`.
  * \ns API.Discord
  */
-VMValue Discord_GetCurrentUsername(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_GetCurrentUsername(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 
 	if (!Discord::Initialized) {
@@ -1727,7 +1273,7 @@ VMValue Discord_GetCurrentUsername(int argCount, VMValue* args, Uint32 threadID)
 		return NULL_VAL;
 	}
 
-	return ReturnString(details->Username);
+	return ReturnString(thread, details->Username);
 }
 /***
  * API.Discord.GetCurrentUserID
@@ -1736,7 +1282,7 @@ This returns `null` if the integration hasn't received the user's information ye
  * \return string Returns a string value, or `null`.
  * \ns API.Discord
  */
-VMValue Discord_GetCurrentUserID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_GetCurrentUserID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 
 	if (!Discord::Initialized) {
@@ -1748,7 +1294,7 @@ VMValue Discord_GetCurrentUserID(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	return ReturnString(details->ID);
+	return ReturnString(thread, details->ID);
 }
 /***
  * API.Discord.GetCurrentUserAvatar
@@ -1758,7 +1304,7 @@ The callback function must have two parameters: `responseCode` and `image`. `res
  * \param callback (function): The callback to execute.
  * \ns API.Discord
  */
-VMValue Discord_GetCurrentUserAvatar(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Discord_GetCurrentUserAvatar(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	if (!Discord::Initialized) {
@@ -1777,15 +1323,15 @@ VMValue Discord_GetCurrentUserAvatar(int argCount, VMValue* args, Uint32 threadI
 	}
 
 	VMThreadCallback* callbackData =
-		(VMThreadCallback*)Memory::Malloc(sizeof(VMThreadCallback));
+		(VMThreadCallback*)Memory::TrackedMalloc("Discord_GetCurrentUserAvatar.callbackData", sizeof(VMThreadCallback));
 	if (!callbackData) {
 		return NULL_VAL;
 	}
-	callbackData->ThreadID = threadID;
+	callbackData->Thread = thread;
 	callbackData->Callable = callable;
 
 	DiscordIntegrationCallback* callback =
-		(DiscordIntegrationCallback*)Memory::Malloc(sizeof(DiscordIntegrationCallback));
+		(DiscordIntegrationCallback*)Memory::TrackedMalloc("Discord_GetCurrentUserAvatar.callback", sizeof(DiscordIntegrationCallback));
 	if (!callback) {
 		Memory::Free(callbackData);
 		return NULL_VAL;
@@ -1806,15 +1352,15 @@ VMValue Discord_GetCurrentUserAvatar(int argCount, VMValue* args, Uint32 threadI
  * \return array Returns an array of string values.
  * \ns Application
  */
-VMValue Application_GetCommandLineArguments(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetCommandLineArguments(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	if (ScriptManager::Lock()) {
-		ObjArray* array = NewArray();
+	if (thread->Manager->Lock()) {
+		ObjArray* array = thread->Manager->NewArray();
 		for (size_t i = 0; i < Application::CmdLineArgs.size(); i++) {
-			ObjString* argString = CopyString(Application::CmdLineArgs[i]);
+			ObjString* argString = COPY_STRING(Application::CmdLineArgs[i]);
 			array->Values->push_back(OBJECT_VAL(argString));
 		}
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(array);
 	}
 	return NULL_VAL;
@@ -1825,9 +1371,9 @@ VMValue Application_GetCommandLineArguments(int argCount, VMValue* args, Uint32 
  * \return string Returns a string value.
  * \ns Application
  */
-VMValue Application_GetEngineVersionString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetEngineVersionString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Application::EngineVersion);
+	return ReturnString(thread, Application::EngineVersion);
 }
 /***
  * Application.GetEngineVersionMajor
@@ -1835,7 +1381,7 @@ VMValue Application_GetEngineVersionString(int argCount, VMValue* args, Uint32 t
  * \return integer Returns an integer value.
  * \ns Application
  */
-VMValue Application_GetEngineVersionMajor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetEngineVersionMajor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(VERSION_MAJOR);
 }
@@ -1845,7 +1391,7 @@ VMValue Application_GetEngineVersionMajor(int argCount, VMValue* args, Uint32 th
  * \return integer Returns an integer value.
  * \ns Application
  */
-VMValue Application_GetEngineVersionMinor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetEngineVersionMinor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(VERSION_MINOR);
 }
@@ -1855,7 +1401,7 @@ VMValue Application_GetEngineVersionMinor(int argCount, VMValue* args, Uint32 th
  * \return integer Returns an integer value.
  * \ns Application
  */
-VMValue Application_GetEngineVersionPatch(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetEngineVersionPatch(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(VERSION_PATCH);
 }
@@ -1865,10 +1411,10 @@ VMValue Application_GetEngineVersionPatch(int argCount, VMValue* args, Uint32 th
  * \return string Returns a string value, or `null`.
  * \ns Application
  */
-VMValue Application_GetEngineVersionPrerelease(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetEngineVersionPrerelease(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 #ifdef VERSION_PRERELEASE
-	return ReturnString(VERSION_PRERELEASE);
+	return ReturnString(thread, VERSION_PRERELEASE);
 #else
 	return NULL_VAL;
 #endif
@@ -1879,10 +1425,10 @@ VMValue Application_GetEngineVersionPrerelease(int argCount, VMValue* args, Uint
  * \return string Returns a string value, or `null`.
  * \ns Application
  */
-VMValue Application_GetEngineVersionCodename(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetEngineVersionCodename(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 #ifdef VERSION_CODENAME
-	return ReturnString(VERSION_CODENAME);
+	return ReturnString(thread, VERSION_CODENAME);
 #else
 	return NULL_VAL;
 #endif
@@ -1893,7 +1439,7 @@ VMValue Application_GetEngineVersionCodename(int argCount, VMValue* args, Uint32
  * \return integer Returns an integer value.
  * \ns Application
  */
-VMValue Application_GetTargetFrameRate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetTargetFrameRate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::TargetFPS);
 }
@@ -1903,7 +1449,7 @@ VMValue Application_GetTargetFrameRate(int argCount, VMValue* args, Uint32 threa
  * \param framerate (integer): The target frame rate.
  * \ns Application
  */
-VMValue Application_SetTargetFrameRate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_SetTargetFrameRate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int framerate = GET_ARG(0, GetInteger);
 	if (framerate < 1 || framerate > MAX_TARGET_FRAMERATE) {
@@ -1919,7 +1465,7 @@ VMValue Application_SetTargetFrameRate(int argCount, VMValue* args, Uint32 threa
  * \param useFixedTimestep (boolean): Whether to use fixed timestep.
  * \ns Application
  */
-VMValue Application_UseFixedTimestep(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_UseFixedTimestep(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	bool useFixedTimestep = GET_ARG(0, GetInteger);
 	Application::ShouldUseFixedTimestep = useFixedTimestep;
@@ -1932,7 +1478,7 @@ VMValue Application_UseFixedTimestep(int argCount, VMValue* args, Uint32 threadI
  * \return decimal Returns a decimal value.
  * \ns Application
  */
-VMValue Application_GetFPS(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetFPS(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return DECIMAL_VAL(Application::CurrentFPS);
 }
@@ -1942,7 +1488,7 @@ VMValue Application_GetFPS(int argCount, VMValue* args, Uint32 threadID) {
  * \param show (boolean): Whether to show the FPS counter.
  * \ns Application
  */
-VMValue Application_ShowFPSCounter(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_ShowFPSCounter(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Application::ShowFPS = !!GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -1965,7 +1511,7 @@ VMValue Application_EnableGameMenu(int argCount, VMValue* args, Uint32 threadID)
  * \return <ref KeyBind_*> Returns the key ID of the keybind.
  * \ns Application
  */
-VMValue Application_GetKeyBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetKeyBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int bind = GET_ARG(0, GetInteger);
 	return INTEGER_VAL(Application::GetKeyBind(bind));
@@ -1977,7 +1523,7 @@ VMValue Application_GetKeyBind(int argCount, VMValue* args, Uint32 threadID) {
  * \param keyID (<ref Key_*>): The key ID.
  * \ns Application
  */
-VMValue Application_SetKeyBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_SetKeyBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int bind = GET_ARG(0, GetInteger);
 	int key = GET_ARG(1, GetInteger);
@@ -1989,36 +1535,36 @@ VMValue Application_SetKeyBind(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Gets the game title of the application.
  * \ns Application
  */
-VMValue Application_GetGameTitle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetGameTitle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Application::GameTitle);
+	return ReturnString(thread, Application::GameTitle);
 }
 /***
  * Application.GetGameTitleShort
  * \desc Gets the short game title of the application.
  * \ns Application
  */
-VMValue Application_GetGameTitleShort(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetGameTitleShort(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Application::GameTitleShort);
+	return ReturnString(thread, Application::GameTitleShort);
 }
 /***
  * Application.GetGameVersion
  * \desc Gets the version of the application.
  * \ns Application
  */
-VMValue Application_GetGameVersion(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetGameVersion(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Application::GameVersion);
+	return ReturnString(thread, Application::GameVersion);
 }
 /***
  * Application.GetGameDescription
  * \desc Gets the description of the game.
  * \ns Application
  */
-VMValue Application_GetGameDescription(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetGameDescription(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Application::GameDescription);
+	return ReturnString(thread, Application::GameDescription);
 }
 /***
  * Application.SetGameTitle
@@ -2026,7 +1572,7 @@ VMValue Application_GetGameDescription(int argCount, VMValue* args, Uint32 threa
  * \param title (string): Game title.
  * \ns Application
  */
-VMValue Application_SetGameTitle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_SetGameTitle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	const char* string = GET_ARG(0, GetString);
 	StringUtils::Copy(Application::GameTitle, string, sizeof(Application::GameTitle));
@@ -2038,7 +1584,7 @@ VMValue Application_SetGameTitle(int argCount, VMValue* args, Uint32 threadID) {
  * \param title (string): Short game title.
  * \ns Application
  */
-VMValue Application_SetGameTitleShort(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_SetGameTitleShort(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	const char* string = GET_ARG(0, GetString);
 	StringUtils::Copy(Application::GameTitleShort, string, sizeof(Application::GameTitleShort));
@@ -2050,7 +1596,7 @@ VMValue Application_SetGameTitleShort(int argCount, VMValue* args, Uint32 thread
  * \param title (string): Game version.
  * \ns Application
  */
-VMValue Application_SetGameVersion(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_SetGameVersion(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	const char* string = GET_ARG(0, GetString);
 	StringUtils::Copy(Application::GameVersion, string, sizeof(Application::GameVersion));
@@ -2062,7 +1608,7 @@ VMValue Application_SetGameVersion(int argCount, VMValue* args, Uint32 threadID)
  * \param title (string): Game description.
  * \ns Application
  */
-VMValue Application_SetGameDescription(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_SetGameDescription(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	const char* string = GET_ARG(0, GetString);
 	StringUtils::Copy(
@@ -2075,7 +1621,7 @@ VMValue Application_SetGameDescription(int argCount, VMValue* args, Uint32 threa
  * \param cursorVisible (boolean): Whether the cursor is visible.
  * \ns Application
  */
-VMValue Application_SetCursorVisible(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_SetCursorVisible(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	SDL_ShowCursor(!!GET_ARG(0, GetInteger));
 	return NULL_VAL;
@@ -2086,7 +1632,7 @@ VMValue Application_SetCursorVisible(int argCount, VMValue* args, Uint32 threadI
  * \return boolean Returns whether the cursor is visible.
  * \ns Application
  */
-VMValue Application_GetCursorVisible(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_GetCursorVisible(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	int state = SDL_ShowCursor(SDL_QUERY);
 	if (state == SDL_ENABLE) {
@@ -2102,7 +1648,7 @@ VMValue Application_GetCursorVisible(int argCount, VMValue* args, Uint32 threadI
  * \ns Application
  */
 struct ScriptScreenshotOpData {
-	Uint32 ThreadID;
+	void* ThreadPtr;
 	VMValue Callable;
 };
 void ScriptTakeScreenshotCallback(OperationResult result) {
@@ -2110,18 +1656,18 @@ void ScriptTakeScreenshotCallback(OperationResult result) {
 	const char* filename = (const char*)result.Output;
 
 	if (!IS_NULL(data->Callable)) {
-		VMThread* thread = ScriptManager::Threads + data->ThreadID;
+		VMThread* thread = (VMThread*)data->ThreadPtr;
 		VMValue* stackTop = thread->StackTop;
 
 		thread->Push(INTEGER_VAL(result.Success));
 		if (filename) {
-			thread->Push(ReturnString(filename));
+			thread->Push(ReturnString(thread, filename));
 		}
 
 		VMValue callable = data->Callable;
 		int numArgs = thread->StackTop - stackTop;
 		int minArity, maxArity;
-		if (thread->GetArity(callable, minArity, maxArity) && numArgs > maxArity) {
+		if (ScriptManager::GetArity(callable, minArity, maxArity) && numArgs > maxArity) {
 			numArgs = maxArity;
 			thread->StackTop = stackTop + numArgs;
 		}
@@ -2132,7 +1678,7 @@ void ScriptTakeScreenshotCallback(OperationResult result) {
 
 	Memory::Free(data);
 }
-VMValue Application_TakeScreenshot(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_TakeScreenshot(int argCount, VMValue* args, VMThread* thread) {
 	char* path = nullptr;
 	VMValue callable = NULL_VAL;
 
@@ -2144,12 +1690,12 @@ VMValue Application_TakeScreenshot(int argCount, VMValue* args, Uint32 threadID)
 		callable = GET_ARG_OPT(1, GetCallable, NULL_VAL);
 	}
 
-	ScriptScreenshotOpData* data = (ScriptScreenshotOpData*)Memory::Malloc(sizeof(ScriptScreenshotOpData));
+	ScriptScreenshotOpData* data = (ScriptScreenshotOpData*)Memory::TrackedMalloc("Application_TakeScreenshot.data", sizeof(ScriptScreenshotOpData));
 	if (!data) {
 		return NULL_VAL;
 	}
 
-	data->ThreadID = threadID;
+	data->ThreadPtr = thread;
 	data->Callable = callable;
 
 	Operation operation;
@@ -2167,12 +1713,12 @@ VMValue Application_TakeScreenshot(int argCount, VMValue* args, Uint32 threadID)
  * \paramOpt detailed (boolean): Whether to show the stack trace alongside the error. (default: `true`)
  * \ns Application
  */
-VMValue Application_Error(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_Error(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* errorString = GET_ARG(0, GetString);
 	bool detailed = GET_ARG_OPT(1, GetInteger, true);
 
-	ScriptManager::Threads[threadID].ShowErrorFromScript(errorString, detailed);
+	thread->ShowErrorFromScript(errorString, detailed);
 
 	return NULL_VAL;
 }
@@ -2188,7 +1734,7 @@ VMValue Application_Error(int argCount, VMValue* args, Uint32 threadID) {
  * \param font (array): The list of fonts. Passing `null` to this argument will change the default font to the one the application was built with, if one is present.
  * \ns Application
  */
-VMValue Application_SetDefaultFont(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_SetDefaultFont(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	std::vector<std::string> fontList;
@@ -2210,19 +1756,18 @@ VMValue Application_SetDefaultFont(int argCount, VMValue* args, Uint32 threadID)
 		}
 
 		for (size_t i = 0; i < array->Values->size(); i++) {
-			if (ScriptManager::Lock()) {
+			if (thread->Manager->Lock()) {
 				VMValue value = (*array->Values)[i];
 				if (IS_STRING(value)) {
 					char* filename = AS_CSTRING(value);
 					fontList.push_back(std::string(filename));
 				}
 				else {
-					ScriptManager::Threads[threadID].ThrowRuntimeError(false,
-						"Expected argument to be of type %s instead of %s.",
+					thread->ThrowRuntimeError("Expected argument to be of type %s instead of %s.",
 						GetObjectTypeString(OBJ_STRING),
 						GetValueTypeString(value));
 				}
-				ScriptManager::Unlock();
+				thread->Manager->Unlock();
 			}
 		}
 	}
@@ -2290,7 +1835,7 @@ The following <b>cannot</b> be changed between games:<ul>\
  * \return boolean Returns whether the game will change.
  * \ns Application
  */
-VMValue Application_ChangeGame(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_ChangeGame(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* path = GET_ARG(0, GetString);
 	char* startingScene = nullptr;
@@ -2323,7 +1868,7 @@ VMValue Application_ChangeGame(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Closes the application.
  * \ns Application
  */
-VMValue Application_Quit(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Application_Quit(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Application::Running = false;
 	return NULL_VAL;
@@ -2339,11 +1884,11 @@ VMValue Application_Quit(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns the created array.
  * \ns Array
  */
-VMValue Array_Create(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Create(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 
-	if (ScriptManager::Lock()) {
-		ObjArray* array = NewArray();
+	if (thread->Manager->Lock()) {
+		ObjArray* array = thread->Manager->NewArray();
 		int length = GET_ARG(0, GetInteger);
 		VMValue initialValue = NULL_VAL;
 		if (argCount == 2) {
@@ -2354,7 +1899,7 @@ VMValue Array_Create(int argCount, VMValue* args, Uint32 threadID) {
 			array->Values->push_back(initialValue);
 		}
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(array);
 	}
 	return NULL_VAL;
@@ -2366,13 +1911,13 @@ VMValue Array_Create(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Length of the array.
  * \ns Array
  */
-VMValue Array_Length(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Length(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		int size = (int)array->Values->size();
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return INTEGER_VAL(size);
 	}
 	return INTEGER_VAL(0);
@@ -2384,13 +1929,13 @@ VMValue Array_Length(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (value): Value to add to the array.
  * \ns Array
  */
-VMValue Array_Push(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Push(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		array->Values->push_back(args[1]);
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return NULL_VAL;
 }
@@ -2401,19 +1946,19 @@ VMValue Array_Push(int argCount, VMValue* args, Uint32 threadID) {
  * \return value The value from the end of the array.
  * \ns Array
  */
-VMValue Array_Pop(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Pop(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		if (array->Values->size() == 0) {
-			ScriptManager::Unlock();
+			thread->Manager->Unlock();
 			THROW_ERROR("Array is empty!");
 			return NULL_VAL;
 		}
 		VMValue value = array->Values->back();
 		array->Values->pop_back();
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return value;
 	}
 	return NULL_VAL;
@@ -2426,21 +1971,21 @@ VMValue Array_Pop(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (value): Value to insert.
  * \ns Array
  */
-VMValue Array_Insert(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Insert(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		int index = GET_ARG(1, GetInteger);
 		if (index < 0 || index > (int)array->Values->size()) { // Not a typo
-			ScriptManager::Unlock();
+			thread->Manager->Unlock();
 			THROW_ERROR("Index %d is out of bounds of array of size %d.",
 				index,
 				(int)array->Values->size());
 			return NULL_VAL;
 		}
 		array->Values->insert(array->Values->begin() + index, args[2]);
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return NULL_VAL;
 }
@@ -2451,21 +1996,21 @@ VMValue Array_Insert(int argCount, VMValue* args, Uint32 threadID) {
  * \param index (integer): Index to erase value.
  * \ns Array
  */
-VMValue Array_Erase(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Erase(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		int index = GET_ARG(1, GetInteger);
 		if (index < 0 || index >= (int)array->Values->size()) {
-			ScriptManager::Unlock();
+			thread->Manager->Unlock();
 			THROW_ERROR("Index %d is out of bounds of array of size %d.",
 				index,
 				(int)array->Values->size());
 			return NULL_VAL;
 		}
 		array->Values->erase(array->Values->begin() + index);
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return NULL_VAL;
 }
@@ -2475,13 +2020,13 @@ VMValue Array_Erase(int argCount, VMValue* args, Uint32 threadID) {
  * \param array (array): Array to clear.
  * \ns Array
  */
-VMValue Array_Clear(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Clear(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		array->Values->clear();
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return NULL_VAL;
 }
@@ -2492,9 +2037,9 @@ VMValue Array_Clear(int argCount, VMValue* args, Uint32 threadID) {
  * \param toRight (boolean): Whether to rotate the array to the right or not.
  * \ns Array
  */
-VMValue Array_Shift(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Shift(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		int toright = GET_ARG(1, GetInteger);
 
@@ -2512,7 +2057,7 @@ VMValue Array_Shift(int argCount, VMValue* args, Uint32 threadID) {
 			}
 		}
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return NULL_VAL;
 }
@@ -2525,28 +2070,36 @@ VMValue Array_Shift(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (value): Value to set to.
  * \ns Array
  */
-VMValue Array_SetAll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_SetAll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
-		size_t startIndex = GET_ARG(1, GetInteger);
-		size_t endIndex = GET_ARG(2, GetInteger);
+		int startIndexArg = GET_ARG(1, GetInteger);
+		int endIndexArg = GET_ARG(2, GetInteger);
 		VMValue value = args[3];
 
 		size_t arraySize = array->Values->size();
 		if (arraySize > 0) {
-			if (startIndex < 0) {
+			size_t startIndex;
+			if (startIndexArg < 0) {
 				startIndex = 0;
 			}
-			else if (startIndex >= arraySize) {
+			else if ((size_t)startIndexArg >= arraySize) {
 				startIndex = arraySize - 1;
 			}
+			else {
+				startIndex = (size_t)startIndexArg;
+			}
 
-			if (endIndex < 0) {
+			size_t endIndex;
+			if (endIndexArg < 0) {
+				endIndex = 0;
+			}
+			else if ((size_t)endIndexArg >= arraySize) {
 				endIndex = arraySize - 1;
 			}
-			else if (endIndex >= arraySize) {
-				endIndex = arraySize - 1;
+			else {
+				endIndex = (size_t)endIndexArg;
 			}
 
 			for (size_t i = startIndex; i <= endIndex; i++) {
@@ -2554,7 +2107,7 @@ VMValue Array_SetAll(int argCount, VMValue* args, Uint32 threadID) {
 			}
 		}
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return NULL_VAL;
 }
@@ -2566,9 +2119,9 @@ VMValue Array_SetAll(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt endIndex (integer): End range. (default: size of array)
  * \ns Array
  */
-VMValue Array_Reverse(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Reverse(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		int startIndex = GET_ARG_OPT(1, GetInteger, 0);
 		int endIndex = GET_ARG_OPT(2, GetInteger, array->Values->size());
@@ -2587,7 +2140,7 @@ VMValue Array_Reverse(int argCount, VMValue* args, Uint32 threadID) {
 		std::reverse(
 			array->Values->begin() + startIndex, array->Values->begin() + endIndex);
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return NULL_VAL;
 }
@@ -2598,15 +2151,13 @@ VMValue Array_Reverse(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt compFunction (function): Comparison function. If not given, a default comparison function is used; the entries of the array are sorted in ascending order, and non-numeric values do not participate in the comparison.
  * \ns Array
  */
-VMValue Array_Sort(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Array_Sort(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjArray* array = GET_ARG(0, GetArray);
 		ObjFunction* function = GET_ARG_OPT(1, GetFunction, nullptr);
 
 		if (function) {
-			VMThread* thread = &ScriptManager::Threads[threadID];
-
 			std::stable_sort(array->Values->begin(),
 				array->Values->end(),
 				[array, thread, function](const VMValue& a, const VMValue& b) {
@@ -2641,7 +2192,7 @@ VMValue Array_Sort(int argCount, VMValue* args, Uint32 threadID) {
 				});
 		}
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return NULL_VAL;
 }
@@ -2654,7 +2205,7 @@ VMValue Array_Sort(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The master volume, from 0 to 100.
  * \ns Audio
  */
-VMValue Audio_GetMasterVolume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Audio_GetMasterVolume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::MasterVolume);
 }
@@ -2664,7 +2215,7 @@ VMValue Audio_GetMasterVolume(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The music volume, from 0 to 100.
  * \ns Audio
  */
-VMValue Audio_GetMusicVolume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Audio_GetMusicVolume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::MusicVolume);
 }
@@ -2674,7 +2225,7 @@ VMValue Audio_GetMusicVolume(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The sound effect volume, from 0 to 100.
  * \ns Audio
  */
-VMValue Audio_GetSoundVolume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Audio_GetSoundVolume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::SoundVolume);
 }
@@ -2684,7 +2235,7 @@ VMValue Audio_GetSoundVolume(int argCount, VMValue* args, Uint32 threadID) {
  * \param volume (integer): The master volume, from 0 to 100.
  * \ns Audio
  */
-VMValue Audio_SetMasterVolume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Audio_SetMasterVolume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int volume = GET_ARG(0, GetInteger);
 	if (volume < 0) {
@@ -2705,7 +2256,7 @@ VMValue Audio_SetMasterVolume(int argCount, VMValue* args, Uint32 threadID) {
  * \param volume (integer): The music volume, from 0 to 100.
  * \ns Audio
  */
-VMValue Audio_SetMusicVolume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Audio_SetMusicVolume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int volume = GET_ARG(0, GetInteger);
 	if (volume < 0) {
@@ -2726,7 +2277,7 @@ VMValue Audio_SetMusicVolume(int argCount, VMValue* args, Uint32 threadID) {
  * \param volume (integer): The sound effect volume, from 0 to 100.
  * \ns Audio
  */
-VMValue Audio_SetSoundVolume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Audio_SetSoundVolume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int volume = GET_ARG(0, GetInteger);
 	if (volume < 0) {
@@ -2752,7 +2303,7 @@ VMValue Audio_SetSoundVolume(int argCount, VMValue* args, Uint32 threadID) {
  * \param inner (hitbox): The inner hitbox.
  * \ns Collision
  */
-VMValue Collision_ProcessEntityMovement(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Collision_ProcessEntityMovement(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ObjEntity* entity = GET_ARG(0, GetEntity);
 	CollisionBox outerBox = GET_ARG(1, GetHitbox);
@@ -2776,7 +2327,7 @@ VMValue Collision_ProcessEntityMovement(int argCount, VMValue* args, Uint32 thre
  * \return boolean Returns whether the instance has collided with a tile.
  * \ns Collision
  */
-VMValue Collision_CheckTileCollision(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Collision_CheckTileCollision(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(7);
 	ObjEntity* entity = GET_ARG(0, GetEntity);
 	int cLayers = GET_ARG(1, GetInteger);
@@ -2806,7 +2357,7 @@ VMValue Collision_CheckTileCollision(int argCount, VMValue* args, Uint32 threadI
  * \return boolean Returns whether to grip the instance.
  * \ns Collision
  */
-VMValue Collision_CheckTileGrip(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Collision_CheckTileGrip(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(7);
 	ObjEntity* entity = GET_ARG(0, GetEntity);
 	int cLayers = GET_ARG(1, GetInteger);
@@ -2833,7 +2384,7 @@ VMValue Collision_CheckTileGrip(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the entities are touching.
  * \ns Collision
  */
-VMValue Collision_CheckEntityTouch(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Collision_CheckEntityTouch(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ObjEntity* thisEntity = GET_ARG(0, GetEntity);
 	CollisionBox thisBox = GET_ARG(1, GetHitbox);
@@ -2859,7 +2410,7 @@ VMValue Collision_CheckEntityTouch(int argCount, VMValue* args, Uint32 threadID)
  * \return boolean Returns whether the entities have collided.
  * \ns Collision
  */
-VMValue Collision_CheckEntityCircle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Collision_CheckEntityCircle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ObjEntity* thisEntity = GET_ARG(0, GetEntity);
 	float thisRadius = GET_ARG(1, GetDecimal);
@@ -2886,7 +2437,7 @@ VMValue Collision_CheckEntityCircle(int argCount, VMValue* args, Uint32 threadID
  * \return <ref C_*> Returns the side the entities are colliding on.
  * \ns Collision
  */
-VMValue Collision_CheckEntityBox(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Collision_CheckEntityBox(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	ObjEntity* thisEntity = GET_ARG(0, GetEntity);
 	CollisionBox thisBox = GET_ARG(1, GetHitbox);
@@ -2915,7 +2466,7 @@ VMValue Collision_CheckEntityBox(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the entities have collided.
  * \ns Collision
  */
-VMValue Collision_CheckEntityPlatform(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Collision_CheckEntityPlatform(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	ObjEntity* thisEntity = GET_ARG(0, GetEntity);
 	CollisionBox thisBox = GET_ARG(1, GetHitbox);
@@ -2942,7 +2493,7 @@ VMValue Collision_CheckEntityPlatform(int argCount, VMValue* args, Uint32 thread
  * \return integer Returns the amount of connected controllers in the device.
  * \ns Controller
  */
-VMValue Controller_GetCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_GetCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(InputManager::NumControllers);
 }
@@ -2953,7 +2504,7 @@ VMValue Controller_GetCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the controller at the index is connected.
  * \ns Controller
  */
-VMValue Controller_IsConnected(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_IsConnected(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	if (index < 0) {
@@ -2963,14 +2514,14 @@ VMValue Controller_IsConnected(int argCount, VMValue* args, Uint32 threadID) {
 	return INTEGER_VAL(InputManager::ControllerIsConnected(index));
 }
 #define CONTROLLER_GET_BOOL(str) \
-	VMValue Controller_##str(int argCount, VMValue* args, Uint32 threadID) { \
+	VMValue Controller_##str(int argCount, VMValue* args, VMThread* thread) { \
 		CHECK_ARGCOUNT(1); \
 		int index = GET_ARG(0, GetInteger); \
 		CHECK_CONTROLLER_INDEX(index); \
 		return INTEGER_VAL(InputManager::Controller##str(index)); \
 	}
 #define CONTROLLER_GET_INT(str) \
-	VMValue Controller_##str(int argCount, VMValue* args, Uint32 threadID) { \
+	VMValue Controller_##str(int argCount, VMValue* args, VMThread* thread) { \
 		CHECK_ARGCOUNT(1); \
 		int index = GET_ARG(0, GetInteger); \
 		CHECK_CONTROLLER_INDEX(index); \
@@ -3032,7 +2583,7 @@ CONTROLLER_GET_BOOL(HasPaddles)
  * \return boolean Returns a boolean value.
  * \ns Controller
  */
-VMValue Controller_IsButtonHeld(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_IsButtonHeld(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int button = GET_ARG(1, GetInteger);
@@ -3051,7 +2602,7 @@ VMValue Controller_IsButtonHeld(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Controller
  */
-VMValue Controller_IsButtonPressed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_IsButtonPressed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int button = GET_ARG(1, GetInteger);
@@ -3071,8 +2622,8 @@ VMValue Controller_IsButtonPressed(int argCount, VMValue* args, Uint32 threadID)
  * \deprecated Use <ref Controller.IsButtonHeld> instead.
  * \ns Controller
  */
-VMValue Controller_GetButton(int argCount, VMValue* args, Uint32 threadID) {
-	return Controller_IsButtonHeld(argCount, args, threadID);
+VMValue Controller_GetButton(int argCount, VMValue* args, VMThread* thread) {
+	return Controller_IsButtonHeld(argCount, args, thread);
 }
 /***
  * Controller.GetAxis
@@ -3082,7 +2633,7 @@ VMValue Controller_GetButton(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the axis value from the controller at the index.
  * \ns Controller
  */
-VMValue Controller_GetAxis(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_GetAxis(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int axis = GET_ARG(1, GetInteger);
@@ -3108,13 +2659,13 @@ CONTROLLER_GET_INT(GetType)
  * \return string Returns the name of the controller at the index.
  * \ns Controller
  */
-VMValue Controller_GetName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_GetName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 
 	CHECK_CONTROLLER_INDEX(index);
 
-	return ReturnString(InputManager::ControllerGetName(index));
+	return ReturnString(thread, InputManager::ControllerGetName(index));
 }
 /***
  * Controller.SetPlayerIndex
@@ -3123,7 +2674,7 @@ VMValue Controller_GetName(int argCount, VMValue* args, Uint32 threadID) {
  * \param playerIndex (integer): The player index. Use `-1` to disable the controller's LEDs.
  * \ns Controller
  */
-VMValue Controller_SetPlayerIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_SetPlayerIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int player_index = GET_ARG(1, GetInteger);
@@ -3155,7 +2706,7 @@ CONTROLLER_GET_BOOL(IsRumbleActive)
  * \param duration (integer): Duration in milliseconds. Use `0` for infinite duration.
  * \ns Controller
  */
-VMValue Controller_Rumble(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_Rumble(int argCount, VMValue* args, VMThread* thread) {
 	if (argCount <= 3) {
 		CHECK_ARGCOUNT(3);
 		int index = GET_ARG(0, GetInteger);
@@ -3203,7 +2754,7 @@ VMValue Controller_Rumble(int argCount, VMValue* args, Uint32 threadID) {
  * \param controllerIndex (integer): Index of the controller to stop.
  * \ns Controller
  */
-VMValue Controller_StopRumble(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_StopRumble(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_CONTROLLER_INDEX(index);
@@ -3224,7 +2775,7 @@ CONTROLLER_GET_BOOL(IsRumblePaused)
  * \param controllerIndex (integer): Index of the controller.
  * \ns Controller
  */
-VMValue Controller_SetRumblePaused(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_SetRumblePaused(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	bool paused = !!GET_ARG(1, GetInteger);
@@ -3240,7 +2791,7 @@ VMValue Controller_SetRumblePaused(int argCount, VMValue* args, Uint32 threadID)
  * \deprecated Use <ref Controller.Rumble> instead.
  * \ns Controller
  */
-VMValue Controller_SetLargeMotorFrequency(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_SetLargeMotorFrequency(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float frequency = GET_ARG(1, GetDecimal);
@@ -3260,7 +2811,7 @@ VMValue Controller_SetLargeMotorFrequency(int argCount, VMValue* args, Uint32 th
  * \deprecated Use <ref Controller.Rumble> instead.
  * \ns Controller
  */
-VMValue Controller_SetSmallMotorFrequency(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Controller_SetSmallMotorFrequency(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float frequency = GET_ARG(1, GetDecimal);
@@ -3283,7 +2834,7 @@ VMValue Controller_SetSmallMotorFrequency(int argCount, VMValue* args, Uint32 th
  * \return integer The amount of seconds from epoch.
  * \ns Date
  */
-VMValue Date_GetEpoch(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Date_GetEpoch(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL((int)time(NULL));
 }
@@ -3293,7 +2844,7 @@ VMValue Date_GetEpoch(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref WEEKDAY_*> The day of the week.
  * \ns Date
  */
-VMValue Date_GetWeekday(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Date_GetWeekday(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL((((int)time(NULL) / 86400) + 3) % 7);
 }
@@ -3303,7 +2854,7 @@ VMValue Date_GetWeekday(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The second of the minute (from 0 to 59).
  * \ns Date
  */
-VMValue Date_GetSecond(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Date_GetSecond(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL((int)time(NULL) % 60);
 }
@@ -3313,7 +2864,7 @@ VMValue Date_GetSecond(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The minute of the hour (from 0 to 59).
  * \ns Date
  */
-VMValue Date_GetMinute(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Date_GetMinute(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(((int)time(NULL) / 60) % 60);
 }
@@ -3323,7 +2874,7 @@ VMValue Date_GetMinute(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The hour of the day (from 0 to 23).
  * \ns Date
  */
-VMValue Date_GetHour(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Date_GetHour(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(((int)time(NULL) / 3600) % 24);
 }
@@ -3333,7 +2884,7 @@ VMValue Date_GetHour(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref TIMEOFDAY_*> The time of day based on the current hour.
  * \ns Date
  */
-VMValue Date_GetTimeOfDay(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Date_GetTimeOfDay(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	int hour = ((int)time(NULL) / 3600) % 24;
 
@@ -3356,7 +2907,7 @@ VMValue Date_GetTimeOfDay(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns milliseconds since the application began running.
  * \ns Date
  */
-VMValue Date_GetTicks(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Date_GetTicks(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return DECIMAL_VAL((float)Clock::GetTicks());
 }
@@ -3369,7 +2920,7 @@ VMValue Date_GetTicks(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref Platform_*> Returns the current platform.
  * \ns Device
  */
-VMValue Device_GetPlatform(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Device_GetPlatform(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL((int)Application::Platform);
 }
@@ -3379,7 +2930,7 @@ VMValue Device_GetPlatform(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the device running on a computer OS.
  * \ns Device
  */
-VMValue Device_IsPC(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Device_IsPC(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	bool isPC = Application::IsPC();
 	return INTEGER_VAL((int)isPC);
@@ -3390,7 +2941,7 @@ VMValue Device_IsPC(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the device is running on a mobile OS.
  * \ns Device
  */
-VMValue Device_IsMobile(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Device_IsMobile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	bool isMobile = Application::IsMobile();
 	return INTEGER_VAL((int)isMobile);
@@ -3402,7 +2953,7 @@ VMValue Device_IsMobile(int argCount, VMValue* args, Uint32 threadID) {
  * \return value The return value of this function depends on the capability being queried; however, if the capability is not present, this function returns `null`.
  * \ns Device
  */
-VMValue Device_GetCapability(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Device_GetCapability(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* capType = GET_ARG(0, GetString);
 
@@ -3416,9 +2967,9 @@ VMValue Device_GetCapability(int argCount, VMValue* args, Uint32 threadID) {
 	case Capability::TYPE_BOOL:
 		return INTEGER_VAL(capability.AsBoolean ? 1 : 0);
 	case Capability::TYPE_STRING:
-		if (ScriptManager::Lock()) {
-			VMValue value = OBJECT_VAL(TakeString(capability.AsString));
-			ScriptManager::Unlock();
+		if (thread->Manager->Lock()) {
+			VMValue value = OBJECT_VAL(thread->Manager->TakeString(capability.AsString));
+			thread->Manager->Unlock();
 			return value;
 		}
 		else {
@@ -3439,7 +2990,7 @@ VMValue Device_GetCapability(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether folder creation was successful.
  * \ns Directory
  */
-VMValue Directory_Create(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Directory_Create(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* directory = GET_ARG(0, GetString);
 	return INTEGER_VAL(Directory::Create(directory));
@@ -3451,7 +3002,7 @@ VMValue Directory_Create(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the folder exists.
  * \ns Directory
  */
-VMValue Directory_Exists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Directory_Exists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* directory = GET_ARG(0, GetString);
 	return INTEGER_VAL(Directory::Exists(directory));
@@ -3465,7 +3016,7 @@ VMValue Directory_Exists(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns an array containing the filepaths as strings.
  * \ns Directory
  */
-VMValue Directory_GetFiles(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Directory_GetFiles(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ObjArray* array = NULL;
 	char* directory = GET_ARG(0, GetString);
@@ -3476,14 +3027,14 @@ VMValue Directory_GetFiles(int argCount, VMValue* args, Uint32 threadID) {
 	Directory::GetFiles(&fileList, directory, pattern, allDirs);
 	Directory::SortEntries(&fileList);
 
-	if (ScriptManager::Lock()) {
-		array = NewArray();
+	if (thread->Manager->Lock()) {
+		array = thread->Manager->NewArray();
 		for (size_t i = 0; i < fileList.size(); i++) {
 			std::string asStr = Path::ToString(fileList[i]);
-			ObjString* part = CopyString(asStr);
+			ObjString* part = COPY_STRING(asStr);
 			array->Values->push_back(OBJECT_VAL(part));
 		}
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 
 	return OBJECT_VAL(array);
@@ -3497,7 +3048,7 @@ VMValue Directory_GetFiles(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns an array containing the filepaths as strings.
  * \ns Directory
  */
-VMValue Directory_GetDirectories(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Directory_GetDirectories(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ObjArray* array = NULL;
 	char* directory = GET_ARG(0, GetString);
@@ -3508,14 +3059,14 @@ VMValue Directory_GetDirectories(int argCount, VMValue* args, Uint32 threadID) {
 	Directory::GetDirectories(&fileList, directory, pattern, allDirs);
 	Directory::SortEntries(&fileList);
 
-	if (ScriptManager::Lock()) {
-		array = NewArray();
+	if (thread->Manager->Lock()) {
+		array = thread->Manager->NewArray();
 		for (size_t i = 0; i < fileList.size(); i++) {
 			std::string asStr = Path::ToString(fileList[i]);
-			ObjString* part = CopyString(asStr);
+			ObjString* part = COPY_STRING(asStr);
 			array->Values->push_back(OBJECT_VAL(part));
 		}
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 
 	return OBJECT_VAL(array);
@@ -3530,7 +3081,7 @@ VMValue Directory_GetDirectories(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the width of the current display.
  * \ns Display
  */
-VMValue Display_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Display_GetWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	SDL_DisplayMode dm;
 	SDL_GetCurrentDisplayMode(0, &dm);
@@ -3543,7 +3094,7 @@ VMValue Display_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the height of the current display.
  * \ns Display
  */
-VMValue Display_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Display_GetHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	SDL_DisplayMode dm;
 	SDL_GetCurrentDisplayMode(0, &dm);
@@ -3568,7 +3119,7 @@ VMValue Display_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_Sprite(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Sprite(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(5);
 
 	ISprite* sprite = (GET_ARG(0, GetInteger) > -1) ? GET_ARG(0, GetSprite) : NULL;
@@ -3588,7 +3139,7 @@ VMValue Draw_Sprite(int argCount, VMValue* args, Uint32 threadID) {
 	if (sprite && animation >= 0 && frame >= 0) {
 		if (Graphics::UseIntegerRotation) {
 			int rot = (int)rotation;
-			switch (int rotationStyle = sprite->Animations[animation].Flags) {
+			switch (sprite->Animations[animation].Flags) {
 			case ROTSTYLE_NONE:
 				rot = 0;
 				break;
@@ -3635,7 +3186,7 @@ VMValue Draw_Sprite(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use.
  * \ns Draw
  */
-VMValue Draw_SpriteBasic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SpriteBasic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 
 	ObjEntity* instance = GET_ARG(0, GetEntity);
@@ -3648,7 +3199,7 @@ VMValue Draw_SpriteBasic(int argCount, VMValue* args, Uint32 threadID) {
 
 	CHECK_PALETTE_INDEX(paletteID);
 
-	ISprite* sprite = GetSpriteIndex(entity->Sprite, threadID);
+	ISprite* sprite = GetSpriteIndex(entity->Sprite, thread);
 	float rotation = entity->Rotation;
 
 	if (entity && sprite && entity->CurrentAnimation >= 0 && entity->CurrentFrame >= 0) {
@@ -3787,7 +3338,7 @@ VMValue Draw_SpriteBasic(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use.
  * \ns Draw
  */
-VMValue Draw_Animator(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Animator(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Animator* animator = GET_ARG(0, GetAnimator);
@@ -3808,7 +3359,7 @@ VMValue Draw_Animator(int argCount, VMValue* args, Uint32 threadID) {
 
 	if (animator->Sprite >= 0 && animator->CurrentAnimation >= 0 &&
 		animator->CurrentFrame >= 0) {
-		ISprite* sprite = GetSpriteIndex(animator->Sprite, threadID);
+		ISprite* sprite = GetSpriteIndex(animator->Sprite, thread);
 		if (!sprite) {
 			return NULL_VAL;
 		}
@@ -3863,7 +3414,7 @@ VMValue Draw_Animator(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use.
  * \ns Draw
  */
-VMValue Draw_AnimatorBasic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_AnimatorBasic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 
 	Animator* animator = GET_ARG(0, GetAnimator);
@@ -3883,7 +3434,7 @@ VMValue Draw_AnimatorBasic(int argCount, VMValue* args, Uint32 threadID) {
 
 	if (entity && animator->Sprite >= 0 && animator->CurrentAnimation >= 0 &&
 		animator->CurrentFrame >= 0) {
-		ISprite* sprite = GetSpriteIndex(animator->Sprite, threadID);
+		ISprite* sprite = GetSpriteIndex(animator->Sprite, thread);
 		if (!sprite) {
 			return NULL_VAL;
 		}
@@ -4034,7 +3585,7 @@ VMValue Draw_AnimatorBasic(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_SpritePart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SpritePart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(9);
 
 	ISprite* sprite = (GET_ARG(0, GetInteger) > -1) ? GET_ARG(0, GetSprite) : NULL;
@@ -4058,7 +3609,7 @@ VMValue Draw_SpritePart(int argCount, VMValue* args, Uint32 threadID) {
 	if (sprite && animation >= 0 && frame >= 0) {
 		if (Graphics::UseIntegerRotation) {
 			int rot = (int)rotation;
-			switch (int rotationStyle = sprite->Animations[animation].Flags) {
+			switch (sprite->Animations[animation].Flags) {
 			case ROTSTYLE_NONE:
 				rot = 0;
 				break;
@@ -4109,7 +3660,7 @@ VMValue Draw_SpritePart(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_Image(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Image(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Image* image = GET_ARG(0, GetImage);
@@ -4146,7 +3697,7 @@ VMValue Draw_Image(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_ImagePart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ImagePart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(7);
 
 	Image* image = GET_ARG(0, GetImage);
@@ -4176,7 +3727,7 @@ VMValue Draw_ImagePart(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_ImageSized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ImageSized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(5);
 
 	Image* image = GET_ARG(0, GetImage);
@@ -4217,7 +3768,7 @@ VMValue Draw_ImageSized(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_ImagePartSized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ImagePartSized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(9);
 
 	Image* image = GET_ARG(0, GetImage);
@@ -4244,7 +3795,7 @@ VMValue Draw_ImagePartSized(int argCount, VMValue* args, Uint32 threadID) {
  * \param layerIndex (integer): Index of layer.
  * \ns Draw
  */
-VMValue Draw_Layer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Layer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -4280,8 +3831,9 @@ VMValue Draw_Layer(int argCount, VMValue* args, Uint32 threadID) {
 	int current_view = Scene::ViewCurrent; \
 	Scene::RenderView(view_index, false); \
 	Scene::SetView(current_view); \
-	Graphics::PopState()
-VMValue Draw_View(int argCount, VMValue* args, Uint32 threadID) {
+	Graphics::PopState(); \
+	Scene::SetupViewProjection(&Scene::Views[current_view])
+VMValue Draw_View(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	int view_index = GET_ARG(0, GetInteger);
@@ -4316,7 +3868,7 @@ VMValue Draw_View(int argCount, VMValue* args, Uint32 threadID) {
  * \param partH (integer): Height of part of view to draw.
  * \ns Draw
  */
-VMValue Draw_ViewPart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ViewPart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(7);
 
 	int view_index = GET_ARG(0, GetInteger);
@@ -4344,7 +3896,7 @@ VMValue Draw_ViewPart(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): Height to draw the view.
  * \ns Draw
  */
-VMValue Draw_ViewSized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ViewSized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 
 	int view_index = GET_ARG(0, GetInteger);
@@ -4375,7 +3927,7 @@ VMValue Draw_ViewSized(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): Height to draw the view.
  * \ns Draw
  */
-VMValue Draw_ViewPartSized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ViewPartSized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(9);
 
 	int view_index = GET_ARG(0, GetInteger);
@@ -4401,7 +3953,7 @@ VMValue Draw_ViewPartSized(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_Video(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Video(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	MediaBag* video = GET_ARG(0, GetVideo);
@@ -4425,7 +3977,7 @@ VMValue Draw_Video(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_VideoPart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_VideoPart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(7);
 
 	MediaBag* video = GET_ARG(0, GetVideo);
@@ -4445,7 +3997,7 @@ VMValue Draw_VideoPart(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_VideoSized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_VideoSized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 
 	MediaBag* video = GET_ARG(0, GetVideo);
@@ -4475,7 +4027,7 @@ VMValue Draw_VideoSized(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_VideoPartSized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_VideoPartSized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(9);
 
 	MediaBag* video = GET_ARG(0, GetVideo);
@@ -4505,7 +4057,7 @@ VMValue Draw_VideoPartSized(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_Tile(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Tile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Uint32 id = GET_ARG(0, GetInteger);
@@ -4549,12 +4101,12 @@ VMValue Draw_Tile(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.Texture
  * \desc Draws a texture.
- * \param texture (integer): Texture index.
+ * \param texture (Texture): Texture to draw.
  * \param x (number): X position of where to draw the texture.
  * \param y (number): Y position of where to draw the texture.
  * \ns Draw
  */
-VMValue Draw_Texture(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Texture(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	ObjTexture* textureObj = GET_ARG(0, GetTexture);
@@ -4565,7 +4117,7 @@ VMValue Draw_Texture(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)TextureImpl::GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		Graphics::DrawTexture(texture,
 			0,
@@ -4585,14 +4137,14 @@ VMValue Draw_Texture(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.TextureSized
  * \desc Draws a texture, but sized.
- * \param texture (integer): Texture index.
+ * \param texture (Texture): Texture to draw.
  * \param x (number): X position of where to draw the texture.
  * \param y (number): Y position of where to draw the texture.
  * \param width (number): Width to draw the texture.
  * \param height (number): Height to draw the texture.
  * \ns Draw
  */
-VMValue Draw_TextureSized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_TextureSized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 
 	ObjTexture* textureObj = GET_ARG(0, GetTexture);
@@ -4605,7 +4157,7 @@ VMValue Draw_TextureSized(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)TextureImpl::GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		Graphics::DrawTexture(texture, 0, 0, texture->Width, texture->Height, x, y, w, h);
 	}
@@ -4617,7 +4169,7 @@ VMValue Draw_TextureSized(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.TexturePart
  * \desc Draws part of a texture.
- * \param texture (integer): Texture index.
+ * \param texture (Texture): Texture to draw.
  * \param partX (integer): X coordinate of part of texture to draw.
  * \param partY (integer): Y coordinate of part of texture to draw.
  * \param partW (integer): Width of part of texture to draw.
@@ -4626,7 +4178,7 @@ VMValue Draw_TextureSized(int argCount, VMValue* args, Uint32 threadID) {
  * \param y (number): Y position of where to draw the texture.
  * \ns Draw
  */
-VMValue Draw_TexturePart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_TexturePart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(7);
 
 	ObjTexture* textureObj = GET_ARG(0, GetTexture);
@@ -4641,7 +4193,7 @@ VMValue Draw_TexturePart(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)TextureImpl::GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		Graphics::DrawTexture(texture, sx, sy, sw, sh, x, y, sw, sh);
 	}
@@ -4657,7 +4209,7 @@ This does not affect text drawn using a Font.
  * \param baseline (integer): 0 for left, 1 for center, 2 for right.
  * \ns Draw
  */
-VMValue Draw_SetTextAlign(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetTextAlign(int argCount, VMValue* args, VMThread* thread) {
 	textAlign = GET_ARG(0, GetInteger) / 2.0f;
 	return NULL_VAL;
 }
@@ -4668,7 +4220,7 @@ This does not affect text drawn using a Font.
  * \param baseline (integer): 0 for top, 1 for baseline, 2 for bottom.
  * \ns Draw
  */
-VMValue Draw_SetTextBaseline(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetTextBaseline(int argCount, VMValue* args, VMThread* thread) {
 	textBaseline = GET_ARG(0, GetInteger) / 2.0f;
 	return NULL_VAL;
 }
@@ -4679,7 +4231,7 @@ This does not affect text drawn using a Font.
  * \param ascent (number): Multiplier for character spacing.
  * \ns Draw
  */
-VMValue Draw_SetTextAdvance(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetTextAdvance(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	textAdvance = GET_ARG(0, GetDecimal);
 	return NULL_VAL;
@@ -4691,7 +4243,7 @@ This does not affect text drawn using a Font.
  * \param ascent (number): Multiplier for line height.
  * \ns Draw
  */
-VMValue Draw_SetTextLineAscent(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetTextLineAscent(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	textAscent = GET_ARG(0, GetDecimal);
 	return NULL_VAL;
@@ -4706,7 +4258,7 @@ VMValue Draw_SetTextLineAscent(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns the array inputted into the function.
  * \ns Draw
  */
-VMValue Draw_MeasureText(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_MeasureText(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	ObjArray* array = GET_ARG(0, GetArray);
@@ -4741,11 +4293,11 @@ VMValue Draw_MeasureText(int argCount, VMValue* args, Uint32 threadID) {
 		}
 	}
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		array->Values->clear();
 		array->Values->push_back(DECIMAL_VAL(maxW));
 		array->Values->push_back(DECIMAL_VAL(maxH));
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(array);
 	}
 	return NULL_VAL;
@@ -4762,7 +4314,7 @@ VMValue Draw_MeasureText(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns the array inputted into the function.
  * \ns Draw
  */
-VMValue Draw_MeasureTextWrapped(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_MeasureTextWrapped(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 
 	ObjArray* array = GET_ARG(0, GetArray);
@@ -4806,11 +4358,11 @@ VMValue Draw_MeasureTextWrapped(int argCount, VMValue* args, Uint32 threadID) {
 		}
 	}
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		array->Values->clear();
 		array->Values->push_back(DECIMAL_VAL(maxW));
 		array->Values->push_back(DECIMAL_VAL(maxH));
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(array);
 	}
 	return NULL_VAL;
@@ -4826,7 +4378,7 @@ VMValue Draw_MeasureTextWrapped(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_Text(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Text(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 
 	char* text = GET_ARG(1, GetString);
@@ -4881,7 +4433,7 @@ VMValue Draw_Text(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_TextWrapped(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_TextWrapped(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(5);
 
 	char* text = GET_ARG(1, GetString);
@@ -4945,7 +4497,7 @@ VMValue Draw_TextWrapped(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_TextEllipsis(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_TextEllipsis(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(5);
 
 	char* text = GET_ARG(1, GetString);
@@ -5007,7 +4559,7 @@ VMValue Draw_TextEllipsis(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_Glyph(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Glyph(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 
 	Uint32 codepoint = GET_ARG(1, GetInteger);
@@ -5090,9 +4642,9 @@ VMValue Draw_Glyph(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt paletteID (integer): Which palette index to use. (default: `0`)
  * \ns Draw
  */
-VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_TextArray(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(9);
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ISprite* sprite = GET_ARG(0, GetSprite);
 		int animation = GET_ARG(1, GetInteger);
 		float x = GET_ARG(2, GetDecimal);
@@ -5105,27 +4657,27 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 		ObjArray* charOffsetsX = GET_ARG_OPT(9, GetArray, nullptr);
 		ObjArray* charOffsetsY = GET_ARG_OPT(10, GetArray, nullptr);
 		int paletteID = GET_ARG_OPT(11, GetInteger, 0);
-		
+
 		CHECK_PALETTE_INDEX(paletteID);
-		
+
 		if (sprite && string && string->Values->size() > 0 && animation >= 0 &&
 			animation < (int)sprite->Animations.size()) {
 			Animation& anim = sprite->Animations[animation];
 			int length = (int)string->Values->size();
-			
+
 			startFrame = (int)Math::Clamp(startFrame, 0, length - 1);
-			
+
 			if (endFrame <= 0 || endFrame > length) {
 				endFrame = length;
 			}
-			
+
 			bool useCharOffsets = charOffsetsX && charOffsetsY &&
 				charOffsetsX->Values->size() >= (size_t)(endFrame - startFrame) &&
 				charOffsetsY->Values->size() >= (size_t)(endFrame - startFrame);
-			
+
 			x = std::floor(x);
 			y = std::floor(y);
-			
+
 			switch (align) {
 				case ALIGN_LEFT: {
 					int charOffsetIndex = 0;
@@ -5139,7 +4691,7 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 					}
 					break;
 				}
-				
+
 				case ALIGN_CENTER: {
 					--endFrame;
 					int charOffsetIndex = endFrame;
@@ -5154,7 +4706,7 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 					}
 					break;
 				}
-				
+
 				case ALIGN_RIGHT: {
 					int totalWidth = 0;
 					for (int pos = startFrame; pos < endFrame; ++pos) {
@@ -5167,7 +4719,7 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 						}
 					}
 					x -= totalWidth;
-					
+
 					int charOffsetIndex = 0;
 					for (; startFrame < endFrame; ++startFrame) {
 						TEXTARRAY_GET_CHAR(startFrame);
@@ -5181,8 +4733,8 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
 				}
 			}
 		}
-		
-		ScriptManager::Unlock();
+
+		thread->Manager->Unlock();
 		return NULL_VAL;
 	}
 	return NULL_VAL;
@@ -5197,7 +4749,7 @@ VMValue Draw_TextArray(int argCount, VMValue* args, Uint32 threadID) {
  * \param alpha (number): Opacity to use for drawing, 0.0 to 1.0.
  * \ns Draw
  */
-VMValue Draw_SetBlendColor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetBlendColor(int argCount, VMValue* args, VMThread* thread) {
 	if (argCount <= 2) {
 		CHECK_ARGCOUNT(2);
 		int hex = GET_ARG(0, GetInteger);
@@ -5215,15 +4767,46 @@ VMValue Draw_SetBlendColor(int argCount, VMValue* args, Uint32 threadID) {
 		GET_ARG(3, GetDecimal));
 	return NULL_VAL;
 }
+
+/***
+ * Draw.SetBlendEquation
+ * \desc Changes the equation of the blend mode. (Hardware Renderer only.)
+ * \param equation (<ref BlendEquation_*>): The desired blend equation.
+ * \ns Draw
+ */
+VMValue Draw_SetBlendEquation(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+
+	int equ = GET_ARG(0, GetInteger);
+	if (equ < 0 || equ > BlendEquation_MAX) {
+		OUT_OF_RANGE_ERROR("Blend mode equation", equ, 0, BlendEquation_MAX);
+		return NULL_VAL;
+	}
+
+	Graphics::SetBlendEquation(equ);
+	return NULL_VAL;
+}
+
 /***
  * Draw.SetTextureBlend
  * \desc Sets whether to use color and alpha blending on sprites, images, and textures.
  * \param doBlend (boolean): Whether to use blending.
  * \ns Draw
  */
-VMValue Draw_SetTextureBlend(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetTextureBlend(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Graphics::TextureBlend = !!GET_ARG(0, GetInteger);
+	return NULL_VAL;
+}
+/***
+ * Draw.SetLineWidth
+ * \desc Sets the width of lines drawn by the hardware renderers, in pixels of what's being drawn to. The software renderer always draws them one pixel wide.
+ * \param width (decimal): The line width.
+ * \ns Draw
+ */
+VMValue Draw_SetLineWidth(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+	Graphics::SetLineWidth(GET_ARG(0, GetDecimal));
 	return NULL_VAL;
 }
 /***
@@ -5233,7 +4816,7 @@ VMValue Draw_SetTextureBlend(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_SetBlendMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetBlendMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int blendMode = GET_ARG(0, GetInteger);
 	if (blendMode < 0 || blendMode > BlendMode_MATCH_NOT_EQUAL) {
@@ -5251,7 +4834,7 @@ VMValue Draw_SetBlendMode(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_SetBlendFactor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetBlendFactor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int src = GET_ARG(0, GetInteger);
 	int dst = GET_ARG(1, GetInteger);
@@ -5268,7 +4851,7 @@ VMValue Draw_SetBlendFactor(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_SetBlendFactorExtended(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetBlendFactorExtended(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int srcC = GET_ARG(0, GetInteger);
 	int dstC = GET_ARG(1, GetInteger);
@@ -5283,10 +4866,10 @@ VMValue Draw_SetBlendFactorExtended(int argCount, VMValue* args, Uint32 threadID
  * \param hex (integer): Hexadecimal format of desired color. (ex: Red = 0xFF0000, Green = 0x00FF00, Blue = 0x0000FF)
  * \ns Draw
  */
-VMValue Draw_SetCompareColor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetCompareColor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int hex = GET_ARG(0, GetInteger);
-	SoftwareRenderer::CompareColor = 0xFF000000U | (hex & 0xFFFFFF);
+	Graphics::CompareColor = 0xFF000000U | (hex & 0xFFFFFF);
 	return NULL_VAL;
 }
 /***
@@ -5296,7 +4879,7 @@ VMValue Draw_SetCompareColor(int argCount, VMValue* args, Uint32 threadID) {
  * \param amount (number): Tint amount, from 0.0 to 1.0.
  * \ns Draw
  */
-VMValue Draw_SetTintColor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetTintColor(int argCount, VMValue* args, VMThread* thread) {
 	if (argCount <= 2) {
 		CHECK_ARGCOUNT(2);
 		int hex = GET_ARG(0, GetInteger);
@@ -5321,7 +4904,7 @@ VMValue Draw_SetTintColor(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_SetTintMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetTintMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int tintMode = GET_ARG(0, GetInteger);
 	if (tintMode < 0 || tintMode > TintMode_DST_BLEND) {
@@ -5337,7 +4920,7 @@ VMValue Draw_SetTintMode(int argCount, VMValue* args, Uint32 threadID) {
  * \param useTinting (boolean): Whether to use color tinting when drawing.
  * \ns Draw
  */
-VMValue Draw_UseTinting(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_UseTinting(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int useTinting = GET_ARG(0, GetInteger);
 	Graphics::SetTintEnabled(useTinting);
@@ -5349,7 +4932,7 @@ VMValue Draw_UseTinting(int argCount, VMValue* args, Uint32 threadID) {
  * \param shader (Shader): The shader, or `null` to unset the shader.
  * \ns Draw
  */
-VMValue Draw_SetShader(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetShader(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	if (IS_NULL(args[0])) {
@@ -5369,7 +4952,7 @@ VMValue Draw_SetShader(int argCount, VMValue* args, Uint32 threadID) {
 
 		Graphics::SetUserShader(shader);
 	} catch (const std::runtime_error& error) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 	}
 
 	return NULL_VAL;
@@ -5380,7 +4963,7 @@ VMValue Draw_SetShader(int argCount, VMValue* args, Uint32 threadID) {
  * \param filterType (<ref Filter_*>): The filter type.
  * \ns Draw
  */
-VMValue Draw_SetFilter(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetFilter(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int filterType = GET_ARG(0, GetInteger);
 	if (filterType < 0 || filterType > Filter_INVERT) {
@@ -5396,7 +4979,7 @@ VMValue Draw_SetFilter(int argCount, VMValue* args, Uint32 threadID) {
  * \param enabled (boolean): Whether to enable or disable stencil operations.
  * \ns Draw
  */
-VMValue Draw_UseStencil(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_UseStencil(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Graphics::SetStencilEnabled(!!GET_ARG(0, GetInteger));
 	return NULL_VAL;
@@ -5407,7 +4990,7 @@ VMValue Draw_UseStencil(int argCount, VMValue* args, Uint32 threadID) {
  * \param stencilTest (<ref StencilTest_*>): One of the stencil test functions.
  * \ns Draw
  */
-VMValue Draw_SetStencilTestFunction(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetStencilTestFunction(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int stencilTest = GET_ARG(0, GetInteger);
 	if (stencilTest < StencilTest_Never || stencilTest > StencilTest_GEqual) {
@@ -5426,7 +5009,7 @@ VMValue Draw_SetStencilTestFunction(int argCount, VMValue* args, Uint32 threadID
  * \param stencilOp (<ref StencilTest_*>): One of the stencil operation.
  * \ns Draw
  */
-VMValue Draw_SetStencilPassOperation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetStencilPassOperation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int stencilOp = GET_ARG(0, GetInteger);
 	if (stencilOp < StencilOp_Keep || stencilOp > StencilOp_DecrWrap) {
@@ -5443,7 +5026,7 @@ VMValue Draw_SetStencilPassOperation(int argCount, VMValue* args, Uint32 threadI
  * \param stencilOp (<ref StencilTest_*>): One of the stencil operations.
  * \ns Draw
  */
-VMValue Draw_SetStencilFailOperation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetStencilFailOperation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int stencilOp = GET_ARG(0, GetInteger);
 	if (stencilOp < StencilOp_Keep || stencilOp > StencilOp_DecrWrap) {
@@ -5460,7 +5043,7 @@ VMValue Draw_SetStencilFailOperation(int argCount, VMValue* args, Uint32 threadI
  * \param value (integer): The stencil value. This value is clamped by the stencil buffer's bit depth.
  * \ns Draw
  */
-VMValue Draw_SetStencilValue(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetStencilValue(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int value = GET_ARG(0, GetInteger);
 	Graphics::SetStencilValue(value);
@@ -5472,7 +5055,7 @@ VMValue Draw_SetStencilValue(int argCount, VMValue* args, Uint32 threadID) {
  * \param mask (integer): The stencil mask. This value is clamped by the stencil buffer's bit depth.
  * \ns Draw
  */
-VMValue Draw_SetStencilMask(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetStencilMask(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int mask = GET_ARG(0, GetInteger);
 	Graphics::SetStencilMask(mask);
@@ -5483,7 +5066,7 @@ VMValue Draw_SetStencilMask(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Clears the stencil.
  * \ns Draw
  */
-VMValue Draw_ClearStencil(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ClearStencil(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Graphics::ClearStencil();
 	return NULL_VAL;
@@ -5497,7 +5080,7 @@ If <param pattern> is zero, this disables the patterns.
  * \param pattern (integer): The value to use for the pattern.
  * \ns Draw
  */
-VMValue Draw_SetDotMask(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetDotMask(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int value = GET_ARG(0, GetInteger);
 	if (value < 0) {
@@ -5516,7 +5099,7 @@ If <param pattern> is zero, this disables the horizontal dot pattern.
  * \param pattern (integer): The value to use for the pattern.
  * \ns Draw
  */
-VMValue Draw_SetHorizontalDotMask(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetHorizontalDotMask(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int value = GET_ARG(0, GetInteger);
 	if (value < 0) {
@@ -5535,7 +5118,7 @@ If <param pattern> is zero, this disables the vertical dot pattern.
  * \param pattern (integer): The value to use for the pattern.
  * \ns Draw
  */
-VMValue Draw_SetVerticalDotMask(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetVerticalDotMask(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int value = GET_ARG(0, GetInteger);
 	if (value < 0) {
@@ -5551,7 +5134,7 @@ VMValue Draw_SetVerticalDotMask(int argCount, VMValue* args, Uint32 threadID) {
  * \param offsetX (integer): The offset.
  * \ns Draw
  */
-VMValue Draw_SetHorizontalDotMaskOffset(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetHorizontalDotMaskOffset(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int offset = GET_ARG(0, GetInteger);
 	Graphics::SetDotPatternOffsetX(offset);
@@ -5563,7 +5146,7 @@ VMValue Draw_SetHorizontalDotMaskOffset(int argCount, VMValue* args, Uint32 thre
  * \param offsetY (integer): The offset.
  * \ns Draw
  */
-VMValue Draw_SetVerticalDotMaskOffset(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetVerticalDotMaskOffset(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int offset = GET_ARG(0, GetInteger);
 	Graphics::SetDotPatternOffsetY(offset);
@@ -5578,7 +5161,7 @@ VMValue Draw_SetVerticalDotMaskOffset(int argCount, VMValue* args, Uint32 thread
  * \param y2 (number): Y position of where to end drawing the line.
  * \ns Draw
  */
-VMValue Draw_Line(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Line(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	Graphics::StrokeLine(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -5594,7 +5177,7 @@ VMValue Draw_Line(int argCount, VMValue* args, Uint32 threadID) {
  * \param radius (number): Radius of the circle.
  * \ns Draw
  */
-VMValue Draw_Circle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Circle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	Graphics::FillCircle(
 		GET_ARG(0, GetDecimal), GET_ARG(1, GetDecimal), GET_ARG(2, GetDecimal));
@@ -5609,7 +5192,7 @@ VMValue Draw_Circle(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): Height to draw the ellipse at.
  * \ns Draw
  */
-VMValue Draw_Ellipse(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Ellipse(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	Graphics::FillEllipse(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -5628,7 +5211,7 @@ VMValue Draw_Ellipse(int argCount, VMValue* args, Uint32 threadID) {
  * \param y3 (number): Y position of the third vertex.
  * \ns Draw
  */
-VMValue Draw_Triangle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Triangle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(6);
 	Graphics::FillTriangle(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -5652,7 +5235,7 @@ VMValue Draw_Triangle(int argCount, VMValue* args, Uint32 threadID) {
  * \param color3 (integer): Color of the third vertex.
  * \ns Draw
  */
-VMValue Draw_TriangleBlend(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_TriangleBlend(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(9);
 
 	float xc[3];
@@ -5685,7 +5268,7 @@ VMValue Draw_TriangleBlend(int argCount, VMValue* args, Uint32 threadID) {
  * \param y4 (number): Y position of the fourth vertex.
  * \ns Draw
  */
-VMValue Draw_Quad(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Quad(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(8);
 
 	float xc[4];
@@ -5720,7 +5303,7 @@ VMValue Draw_Quad(int argCount, VMValue* args, Uint32 threadID) {
  * \param color4 (integer): Color of the fourth vertex.
  * \ns Draw
  */
-VMValue Draw_QuadBlend(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_QuadBlend(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(12);
 
 	float xc[4];
@@ -5764,7 +5347,7 @@ VMValue Draw_QuadBlend(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt v3 (number): Texture V of the third vertex.
  * \ns Draw
  */
-VMValue Draw_TriangleTextured(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_TriangleTextured(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(7);
 
 	float xc[3];
@@ -5819,7 +5402,7 @@ VMValue Draw_TriangleTextured(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt v4 (number): Texture V of the fourth vertex.
  * \ns Draw
  */
-VMValue Draw_QuadTextured(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_QuadTextured(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(9);
 
 	float xc[4];
@@ -5862,7 +5445,7 @@ VMValue Draw_QuadTextured(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): Height to draw the rectangle at.
  * \ns Draw
  */
-VMValue Draw_Rectangle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Rectangle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	Graphics::FillRectangle(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -5879,7 +5462,7 @@ VMValue Draw_Rectangle(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt thickness (number): Thickness of the circle.
  * \ns Draw
  */
-VMValue Draw_CircleStroke(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_CircleStroke(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 	Graphics::StrokeCircle(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -5896,7 +5479,7 @@ VMValue Draw_CircleStroke(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): Height to draw the ellipse at.
  * \ns Draw
  */
-VMValue Draw_EllipseStroke(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_EllipseStroke(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	Graphics::StrokeEllipse(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -5915,7 +5498,7 @@ VMValue Draw_EllipseStroke(int argCount, VMValue* args, Uint32 threadID) {
  * \param y3 (number): Y position of the third vertex.
  * \ns Draw
  */
-VMValue Draw_TriangleStroke(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_TriangleStroke(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(6);
 	Graphics::StrokeTriangle(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -5934,7 +5517,7 @@ VMValue Draw_TriangleStroke(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): Height to draw the rectangle at.
  * \ns Draw
  */
-VMValue Draw_RectangleStroke(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_RectangleStroke(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	Graphics::StrokeRectangle(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -5949,7 +5532,7 @@ VMValue Draw_RectangleStroke(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw
  */
-VMValue Draw_UseFillSmoothing(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_UseFillSmoothing(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Graphics::SmoothFill = !!GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -5960,7 +5543,7 @@ VMValue Draw_UseFillSmoothing(int argCount, VMValue* args, Uint32 threadID) {
  * \param smoothStroke (boolean): Whether to use smoothing.
  * \ns Draw
  */
-VMValue Draw_UseStrokeSmoothing(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_UseStrokeSmoothing(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Graphics::SmoothStroke = !!GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -5975,7 +5558,7 @@ VMValue Draw_UseStrokeSmoothing(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): Height of the draw region.
  * \ns Draw
  */
-VMValue Draw_SetClip(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetClip(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	if (GET_ARG(2, GetDecimal) >= 0.0 && GET_ARG(3, GetDecimal) >= 0.0) {
 		Graphics::SetClip((int)GET_ARG(0, GetDecimal),
@@ -5990,7 +5573,7 @@ VMValue Draw_SetClip(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Resets the drawing region.
  * \ns Draw
  */
-VMValue Draw_ClearClip(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ClearClip(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Graphics::ClearClip();
 	return NULL_VAL;
@@ -6001,7 +5584,7 @@ VMValue Draw_ClearClip(int argCount, VMValue* args, Uint32 threadID) {
   * \return integer The X position if clipping is enabled, else 0.
   * \ns Draw
   */
-VMValue Draw_GetClipX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_GetClipX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return Graphics::CurrentClip.Enabled ? INTEGER_VAL((int)Graphics::CurrentClip.X)
 					     : INTEGER_VAL(0);
@@ -6012,7 +5595,7 @@ VMValue Draw_GetClipX(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The Y position if clipping is enabled, else 0.
  * \ns Draw
  */
-VMValue Draw_GetClipY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_GetClipY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return Graphics::CurrentClip.Enabled ? INTEGER_VAL((int)Graphics::CurrentClip.Y)
 					     : INTEGER_VAL(0);
@@ -6023,7 +5606,7 @@ VMValue Draw_GetClipY(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The width if clipping is enabled, else 0.
  * \ns Draw
  */
-VMValue Draw_GetClipWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_GetClipWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return Graphics::CurrentClip.Enabled ? INTEGER_VAL((int)Graphics::CurrentClip.Width)
 					     : INTEGER_VAL((int)Graphics::CurrentView->Width);
@@ -6034,7 +5617,7 @@ VMValue Draw_GetClipWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The height if clipping is enabled, else 0.
  * \ns Draw
  */
-VMValue Draw_GetClipHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_GetClipHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return Graphics::CurrentClip.Enabled ? INTEGER_VAL((int)Graphics::CurrentClip.Height)
 					     : INTEGER_VAL((int)Graphics::CurrentView->Height);
@@ -6044,7 +5627,7 @@ VMValue Draw_GetClipHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Saves the current transform matrix to the stack.
  * \ns Draw
  */
-VMValue Draw_Save(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Save(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Graphics::Save();
 	return NULL_VAL;
@@ -6057,7 +5640,7 @@ VMValue Draw_Save(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt z (number): Desired Z scale. (default: `1.0`)
  * \ns Draw
  */
-VMValue Draw_Scale(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Scale(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	float x = GET_ARG(0, GetDecimal);
 	float y = GET_ARG(1, GetDecimal);
@@ -6082,7 +5665,7 @@ VMValue Draw_Scale(int argCount, VMValue* args, Uint32 threadID) {
  * \param angle (number): Desired rotation angle.
  * \ns Draw
  */
-VMValue Draw_Rotate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Rotate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	if (argCount == 3) {
 		float x = GET_ARG(0, GetDecimal);
@@ -6101,7 +5684,7 @@ VMValue Draw_Rotate(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Restores the last saved transform matrix from the stack.
  * \ns Draw
  */
-VMValue Draw_Restore(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Restore(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Graphics::Restore();
 	return NULL_VAL;
@@ -6114,7 +5697,7 @@ VMValue Draw_Restore(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt z (number): Desired Z translation. (default: `0.0`)
  * \ns Draw
  */
-VMValue Draw_Translate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Translate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	float x = GET_ARG(0, GetDecimal);
 	float y = GET_ARG(1, GetDecimal);
@@ -6128,10 +5711,10 @@ VMValue Draw_Translate(int argCount, VMValue* args, Uint32 threadID) {
 /***
  * Draw.SetTextureTarget
  * \desc Sets the current render target.
- * \param texture (integer): The texture target.
+ * \param texture (Texture): The texture target.
  * \ns Draw
  */
-VMValue Draw_SetTextureTarget(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetTextureTarget(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	ObjTexture* textureObj = GET_ARG(0, GetTexture);
@@ -6139,7 +5722,7 @@ VMValue Draw_SetTextureTarget(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)TextureImpl::GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		if (texture->Access != TextureAccess_RENDERTARGET) {
 			THROW_ERROR(
@@ -6160,7 +5743,7 @@ VMValue Draw_SetTextureTarget(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Clears the screen.
  * \ns Draw
  */
-VMValue Draw_Clear(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_Clear(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Graphics::Clear();
 	return NULL_VAL;
@@ -6170,13 +5753,13 @@ VMValue Draw_Clear(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Resets the current render target.
  * \ns Draw
  */
-VMValue Draw_ResetTextureTarget(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_ResetTextureTarget(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (Graphics::CurrentView) {
 		Graphics::SetRenderTarget(!Graphics::CurrentView->UseDrawTarget
 				? NULL
 				: Graphics::CurrentView->DrawTarget);
-		Graphics::UpdateProjectionMatrix();
+		Scene::SetupViewProjection(Graphics::CurrentView);
 	}
 	return NULL_VAL;
 }
@@ -6186,7 +5769,7 @@ VMValue Draw_ResetTextureTarget(int argCount, VMValue* args, Uint32 threadID) {
  * \param useDeform (boolean): Whether to use sprite deform when drawing.
  * \ns Draw
  */
-VMValue Draw_UseSpriteDeform(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_UseSpriteDeform(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int useDeform = GET_ARG(0, GetInteger);
 	SoftwareRenderer::UseSpriteDeform = useDeform;
@@ -6199,7 +5782,7 @@ VMValue Draw_UseSpriteDeform(int argCount, VMValue* args, Uint32 threadID) {
  * \param deformValue (decimal): Deform value.
  * \ns Draw
  */
-VMValue Draw_SetSpriteDeformLine(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_SetSpriteDeformLine(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int lineIndex = GET_ARG(0, GetInteger);
 	int deformValue = (int)GET_ARG(1, GetDecimal);
@@ -6213,7 +5796,7 @@ VMValue Draw_SetSpriteDeformLine(int argCount, VMValue* args, Uint32 threadID) {
  * \param useDepthTesting (boolean): Whether to do depth tests when drawing.
  * \ns Draw
  */
-VMValue Draw_UseDepthTesting(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_UseDepthTesting(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int useDepthTesting = GET_ARG(0, GetInteger);
 	Graphics::UseDepthTesting = useDepthTesting;
@@ -6226,7 +5809,7 @@ VMValue Draw_UseDepthTesting(int argCount, VMValue* args, Uint32 threadID) {
  * \param useIntegerRotation (boolean): Whether to use integer rotation when drawing sprites.
  * \ns Draw
  */
-VMValue Draw_UseIntegerRotation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_UseIntegerRotation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int useIntegerRotation = !!GET_ARG(0, GetInteger);
 	Graphics::UseIntegerRotation = useIntegerRotation;
@@ -6238,24 +5821,24 @@ VMValue Draw_UseIntegerRotation(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Draw
  */
-VMValue Draw_GetCurrentDrawGroup(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_GetCurrentDrawGroup(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::CurrentDrawGroup);
 }
 /***
  * Draw.CopyScreen
  * \desc Copies the contents of the screen into a texture. This also uploads the texture to the GPU.
- * \param texture (integer): Texture index.
+ * \param texture (Texture): Texture to copy to.
  * \ns Draw
  */
-VMValue Draw_CopyScreen(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw_CopyScreen(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjTexture* textureObj = GET_ARG(0, GetTexture);
 	if (!textureObj) {
 		return NULL_VAL;
 	}
 
-	Texture* texture = (Texture*)TextureImpl::GetTexture(textureObj);
+	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
 	if (texture) {
 		Graphics::CopyScreen(
 			// source
@@ -6286,9 +5869,9 @@ VMValue Draw_CopyScreen(int argCount, VMValue* args, Uint32 threadID) {
  * \param vertexBufferIndex (integer): Sets the vertex buffer to bind.
  * \ns Draw3D
  */
-VMValue Draw3D_BindVertexBuffer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_BindVertexBuffer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
-	Uint32 vertexBufferIndex = GET_ARG(0, GetInteger);
+	int vertexBufferIndex = GET_ARG(0, GetInteger);
 	if (vertexBufferIndex < 0 || vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
 		OUT_OF_RANGE_ERROR("Vertex index", vertexBufferIndex, 0, MAX_VERTEX_BUFFERS);
 		return NULL_VAL;
@@ -6302,7 +5885,7 @@ VMValue Draw3D_BindVertexBuffer(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Unbinds the currently bound vertex buffer.
  * \ns Draw3D
  */
-VMValue Draw3D_UnbindVertexBuffer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_UnbindVertexBuffer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Graphics::UnbindVertexBuffer();
 	return NULL_VAL;
@@ -6311,17 +5894,16 @@ VMValue Draw3D_UnbindVertexBuffer(int argCount, VMValue* args, Uint32 threadID) 
 	if (scene3DIndex < 0 || scene3DIndex >= MAX_3D_SCENES) { \
 		OUT_OF_RANGE_ERROR("Scene3D", scene3DIndex, 0, MAX_3D_SCENES - 1); \
 		return NULL_VAL; \
-	} \
-	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex]
+	}
 /***
  * Draw3D.BindScene
  * \desc Binds a 3D scene for drawing polygons in 3D space.
  * \param scene3DIndex (integer): Sets the 3D scene to bind.
  * \ns Draw3D
  */
-VMValue Draw3D_BindScene(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_BindScene(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	if (scene3DIndex < 0 || scene3DIndex >= MAX_3D_SCENES) {
 		OUT_OF_RANGE_ERROR("Scene3D", scene3DIndex, 0, MAX_3D_SCENES - 1);
 		return NULL_VAL;
@@ -6350,7 +5932,7 @@ static void PrepareMatrix(Matrix4x4* output, ObjArray* input) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming model normals.
  * \ns Draw3D
  */
-VMValue Draw3D_Model(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_Model(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	IModel* model = GET_ARG(0, GetModel);
@@ -6394,7 +5976,7 @@ VMValue Draw3D_Model(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming model normals.
  * \ns Draw3D
  */
-VMValue Draw3D_ModelSkinned(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_ModelSkinned(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 
 	IModel* model = GET_ARG(0, GetModel);
@@ -6441,7 +6023,7 @@ VMValue Draw3D_ModelSkinned(int argCount, VMValue* args, Uint32 threadID) {
  * \param rz (number): Z rotation in radians
  * \ns Draw3D
  */
-VMValue Draw3D_ModelSimple(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_ModelSimple(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(9);
 
 	IModel* model = GET_ARG(0, GetModel);
@@ -6555,7 +6137,7 @@ static void DrawPolygon3D(VertexAttribute* data,
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_Triangle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_Triangle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(9);
 
 	VertexAttribute data[3];
@@ -6595,7 +6177,7 @@ VMValue Draw3D_Triangle(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_Quad(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_Quad(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(12);
 
 	VertexAttribute data[4];
@@ -6630,7 +6212,7 @@ VMValue Draw3D_Quad(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_Sprite(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_Sprite(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(6);
 
 	ISprite* sprite = GET_ARG(0, GetSprite);
@@ -6646,7 +6228,10 @@ VMValue Draw3D_Sprite(int argCount, VMValue* args, Uint32 threadID) {
 
 	GET_MATRICES(10);
 
-	if (Graphics::SpriteRangeCheck(sprite, animation, frame)) {
+	try {
+		Graphics::SpriteRangeCheck(sprite, animation, frame);
+	} catch (const std::runtime_error& error) {
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -6700,7 +6285,7 @@ VMValue Draw3D_Sprite(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_SpritePart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_SpritePart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(10);
 
 	ISprite* sprite = GET_ARG(0, GetSprite);
@@ -6720,7 +6305,10 @@ VMValue Draw3D_SpritePart(int argCount, VMValue* args, Uint32 threadID) {
 
 	GET_MATRICES(14);
 
-	if (Graphics::SpriteRangeCheck(sprite, animation, frame)) {
+	try {
+		Graphics::SpriteRangeCheck(sprite, animation, frame);
+	} catch (const std::runtime_error& error) {
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -6757,7 +6345,7 @@ VMValue Draw3D_SpritePart(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_Image(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_Image(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 
 	Image* image = GET_ARG(0, GetImage);
@@ -6799,7 +6387,7 @@ VMValue Draw3D_Image(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_ImagePart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_ImagePart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(8);
 
 	Image* image = GET_ARG(0, GetImage);
@@ -6842,7 +6430,7 @@ VMValue Draw3D_ImagePart(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_Tile(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_Tile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 
 	Uint32 id = GET_ARG(0, GetInteger);
@@ -6916,7 +6504,7 @@ VMValue Draw3D_Tile(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_TriangleTextured(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_TriangleTextured(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(10);
 
 	VertexAttribute data[3];
@@ -6926,9 +6514,8 @@ VMValue Draw3D_TriangleTextured(int argCount, VMValue* args, Uint32 threadID) {
 	VERTEX_ARGS(3, 1);
 	VERTEX_COLOR_ARGS(3);
 
-	// 0
-	// | \
-	// 1--2
+	// First index is top left vertex, second index is bottom left vertex,
+	// third index is bottom right vertex.
 
 	data[1].UV.X = FP16_TO(1.0f);
 
@@ -6981,7 +6568,7 @@ VMValue Draw3D_TriangleTextured(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_QuadTextured(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_QuadTextured(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(13);
 
 	VertexAttribute data[4];
@@ -6991,9 +6578,8 @@ VMValue Draw3D_QuadTextured(int argCount, VMValue* args, Uint32 threadID) {
 	VERTEX_ARGS(4, 1);
 	VERTEX_COLOR_ARGS(4);
 
-	// 0--1
-	// |  |
-	// 3--2
+	// First index is top left vertex, second index is top right vertex,
+	// third index is bottom right vertex, fourth index is bottom left vertex.
 
 	data[1].UV.X = FP16_TO(1.0f);
 
@@ -7044,7 +6630,7 @@ VMValue Draw3D_QuadTextured(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_SpritePoints(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_SpritePoints(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(17);
 
 	VertexAttribute data[4];
@@ -7055,7 +6641,10 @@ VMValue Draw3D_SpritePoints(int argCount, VMValue* args, Uint32 threadID) {
 	int flipX = GET_ARG(3, GetInteger);
 	int flipY = GET_ARG(4, GetInteger);
 
-	if (Graphics::SpriteRangeCheck(sprite, animation, frame)) {
+	try {
+		Graphics::SpriteRangeCheck(sprite, animation, frame);
+	} catch (const std::runtime_error& error) {
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -7108,7 +6697,7 @@ VMValue Draw3D_SpritePoints(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_TilePoints(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_TilePoints(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(15);
 
 	VertexAttribute data[4];
@@ -7157,7 +6746,7 @@ VMValue Draw3D_TilePoints(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_SceneLayer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_SceneLayer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int layerID = GET_ARG(0, GetInteger);
 
@@ -7185,7 +6774,7 @@ VMValue Draw3D_SceneLayer(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt matrixNormal (matrix): Matrix for transforming normals.
  * \ns Draw3D
  */
-VMValue Draw3D_SceneLayerPart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_SceneLayerPart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(5);
 	int layerID = GET_ARG(0, GetInteger);
 	int sx = (int)GET_ARG(1, GetDecimal);
@@ -7231,9 +6820,9 @@ VMValue Draw3D_SceneLayerPart(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Draw3D
  */
-VMValue Draw3D_VertexBuffer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_VertexBuffer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
-	Uint32 vertexBufferIndex = GET_ARG(0, GetInteger);
+	int vertexBufferIndex = GET_ARG(0, GetInteger);
 	if (vertexBufferIndex < 0 || vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
 		return NULL_VAL;
 	}
@@ -7252,9 +6841,9 @@ VMValue Draw3D_VertexBuffer(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt drawMode (integer): The type of drawing to use for the vertices in the 3D scene.
  * \ns Draw3D
  */
-VMValue Draw3D_RenderScene(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Draw3D_RenderScene(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	Uint32 drawMode = GET_ARG_OPT(1, GetInteger, 0);
 	GET_SCENE_3D();
 	Graphics::DrawScene3D(scene3DIndex, drawMode);
@@ -7270,7 +6859,7 @@ VMValue Draw3D_RenderScene(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InSine(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InSine(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InSine(GET_ARG(0, GetDecimal)));
 }
@@ -7281,7 +6870,7 @@ VMValue Ease_InSine(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutSine(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutSine(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutSine(GET_ARG(0, GetDecimal)));
 }
@@ -7292,7 +6881,7 @@ VMValue Ease_OutSine(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutSine(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutSine(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutSine(GET_ARG(0, GetDecimal)));
 }
@@ -7303,7 +6892,7 @@ VMValue Ease_InOutSine(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InQuad(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InQuad(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InQuad(GET_ARG(0, GetDecimal)));
 }
@@ -7314,7 +6903,7 @@ VMValue Ease_InQuad(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutQuad(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutQuad(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutQuad(GET_ARG(0, GetDecimal)));
 }
@@ -7325,7 +6914,7 @@ VMValue Ease_OutQuad(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutQuad(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutQuad(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutQuad(GET_ARG(0, GetDecimal)));
 }
@@ -7336,7 +6925,7 @@ VMValue Ease_InOutQuad(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InCubic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InCubic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InCubic(GET_ARG(0, GetDecimal)));
 }
@@ -7347,7 +6936,7 @@ VMValue Ease_InCubic(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutCubic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutCubic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutCubic(GET_ARG(0, GetDecimal)));
 }
@@ -7358,7 +6947,7 @@ VMValue Ease_OutCubic(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutCubic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutCubic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutCubic(GET_ARG(0, GetDecimal)));
 }
@@ -7369,7 +6958,7 @@ VMValue Ease_InOutCubic(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InQuart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InQuart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InQuart(GET_ARG(0, GetDecimal)));
 }
@@ -7380,7 +6969,7 @@ VMValue Ease_InQuart(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutQuart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutQuart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutQuart(GET_ARG(0, GetDecimal)));
 }
@@ -7391,7 +6980,7 @@ VMValue Ease_OutQuart(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutQuart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutQuart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutQuart(GET_ARG(0, GetDecimal)));
 }
@@ -7402,7 +6991,7 @@ VMValue Ease_InOutQuart(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InQuint(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InQuint(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InQuint(GET_ARG(0, GetDecimal)));
 }
@@ -7413,7 +7002,7 @@ VMValue Ease_InQuint(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutQuint(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutQuint(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutQuint(GET_ARG(0, GetDecimal)));
 }
@@ -7424,7 +7013,7 @@ VMValue Ease_OutQuint(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutQuint(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutQuint(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutQuint(GET_ARG(0, GetDecimal)));
 }
@@ -7435,7 +7024,7 @@ VMValue Ease_InOutQuint(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InExpo(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InExpo(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InExpo(GET_ARG(0, GetDecimal)));
 }
@@ -7446,7 +7035,7 @@ VMValue Ease_InExpo(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutExpo(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutExpo(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutExpo(GET_ARG(0, GetDecimal)));
 }
@@ -7457,7 +7046,7 @@ VMValue Ease_OutExpo(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutExpo(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutExpo(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutExpo(GET_ARG(0, GetDecimal)));
 }
@@ -7468,7 +7057,7 @@ VMValue Ease_InOutExpo(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InCirc(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InCirc(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InCirc(GET_ARG(0, GetDecimal)));
 }
@@ -7479,7 +7068,7 @@ VMValue Ease_InCirc(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutCirc(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutCirc(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutCirc(GET_ARG(0, GetDecimal)));
 }
@@ -7490,7 +7079,7 @@ VMValue Ease_OutCirc(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutCirc(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutCirc(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutCirc(GET_ARG(0, GetDecimal)));
 }
@@ -7501,7 +7090,7 @@ VMValue Ease_InOutCirc(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InBack(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InBack(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InBack(GET_ARG(0, GetDecimal)));
 }
@@ -7512,7 +7101,7 @@ VMValue Ease_InBack(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutBack(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutBack(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutBack(GET_ARG(0, GetDecimal)));
 }
@@ -7523,7 +7112,7 @@ VMValue Ease_OutBack(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutBack(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutBack(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutBack(GET_ARG(0, GetDecimal)));
 }
@@ -7534,7 +7123,7 @@ VMValue Ease_InOutBack(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InElastic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InElastic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InElastic(GET_ARG(0, GetDecimal)));
 }
@@ -7545,7 +7134,7 @@ VMValue Ease_InElastic(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutElastic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutElastic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutElastic(GET_ARG(0, GetDecimal)));
 }
@@ -7556,7 +7145,7 @@ VMValue Ease_OutElastic(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutElastic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutElastic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutElastic(GET_ARG(0, GetDecimal)));
 }
@@ -7567,7 +7156,7 @@ VMValue Ease_InOutElastic(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InBounce(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InBounce(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InBounce(GET_ARG(0, GetDecimal)));
 }
@@ -7578,7 +7167,7 @@ VMValue Ease_InBounce(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_OutBounce(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_OutBounce(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::OutBounce(GET_ARG(0, GetDecimal)));
 }
@@ -7589,7 +7178,7 @@ VMValue Ease_OutBounce(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_InOutBounce(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_InOutBounce(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::InOutBounce(GET_ARG(0, GetDecimal)));
 }
@@ -7600,7 +7189,7 @@ VMValue Ease_InOutBounce(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Eased Number value between 0.0 and 1.0.
  * \ns Ease
  */
-VMValue Ease_Triangle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Ease_Triangle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Ease::Triangle(GET_ARG(0, GetDecimal)));
 }
@@ -7614,7 +7203,7 @@ VMValue Ease_Triangle(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the file exists.
  * \ns File
  */
-VMValue File_Exists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue File_Exists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* filePath = GET_ARG(0, GetString);
 	return INTEGER_VAL(FileStream::Exists(filePath, true));
@@ -7626,7 +7215,7 @@ VMValue File_Exists(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns all the text in the file as a string value if it can be read, otherwise it returns a `null` value if it cannot be read.
  * \ns File
  */
-VMValue File_ReadAllText(int argCount, VMValue* args, Uint32 threadID) {
+VMValue File_ReadAllText(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* filePath = GET_ARG(0, GetString);
 	Stream* stream = FileStream::New(filePath, FileStream::READ_ACCESS, true);
@@ -7634,18 +7223,20 @@ VMValue File_ReadAllText(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		size_t size = stream->Length();
-		char* text = (char*)Memory::Malloc(size + 1);
+		char* text = (char*)Memory::TrackedMalloc("File_ReadAllText.text", size + 1);
 		if (!text) {
-			ScriptManager::Unlock();
+			stream->Close();
+			thread->Manager->Unlock();
 			return NULL_VAL;
 		}
 		stream->ReadBytes(text, size);
+		stream->Close();
 		text[size] = '\0'; // Ensure it's NULL-terminated
 
-		ObjString* string = TakeString(text, size);
-		ScriptManager::Unlock();
+		ObjString* string = thread->Manager->TakeString(text, size);
+		thread->Manager->Unlock();
 		return OBJECT_VAL(string);
 	}
 	return NULL_VAL;
@@ -7658,24 +7249,24 @@ VMValue File_ReadAllText(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the file was written successfully.
  * \ns File
  */
-VMValue File_WriteAllText(int argCount, VMValue* args, Uint32 threadID) {
+VMValue File_WriteAllText(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* filePath = GET_ARG(0, GetString);
 	// To verify 2nd argument is string
 	GET_ARG(1, GetString);
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ObjString* text = AS_STRING(args[1]);
 
 		Stream* stream = FileStream::New(filePath, FileStream::WRITE_ACCESS, true);
 		if (!stream) {
-			ScriptManager::Unlock();
+			thread->Manager->Unlock();
 			return INTEGER_VAL(false);
 		}
 
 		stream->WriteBytes(text->Chars, text->Length);
 		stream->Close();
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return INTEGER_VAL(true);
 	}
 	return INTEGER_VAL(false);
@@ -7683,7 +7274,7 @@ VMValue File_WriteAllText(int argCount, VMValue* args, Uint32 threadID) {
 // #endregion
 
 // #region Geometry
-static vector<FVector2> GetPolygonPoints(ObjArray* array, const char* arrName, int threadID) {
+static vector<FVector2> GetPolygonPoints(ObjArray* array, const char* arrName, VMThread* thread) {
 	vector<FVector2> input;
 	input.reserve(array->Values->size());
 
@@ -7760,13 +7351,13 @@ static vector<FVector2> GetPolygonPoints(ObjArray* array, const char* arrName, i
  * \return array Returns an array containing a list of triangles, or `null` if the polygon could not be triangulated.
  * \ns Geometry
  */
-VMValue Geometry_Triangulate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Geometry_Triangulate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 
 	ObjArray* arrPoly = GET_ARG(0, GetArray);
 	ObjArray* arrHoles = GET_ARG_OPT(1, GetArray, nullptr);
 
-	vector<FVector2> points = GetPolygonPoints(arrPoly, "polygon array", threadID);
+	vector<FVector2> points = GetPolygonPoints(arrPoly, "polygon array", thread);
 	if (!points.size()) {
 		return NULL_VAL;
 	}
@@ -7786,7 +7377,7 @@ VMValue Geometry_Triangulate(int argCount, VMValue* args, Uint32 threadID) {
 				return NULL_VAL;
 			}
 
-			Polygon2D hole(GetPolygonPoints(AS_ARRAY(value), "holes array", threadID));
+			Polygon2D hole(GetPolygonPoints(AS_ARRAY(value), "holes array", thread));
 			inputHoles.push_back(hole);
 		}
 
@@ -7813,14 +7404,14 @@ VMValue Geometry_Triangulate(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	ObjArray* result = NewArray();
+	ObjArray* result = thread->Manager->NewArray();
 
 	for (unsigned i = 0; i < output->size(); i++) {
 		Polygon2D poly = (*output)[i];
-		ObjArray* triArr = NewArray();
+		ObjArray* triArr = thread->Manager->NewArray();
 
 		for (unsigned j = 0; j < 3; j++) {
-			ObjArray* vtx = NewArray();
+			ObjArray* vtx = thread->Manager->NewArray();
 			vtx->Values->push_back(DECIMAL_VAL(poly.Points[j].X));
 			vtx->Values->push_back(DECIMAL_VAL(poly.Points[j].Y));
 			triArr->Values->push_back(OBJECT_VAL(vtx));
@@ -7843,7 +7434,7 @@ VMValue Geometry_Triangulate(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns an array containing a list of intersected polygons, or `null` if the polygon could not be intersected.
  * \ns Geometry
  */
-VMValue Geometry_Intersect(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Geometry_Intersect(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 
 	ObjArray* subjects = GET_ARG(0, GetArray);
@@ -7880,7 +7471,7 @@ VMValue Geometry_Intersect(int argCount, VMValue* args, Uint32 threadID) {
 			return NULL_VAL;
 		}
 
-		Polygon2D subject(GetPolygonPoints(AS_ARRAY(value), "subject array", threadID));
+		Polygon2D subject(GetPolygonPoints(AS_ARRAY(value), "subject array", thread));
 		inputSubjects.push_back(subject);
 	}
 
@@ -7896,7 +7487,7 @@ VMValue Geometry_Intersect(int argCount, VMValue* args, Uint32 threadID) {
 			return NULL_VAL;
 		}
 
-		Polygon2D clip(GetPolygonPoints(AS_ARRAY(value), "clip array", threadID));
+		Polygon2D clip(GetPolygonPoints(AS_ARRAY(value), "clip array", thread));
 		inputClips.push_back(clip);
 	}
 
@@ -7906,14 +7497,14 @@ VMValue Geometry_Intersect(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	ObjArray* result = NewArray();
+	ObjArray* result = thread->Manager->NewArray();
 
 	for (unsigned i = 0; i < output->size(); i++) {
 		Polygon2D& poly = (*output)[i];
-		ObjArray* polyArr = NewArray();
+		ObjArray* polyArr = thread->Manager->NewArray();
 
 		for (unsigned j = 0; j < poly.Points.size(); j++) {
-			ObjArray* vtx = NewArray();
+			ObjArray* vtx = thread->Manager->NewArray();
 			vtx->Values->push_back(DECIMAL_VAL(poly.Points[j].X));
 			vtx->Values->push_back(DECIMAL_VAL(poly.Points[j].Y));
 			polyArr->Values->push_back(OBJECT_VAL(vtx));
@@ -7935,14 +7526,14 @@ VMValue Geometry_Intersect(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the point is inside.
  * \ns Geometry
  */
-VMValue Geometry_IsPointInsidePolygon(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Geometry_IsPointInsidePolygon(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	ObjArray* arr = GET_ARG(0, GetArray);
 	float pointX = GET_ARG(1, GetDecimal);
 	float pointY = GET_ARG(2, GetDecimal);
 
-	Polygon2D polygon(GetPolygonPoints(arr, "polygon array", threadID));
+	Polygon2D polygon(GetPolygonPoints(arr, "polygon array", thread));
 
 	return INTEGER_VAL(polygon.IsPointInside(pointX, pointY));
 }
@@ -7957,7 +7548,7 @@ VMValue Geometry_IsPointInsidePolygon(int argCount, VMValue* args, Uint32 thread
  * \return boolean Returns whether the line segment is intersecting the polygon.
  * \ns Geometry
  */
-VMValue Geometry_IsLineIntersectingPolygon(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Geometry_IsLineIntersectingPolygon(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 
 	ObjArray* arr = GET_ARG(0, GetArray);
@@ -7966,7 +7557,7 @@ VMValue Geometry_IsLineIntersectingPolygon(int argCount, VMValue* args, Uint32 t
 	float x2 = GET_ARG(3, GetDecimal);
 	float y2 = GET_ARG(4, GetDecimal);
 
-	Polygon2D polygon(GetPolygonPoints(arr, "polygon array", threadID));
+	Polygon2D polygon(GetPolygonPoints(arr, "polygon array", thread));
 
 	return INTEGER_VAL(polygon.IsLineSegmentIntersecting(x1, y1, x2, y2));
 }
@@ -8001,7 +7592,7 @@ int _HTTP_GetToFile(void* opaque) {
  * \return
  * \ns HTTP
  */
-VMValue HTTP_GetString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue HTTP_GetString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* url = NULL;
 	ObjBoundMethod* callback = NULL;
@@ -8018,9 +7609,9 @@ VMValue HTTP_GetString(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	VMValue obj = NULL_VAL;
-	if (ScriptManager::Lock()) {
-		obj = OBJECT_VAL(TakeString((char*)data, length));
-		ScriptManager::Unlock();
+	if (thread->Manager->Lock()) {
+		obj = OBJECT_VAL(thread->Manager->TakeString((char*)data, length));
+		thread->Manager->Unlock();
 	}
 	return obj;
 }
@@ -8030,7 +7621,7 @@ VMValue HTTP_GetString(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns HTTP
  */
-VMValue HTTP_GetToFile(int argCount, VMValue* args, Uint32 threadID) {
+VMValue HTTP_GetToFile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	char* url = GET_ARG(0, GetString);
 	char* filename = GET_ARG(1, GetString);
@@ -8062,7 +7653,7 @@ VMValue HTTP_GetToFile(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Image
  */
-VMValue Image_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Image_GetWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Image* image = GET_ARG(0, GetImage);
 	if (image) {
@@ -8078,7 +7669,7 @@ VMValue Image_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Image
  */
-VMValue Image_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Image_GetHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Image* image = GET_ARG(0, GetImage);
 	if (image) {
@@ -8096,7 +7687,7 @@ VMValue Image_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns cursor's X position in relation to the window.
  * \ns Input
  */
-VMValue Input_GetMouseX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetMouseX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	int value;
 	SDL_GetMouseState(&value, NULL);
@@ -8108,7 +7699,7 @@ VMValue Input_GetMouseX(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns cursor's Y position in relation to the window.
  * \ns Input
  */
-VMValue Input_GetMouseY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetMouseY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	int value;
 	SDL_GetMouseState(NULL, &value);
@@ -8126,7 +7717,7 @@ VMValue Input_GetMouseY(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the mouse button is currently down.
  * \ns Input
  */
-VMValue Input_IsMouseButtonDown(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsMouseButtonDown(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int button = GET_ARG(0, GetInteger);
 	return INTEGER_VAL((InputManager::MouseDown >> button) & 1);
@@ -8143,7 +7734,7 @@ VMValue Input_IsMouseButtonDown(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the mouse button started pressing during the current frame.
  * \ns Input
  */
-VMValue Input_IsMouseButtonPressed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsMouseButtonPressed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int button = GET_ARG(0, GetInteger);
 	return INTEGER_VAL((InputManager::MousePressed >> button) & 1);
@@ -8160,7 +7751,7 @@ VMValue Input_IsMouseButtonPressed(int argCount, VMValue* args, Uint32 threadID)
  * \return boolean Returns whether the mouse button released during the current frame.
  * \ns Input
  */
-VMValue Input_IsMouseButtonReleased(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsMouseButtonReleased(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int button = GET_ARG(0, GetInteger);
 	return INTEGER_VAL((InputManager::MouseReleased >> button) & 1);
@@ -8171,7 +7762,7 @@ VMValue Input_IsMouseButtonReleased(int argCount, VMValue* args, Uint32 threadID
  * \return integer Returns an integer value.
  * \ns Input
  */
-VMValue Input_GetMouseMotionX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetMouseMotionX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(InputManager::MouseMotionX);
 }
@@ -8181,7 +7772,7 @@ VMValue Input_GetMouseMotionX(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Input
  */
-VMValue Input_GetMouseMotionY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetMouseMotionY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(InputManager::MouseMotionY);
 }
@@ -8191,7 +7782,7 @@ VMValue Input_GetMouseMotionY(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Input
  */
-VMValue Input_GetMouseWheelMotion(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetMouseWheelMotion(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return DECIMAL_VAL(InputManager::MouseWheelY);
 }
@@ -8201,7 +7792,7 @@ VMValue Input_GetMouseWheelMotion(int argCount, VMValue* args, Uint32 threadID) 
  * \return <ref MOUSEMODE_*> Returns the current mouse mode.
  * \ns Input
  */
-VMValue Input_GetMouseMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetMouseMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(InputManager::MouseMode);
 }
@@ -8211,7 +7802,7 @@ VMValue Input_GetMouseMode(int argCount, VMValue* args, Uint32 threadID) {
  * \param mouseMode (<ref MOUSEMODE_*>): The mouse mode to set.
  * \ns Input
  */
-VMValue Input_SetMouseMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_SetMouseMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int mouseMode = GET_ARG(0, GetInteger);
 	if (mouseMode < 0 || mouseMode > MOUSEMODE_RELATIVE) {
@@ -8228,7 +7819,7 @@ VMValue Input_SetMouseMode(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the key is currently down.
  * \ns Input
  */
-VMValue Input_IsKeyDown(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsKeyDown(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int key = GET_ARG(0, GetInteger);
 	CHECK_KEYBOARD_KEY(key);
@@ -8241,7 +7832,7 @@ VMValue Input_IsKeyDown(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the key started pressing during the current frame.
  * \ns Input
  */
-VMValue Input_IsKeyPressed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsKeyPressed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int key = GET_ARG(0, GetInteger);
 	CHECK_KEYBOARD_KEY(key);
@@ -8254,7 +7845,7 @@ VMValue Input_IsKeyPressed(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the key released during the current frame.
  * \ns Input
  */
-VMValue Input_IsKeyReleased(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsKeyReleased(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int key = GET_ARG(0, GetInteger);
 	CHECK_KEYBOARD_KEY(key);
@@ -8267,11 +7858,11 @@ VMValue Input_IsKeyReleased(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Input
  */
-VMValue Input_GetKeyName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetKeyName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int key = GET_ARG(0, GetInteger);
 	CHECK_KEYBOARD_KEY(key);
-	return ReturnString(InputManager::GetKeyName(key));
+	return ReturnString(thread, InputManager::GetKeyName(key));
 }
 /***
  * Input.GetButtonName
@@ -8280,11 +7871,11 @@ VMValue Input_GetKeyName(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Input
  */
-VMValue Input_GetButtonName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetButtonName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int button = GET_ARG(0, GetInteger);
 	CHECK_CONTROLLER_BUTTON(button);
-	return ReturnString(InputManager::GetButtonName(button));
+	return ReturnString(thread, InputManager::GetButtonName(button));
 }
 /***
  * Input.GetAxisName
@@ -8293,11 +7884,11 @@ VMValue Input_GetButtonName(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Input
  */
-VMValue Input_GetAxisName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetAxisName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int axis = GET_ARG(0, GetInteger);
 	CHECK_CONTROLLER_AXIS(axis);
-	return ReturnString(InputManager::GetAxisName(axis));
+	return ReturnString(thread, InputManager::GetAxisName(axis));
 }
 /***
  * Input.ParseKeyName
@@ -8306,7 +7897,7 @@ VMValue Input_GetAxisName(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref Key_*> Returns the parsed key, or `null` if it could not be parsed.
  * \ns Input
  */
-VMValue Input_ParseKeyName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_ParseKeyName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* key = GET_ARG(0, GetString);
 	int parsed = InputManager::ParseKeyName(key);
@@ -8322,7 +7913,7 @@ VMValue Input_ParseKeyName(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref Button_*> Returns the parsed button, or `null` if it could not be parsed.
  * \ns Input
  */
-VMValue Input_ParseButtonName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_ParseButtonName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* button = GET_ARG(0, GetString);
 	int parsed = InputManager::ParseButtonName(button);
@@ -8338,7 +7929,7 @@ VMValue Input_ParseButtonName(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref Axis_*> Returns the parsed axis, or `null` if it could not be parsed.
  * \ns Input
  */
-VMValue Input_ParseAxisName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_ParseAxisName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* axis = GET_ARG(0, GetString);
 	int parsed = InputManager::ParseAxisName(axis);
@@ -8353,7 +7944,7 @@ VMValue Input_ParseAxisName(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns an array value, or `null` if no actions are registered.
  * \ns Input
  */
-VMValue Input_GetActionList(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetActionList(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 
 	size_t count = InputManager::Actions.size();
@@ -8361,12 +7952,12 @@ VMValue Input_GetActionList(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	ObjArray* array = NewArray();
+	ObjArray* array = thread->Manager->NewArray();
 
 	for (size_t i = 0; i < count; i++) {
 		InputAction& action = InputManager::Actions[i];
 
-		ObjString* actionName = CopyString(action.Name);
+		ObjString* actionName = COPY_STRING(action.Name);
 
 		array->Values->push_back(OBJECT_VAL(actionName));
 	}
@@ -8380,7 +7971,7 @@ VMValue Input_GetActionList(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_ActionExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_ActionExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* actionName = GET_ARG(0, GetString);
 	int actionID = InputManager::GetActionID(actionName);
@@ -8398,7 +7989,7 @@ VMValue Input_ActionExists(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsActionHeld(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsActionHeld(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -8426,7 +8017,7 @@ VMValue Input_IsActionHeld(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsActionPressed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsActionPressed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -8455,7 +8046,7 @@ VMValue Input_IsActionPressed(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsActionReleased(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsActionReleased(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -8483,7 +8074,7 @@ VMValue Input_IsActionReleased(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsActionHeldByAny(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsActionHeldByAny(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* actionName = GET_ARG(0, GetString);
 	int actionID = InputManager::GetActionID(actionName);
@@ -8508,7 +8099,7 @@ VMValue Input_IsActionHeldByAny(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsActionPressedByAny(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsActionPressedByAny(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* actionName = GET_ARG(0, GetString);
 	int actionID = InputManager::GetActionID(actionName);
@@ -8533,7 +8124,7 @@ VMValue Input_IsActionPressedByAny(int argCount, VMValue* args, Uint32 threadID)
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsActionReleasedByAny(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsActionReleasedByAny(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* actionName = GET_ARG(0, GetString);
 	int actionID = InputManager::GetActionID(actionName);
@@ -8558,7 +8149,7 @@ VMValue Input_IsActionReleasedByAny(int argCount, VMValue* args, Uint32 threadID
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsAnyActionHeld(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsAnyActionHeld(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int playerID = GET_ARG(0, GetInteger);
 	CHECK_INPUT_PLAYER_INDEX(playerID);
@@ -8579,7 +8170,7 @@ VMValue Input_IsAnyActionHeld(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsAnyActionPressed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsAnyActionPressed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int playerID = GET_ARG(0, GetInteger);
 	CHECK_INPUT_PLAYER_INDEX(playerID);
@@ -8600,7 +8191,7 @@ VMValue Input_IsAnyActionPressed(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsAnyActionReleased(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsAnyActionReleased(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int playerID = GET_ARG(0, GetInteger);
 	CHECK_INPUT_PLAYER_INDEX(playerID);
@@ -8620,7 +8211,7 @@ VMValue Input_IsAnyActionReleased(int argCount, VMValue* args, Uint32 threadID) 
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsAnyActionHeldByAny(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsAnyActionHeldByAny(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(0);
 	if (argCount >= 1) {
 		int inputDevice = GET_ARG(0, GetInteger);
@@ -8638,7 +8229,7 @@ VMValue Input_IsAnyActionHeldByAny(int argCount, VMValue* args, Uint32 threadID)
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsAnyActionPressedByAny(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsAnyActionPressedByAny(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(0);
 	if (argCount >= 1) {
 		int inputDevice = GET_ARG(0, GetInteger);
@@ -8656,7 +8247,7 @@ VMValue Input_IsAnyActionPressedByAny(int argCount, VMValue* args, Uint32 thread
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsAnyActionReleasedByAny(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsAnyActionReleasedByAny(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(0);
 	if (argCount >= 1) {
 		int inputDevice = GET_ARG(0, GetInteger);
@@ -8675,7 +8266,7 @@ VMValue Input_IsAnyActionReleasedByAny(int argCount, VMValue* args, Uint32 threa
  * \return decimal Returns a decimal value.
  * \ns Input
  */
-VMValue Input_GetAnalogActionInput(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetAnalogActionInput(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -8687,10 +8278,10 @@ VMValue Input_GetAnalogActionInput(int argCount, VMValue* args, Uint32 threadID)
 	CHECK_INPUT_PLAYER_INDEX(playerID);
 	return DECIMAL_VAL(InputManager::GetAnalogActionInput(playerID, actionID));
 }
-static KeyboardBind* GetKeyboardActionBind(ObjMap* map, Uint32 threadID) {
+static KeyboardBind* GetKeyboardActionBind(ObjMap* map, VMThread* thread) {
 	KeyboardBind* bind = new KeyboardBind();
 
-	map->Keys->WithAllOrdered([bind, map, threadID](Uint32 hash, VMValue keyValue) -> void {
+	map->Keys->WithAllOrdered([bind, map, thread](Uint32 hash, VMValue keyValue) -> void {
 		VMValue value;
 		if (!IS_STRING(keyValue)) {
 			return;
@@ -8702,13 +8293,13 @@ static KeyboardBind* GetKeyboardActionBind(ObjMap* map, Uint32 threadID) {
 		if (strcmp("key", key) == 0) {
 			value = map->Values->Get(hash);
 			if (IS_INTEGER(value)) {
-				int key = AS_INTEGER(value);
-				if (key >= 0 && key < NUM_KEYBOARD_KEYS) {
-					bind->Key = AS_INTEGER(value);
+				int bindKey = AS_INTEGER(value);
+				if (bindKey >= 0 && bindKey < NUM_KEYBOARD_KEYS) {
+					bind->Key = bindKey;
 				}
 				else {
 					OUT_OF_RANGE_ERROR(
-						"Keyboard key", key, 0, NUM_KEYBOARD_KEYS - 1);
+						"Keyboard key", bindKey, 0, NUM_KEYBOARD_KEYS - 1);
 				}
 			}
 			else if (!IS_NULL(value)) {
@@ -8734,10 +8325,10 @@ static KeyboardBind* GetKeyboardActionBind(ObjMap* map, Uint32 threadID) {
 
 	return bind;
 }
-static ControllerButtonBind* GetControllerButtonActionBind(ObjMap* map, Uint32 threadID) {
+static ControllerButtonBind* GetControllerButtonActionBind(ObjMap* map, VMThread* thread) {
 	ControllerButtonBind* bind = new ControllerButtonBind();
 
-	map->Keys->WithAllOrdered([&bind, map, threadID](Uint32 hash, VMValue keyValue) -> void {
+	map->Keys->WithAllOrdered([&bind, map, thread](Uint32 hash, VMValue keyValue) -> void {
 		VMValue value;
 		if (!IS_STRING(keyValue)) {
 			return;
@@ -8770,10 +8361,10 @@ static ControllerButtonBind* GetControllerButtonActionBind(ObjMap* map, Uint32 t
 
 	return bind;
 }
-static ControllerAxisBind* GetControllerAxisActionBind(ObjMap* map, Uint32 threadID) {
+static ControllerAxisBind* GetControllerAxisActionBind(ObjMap* map, VMThread* thread) {
 	ControllerAxisBind* bind = new ControllerAxisBind();
 
-	map->Keys->WithAllOrdered([&bind, map, threadID](Uint32 hash, VMValue keyValue) -> void {
+	map->Keys->WithAllOrdered([&bind, map, thread](Uint32 hash, VMValue keyValue) -> void {
 		VMValue value;
 		if (!IS_STRING(keyValue)) {
 			return;
@@ -8850,53 +8441,53 @@ static ControllerAxisBind* GetControllerAxisActionBind(ObjMap* map, Uint32 threa
 
 	return bind;
 }
-static ObjMap* CreateKeyboardActionMap(KeyboardBind* bind) {
-	if (bind != nullptr && ScriptManager::Lock()) {
-		ObjMap* map = NewMap();
+static ObjMap* CreateKeyboardActionMap(VMThread* thread, KeyboardBind* bind) {
+	if (bind != nullptr && thread->Manager->Lock()) {
+		ObjMap* map = thread->Manager->NewMap();
 
-		AddToMap(map, "key", (bind->Key != -1) ? INTEGER_VAL(bind->Key) : NULL_VAL);
-		AddToMap(map, "modifiers", INTEGER_VAL(bind->Modifiers));
+		AddToMap(thread, map, "key", (bind->Key != -1) ? INTEGER_VAL(bind->Key) : NULL_VAL);
+		AddToMap(thread, map, "modifiers", INTEGER_VAL(bind->Modifiers));
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 
 		return map;
 	}
 
 	return nullptr;
 }
-static ObjMap* CreateControllerButtonActionMap(ControllerButtonBind* bind) {
-	if (bind != nullptr && ScriptManager::Lock()) {
-		ObjMap* map = NewMap();
+static ObjMap* CreateControllerButtonActionMap(VMThread* thread, ControllerButtonBind* bind) {
+	if (bind != nullptr && thread->Manager->Lock()) {
+		ObjMap* map = thread->Manager->NewMap();
 
 		AddToMap(
-			map, "button", (bind->Button != -1) ? INTEGER_VAL(bind->Button) : NULL_VAL);
+			thread, map, "button", (bind->Button != -1) ? INTEGER_VAL(bind->Button) : NULL_VAL);
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 
 		return map;
 	}
 
 	return nullptr;
 }
-static ObjMap* CreateControllerAxisActionMap(ControllerAxisBind* bind) {
-	if (bind != nullptr && ScriptManager::Lock()) {
-		ObjMap* map = NewMap();
+static ObjMap* CreateControllerAxisActionMap(VMThread* thread, ControllerAxisBind* bind) {
+	if (bind != nullptr && thread->Manager->Lock()) {
+		ObjMap* map = thread->Manager->NewMap();
 
-		AddToMap(map, "axis", (bind->Axis != -1) ? INTEGER_VAL(bind->Axis) : NULL_VAL);
-		AddToMap(map, "axis_deadzone", DECIMAL_VAL((float)bind->AxisDeadzone));
-		AddToMap(map,
+		AddToMap(thread, map, "axis", (bind->Axis != -1) ? INTEGER_VAL(bind->Axis) : NULL_VAL);
+		AddToMap(thread, map, "axis_deadzone", DECIMAL_VAL((float)bind->AxisDeadzone));
+		AddToMap(thread, map,
 			"axis_digital_threshold",
 			DECIMAL_VAL((float)bind->AxisDigitalThreshold));
-		AddToMap(map, "axis_negative", INTEGER_VAL(bind->IsAxisNegative));
+		AddToMap(thread, map, "axis_negative", INTEGER_VAL(bind->IsAxisNegative));
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 
 		return map;
 	}
 
 	return nullptr;
 }
-static ObjMap* CreateInputActionMap(InputBind* bind) {
+static ObjMap* CreateInputActionMap(VMThread* thread, InputBind* bind) {
 	if (bind == nullptr) {
 		return nullptr;
 	}
@@ -8905,21 +8496,21 @@ static ObjMap* CreateInputActionMap(InputBind* bind) {
 
 	switch (bind->Type) {
 	case INPUT_BIND_KEYBOARD:
-		map = CreateKeyboardActionMap(static_cast<KeyboardBind*>(bind));
+		map = CreateKeyboardActionMap(thread, static_cast<KeyboardBind*>(bind));
 		if (map != nullptr) {
-			AddToMap(map, "type", OBJECT_VAL(CopyString("key")));
+			AddToMap(thread, map, "type", OBJECT_VAL(COPY_STRING("key")));
 		}
 		break;
 	case INPUT_BIND_CONTROLLER_BUTTON:
-		map = CreateControllerButtonActionMap(static_cast<ControllerButtonBind*>(bind));
+		map = CreateControllerButtonActionMap(thread, static_cast<ControllerButtonBind*>(bind));
 		if (map != nullptr) {
-			AddToMap(map, "type", OBJECT_VAL(CopyString("controller_button")));
+			AddToMap(thread, map, "type", OBJECT_VAL(COPY_STRING("controller_button")));
 		}
 		break;
 	case INPUT_BIND_CONTROLLER_AXIS:
-		map = CreateControllerAxisActionMap(static_cast<ControllerAxisBind*>(bind));
+		map = CreateControllerAxisActionMap(thread, static_cast<ControllerAxisBind*>(bind));
 		if (map != nullptr) {
-			AddToMap(map, "type", OBJECT_VAL(CopyString("controller_axis")));
+			AddToMap(thread, map, "type", OBJECT_VAL(COPY_STRING("controller_axis")));
 		}
 		break;
 	}
@@ -8935,7 +8526,7 @@ static ObjMap* CreateInputActionMap(InputBind* bind) {
  * \return map Returns a map value, or `null` if the input action is not bound.
  * \ns Input
  */
-VMValue Input_GetActionBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetActionBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -8951,7 +8542,7 @@ VMValue Input_GetActionBind(int argCount, VMValue* args, Uint32 threadID) {
 
 	InputBind* bind = InputManager::GetPlayerInputBind(playerID, actionID, bindIndex, false);
 	if (bind != nullptr) {
-		ObjMap* map = CreateInputActionMap(bind);
+		ObjMap* map = CreateInputActionMap(thread, bind);
 		if (map != nullptr) {
 			return OBJECT_VAL(map);
 		}
@@ -8966,7 +8557,7 @@ static VMValue SetActionBindFromArg(int playerID,
 	int argIndex,
 	bool setDefault,
 	VMValue* args,
-	Uint32 threadID) {
+	VMThread* thread) {
 	InputBind* bind = nullptr;
 
 	switch (inputBindType) {
@@ -8978,7 +8569,7 @@ static VMValue SetActionBindFromArg(int playerID,
 		}
 		else {
 			ObjMap* map = GET_ARG(argIndex, GetMap);
-			bind = GetKeyboardActionBind(map, threadID);
+			bind = GetKeyboardActionBind(map, thread);
 		}
 		break;
 	}
@@ -8990,7 +8581,7 @@ static VMValue SetActionBindFromArg(int playerID,
 		}
 		else {
 			ObjMap* map = GET_ARG(argIndex, GetMap);
-			bind = GetControllerButtonActionBind(map, threadID);
+			bind = GetControllerButtonActionBind(map, thread);
 		}
 		break;
 	}
@@ -9002,7 +8593,7 @@ static VMValue SetActionBindFromArg(int playerID,
 		}
 		else {
 			ObjMap* map = GET_ARG(argIndex, GetMap);
-			bind = GetControllerAxisActionBind(map, threadID);
+			bind = GetControllerAxisActionBind(map, thread);
 		}
 		break;
 	}
@@ -9050,7 +8641,7 @@ static VMValue SetActionBindFromArg(int playerID,
  * \paramOpt bindIndex (integer): Which bind index to set.
  * \ns Input
  */
-VMValue Input_SetActionBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_SetActionBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9068,7 +8659,7 @@ VMValue Input_SetActionBind(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_INPUT_BIND_TYPE(inputBindType);
 
 	return SetActionBindFromArg(
-		playerID, actionID, bindIndex, inputBindType, 3, false, args, threadID);
+		playerID, actionID, bindIndex, inputBindType, 3, false, args, thread);
 }
 /***
  * Input.AddActionBind
@@ -9090,7 +8681,7 @@ VMValue Input_SetActionBind(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index of the added input action as an integer value.
  * \ns Input
  */
-VMValue Input_AddActionBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_AddActionBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9107,7 +8698,7 @@ VMValue Input_AddActionBind(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_INPUT_BIND_TYPE(inputBindType);
 
 	return SetActionBindFromArg(
-		playerID, actionID, -1, inputBindType, 3, false, args, threadID);
+		playerID, actionID, -1, inputBindType, 3, false, args, thread);
 }
 /***
  * Input.RemoveActionBind
@@ -9117,7 +8708,7 @@ VMValue Input_AddActionBind(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt bindIndex (integer): Which bind index to remove. If not passed, this removes all binds from the given action.
  * \ns Input
  */
-VMValue Input_RemoveActionBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_RemoveActionBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9140,15 +8731,15 @@ VMValue Input_RemoveActionBind(int argCount, VMValue* args, Uint32 threadID) {
 
 	return NULL_VAL;
 }
-static ObjArray* GetBoundActionList(int playerID, int actionID, bool isDefault) {
-	ObjArray* array = NewArray();
+static ObjArray* GetBoundActionList(VMThread* thread, int playerID, int actionID, bool isDefault) {
+	ObjArray* array = thread->Manager->NewArray();
 
 	size_t count = InputManager::GetPlayerInputBindCount(playerID, actionID, isDefault);
 
 	for (size_t i = 0; i < count; i++) {
 		InputBind* bind =
 			InputManager::GetPlayerInputBind(playerID, actionID, i, isDefault);
-		ObjMap* map = CreateInputActionMap(bind);
+		ObjMap* map = CreateInputActionMap(thread, bind);
 		if (map != nullptr) {
 			array->Values->push_back(OBJECT_VAL(map));
 		}
@@ -9164,7 +8755,7 @@ static ObjArray* GetBoundActionList(int playerID, int actionID, bool isDefault) 
  * \return array Returns an array of map values.
  * \ns Input
  */
-VMValue Input_GetBoundActionList(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetBoundActionList(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9177,7 +8768,7 @@ VMValue Input_GetBoundActionList(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	return OBJECT_VAL(GetBoundActionList(playerID, actionID, false));
+	return OBJECT_VAL(GetBoundActionList(thread, playerID, actionID, false));
 }
 /***
  * Input.GetBoundActionCount
@@ -9187,7 +8778,7 @@ VMValue Input_GetBoundActionList(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Input
  */
-VMValue Input_GetBoundActionCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetBoundActionCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9209,7 +8800,7 @@ VMValue Input_GetBoundActionCount(int argCount, VMValue* args, Uint32 threadID) 
  * \return map Returns a map value, or `null` if no actions are registered.
  * \ns Input
  */
-VMValue Input_GetBoundActionMap(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetBoundActionMap(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int playerID = GET_ARG(0, GetInteger);
 
@@ -9218,13 +8809,13 @@ VMValue Input_GetBoundActionMap(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	ObjMap* map = NewMap();
+	ObjMap* map = thread->Manager->NewMap();
 
 	for (size_t i = 0; i < count; i++) {
 		InputAction& action = InputManager::Actions[i];
-		AddToMap(map,
+		AddToMap(thread, map,
 			action.Name.c_str(),
-			OBJECT_VAL(GetBoundActionList(playerID, i, false)));
+			OBJECT_VAL(GetBoundActionList(thread, playerID, i, false)));
 	}
 
 	return OBJECT_VAL(map);
@@ -9238,7 +8829,7 @@ VMValue Input_GetBoundActionMap(int argCount, VMValue* args, Uint32 threadID) {
  * \return map Returns a map value, or `null` if the input action is not bound.
  * \ns Input
  */
-VMValue Input_GetDefaultActionBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetDefaultActionBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9254,7 +8845,7 @@ VMValue Input_GetDefaultActionBind(int argCount, VMValue* args, Uint32 threadID)
 
 	InputBind* bind = InputManager::GetPlayerInputBind(playerID, actionID, bindIndex, true);
 	if (bind != nullptr) {
-		ObjMap* map = CreateInputActionMap(bind);
+		ObjMap* map = CreateInputActionMap(thread, bind);
 		if (map != nullptr) {
 			return OBJECT_VAL(map);
 		}
@@ -9282,7 +8873,7 @@ VMValue Input_GetDefaultActionBind(int argCount, VMValue* args, Uint32 threadID)
  * \paramOpt bindIndex (integer): Which bind index to set.
  * \ns Input
  */
-VMValue Input_SetDefaultActionBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_SetDefaultActionBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9300,7 +8891,7 @@ VMValue Input_SetDefaultActionBind(int argCount, VMValue* args, Uint32 threadID)
 	CHECK_INPUT_BIND_TYPE(inputBindType);
 
 	return SetActionBindFromArg(
-		playerID, actionID, bindIndex, inputBindType, 3, true, args, threadID);
+		playerID, actionID, bindIndex, inputBindType, 3, true, args, thread);
 }
 /***
  * Input.AddDefaultActionBind
@@ -9312,7 +8903,7 @@ VMValue Input_SetDefaultActionBind(int argCount, VMValue* args, Uint32 threadID)
  * \return integer Returns the index of the added input action as an integer value.
  * \ns Input
  */
-VMValue Input_AddDefaultActionBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_AddDefaultActionBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9328,7 +8919,7 @@ VMValue Input_AddDefaultActionBind(int argCount, VMValue* args, Uint32 threadID)
 
 	CHECK_INPUT_BIND_TYPE(inputBindType);
 
-	return SetActionBindFromArg(playerID, actionID, -1, inputBindType, 3, true, args, threadID);
+	return SetActionBindFromArg(playerID, actionID, -1, inputBindType, 3, true, args, thread);
 }
 /***
  * Input.RemoveDefaultActionBind
@@ -9338,7 +8929,7 @@ VMValue Input_AddDefaultActionBind(int argCount, VMValue* args, Uint32 threadID)
  * \paramOpt bindIndex (integer): Which bind index to remove. If not passed, this removes all binds from the given action.
  * \ns Input
  */
-VMValue Input_RemoveDefaultActionBind(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_RemoveDefaultActionBind(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9369,7 +8960,7 @@ VMValue Input_RemoveDefaultActionBind(int argCount, VMValue* args, Uint32 thread
  * \return array Returns an array of map values.
  * \ns Input
  */
-VMValue Input_GetDefaultBoundActionList(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetDefaultBoundActionList(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9382,7 +8973,7 @@ VMValue Input_GetDefaultBoundActionList(int argCount, VMValue* args, Uint32 thre
 		return NULL_VAL;
 	}
 
-	return OBJECT_VAL(GetBoundActionList(playerID, actionID, true));
+	return OBJECT_VAL(GetBoundActionList(thread, playerID, actionID, true));
 }
 /***
  * Input.GetDefaultBoundActionCount
@@ -9392,7 +8983,7 @@ VMValue Input_GetDefaultBoundActionList(int argCount, VMValue* args, Uint32 thre
  * \return integer Returns an integer value.
  * \ns Input
  */
-VMValue Input_GetDefaultBoundActionCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetDefaultBoundActionCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	char* actionName = GET_ARG(1, GetString);
@@ -9414,7 +9005,7 @@ VMValue Input_GetDefaultBoundActionCount(int argCount, VMValue* args, Uint32 thr
  * \return map Returns a map value, or `null` if no actions are registered.
  * \ns Input
  */
-VMValue Input_GetDefaultBoundActionMap(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetDefaultBoundActionMap(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int playerID = GET_ARG(0, GetInteger);
 
@@ -9423,13 +9014,13 @@ VMValue Input_GetDefaultBoundActionMap(int argCount, VMValue* args, Uint32 threa
 		return NULL_VAL;
 	}
 
-	ObjMap* map = NewMap();
+	ObjMap* map = thread->Manager->NewMap();
 
 	for (size_t i = 0; i < count; i++) {
 		InputAction& action = InputManager::Actions[i];
-		AddToMap(map,
+		AddToMap(thread, map,
 			action.Name.c_str(),
-			OBJECT_VAL(GetBoundActionList(playerID, i, true)));
+			OBJECT_VAL(GetBoundActionList(thread, playerID, i, true)));
 	}
 
 	return OBJECT_VAL(map);
@@ -9440,7 +9031,7 @@ VMValue Input_GetDefaultBoundActionMap(int argCount, VMValue* args, Uint32 threa
  * \param playerID (integer): Index of the player.
  * \ns Input
  */
-VMValue Input_ResetActionBindsToDefaults(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_ResetActionBindsToDefaults(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int playerID = GET_ARG(0, GetInteger);
 	CHECK_INPUT_PLAYER_INDEX(playerID);
@@ -9455,7 +9046,7 @@ VMValue Input_ResetActionBindsToDefaults(int argCount, VMValue* args, Uint32 thr
  * \return boolean Returns a boolean value.
  * \ns Input
  */
-VMValue Input_IsPlayerUsingDevice(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_IsPlayerUsingDevice(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	int inputDevice = GET_ARG(1, GetInteger);
@@ -9470,7 +9061,7 @@ VMValue Input_IsPlayerUsingDevice(int argCount, VMValue* args, Uint32 threadID) 
  * \return index Returns the index of the controller, or `-1` if there is no controller assigned.
  * \ns Input
  */
-VMValue Input_GetPlayerControllerIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_GetPlayerControllerIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int playerID = GET_ARG(0, GetInteger);
 	CHECK_INPUT_PLAYER_INDEX(playerID);
@@ -9483,7 +9074,7 @@ VMValue Input_GetPlayerControllerIndex(int argCount, VMValue* args, Uint32 threa
  * \param controllerID (integer): Index of the controller to assign, or `null` to unassign.
  * \ns Input
  */
-VMValue Input_SetPlayerControllerIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Input_SetPlayerControllerIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int playerID = GET_ARG(0, GetInteger);
 	int controllerID = -1;
@@ -9509,7 +9100,7 @@ VMValue Input_SetPlayerControllerIndex(int argCount, VMValue* args, Uint32 threa
  * \return Entity Returns the new instance.
  * \ns Instance
  */
-VMValue Instance_Create(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_Create(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 	char* objectName = GET_ARG(0, GetString);
 	float x = GET_ARG(1, GetDecimal);
@@ -9520,7 +9111,7 @@ VMValue Instance_Create(int argCount, VMValue* args, Uint32 threadID) {
 	try {
 		obj = (ScriptEntity*)Scene::SpawnObject(objectName, x, y);
 	} catch (const std::runtime_error& error) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -9552,7 +9143,7 @@ VMValue Instance_Create(int argCount, VMValue* args, Uint32 threadID) {
  * \return Entity Returns n'th of object class' instances, `null` if instance cannot be found or class does not exist.
  * \ns Instance
  */
-VMValue Instance_GetNth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_GetNth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* objectName = GET_ARG(0, GetString);
 	int n = GET_ARG(1, GetInteger);
@@ -9578,7 +9169,7 @@ VMValue Instance_GetNth(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the instance is of a specified object class.
  * \ns Instance
  */
-VMValue Instance_IsClass(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_IsClass(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	if (IS_NULL(args[0])) {
 		return INTEGER_VAL(false);
@@ -9614,7 +9205,7 @@ VMValue Instance_IsClass(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Instance
  */
-VMValue Instance_GetClass(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_GetClass(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjEntity* instance = GET_ARG(0, GetEntity);
 	if (!instance) {
@@ -9626,7 +9217,7 @@ VMValue Instance_GetClass(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	return ReturnString(self->List->ObjectName);
+	return ReturnString(thread, self->List->ObjectName);
 }
 /***
  * Instance.GetCount
@@ -9636,7 +9227,7 @@ VMValue Instance_GetClass(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns count of currently active instances in an object class.
  * \ns Instance
  */
-VMValue Instance_GetCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_GetCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* objectName = GET_ARG(0, GetString);
 	bool onScreen = !!GET_ARG_OPT(1, GetInteger, false);
@@ -9670,7 +9261,7 @@ VMValue Instance_GetCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return Entity Returns the desired instance.
  * \ns Instance
  */
-VMValue Instance_GetNextInstance(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_GetNextInstance(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjEntity* instance = GET_ARG(0, GetEntity);
 	Entity* self = instance ? (Entity*)instance->EntityPtr : nullptr;
@@ -9711,7 +9302,7 @@ VMValue Instance_GetNextInstance(int argCount, VMValue* args, Uint32 threadID) {
  * \return Entity Returns the instance corresponding to the specified slot ID, or `null` if no instance was found.
  * \ns Instance
  */
-VMValue Instance_GetBySlotID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_GetBySlotID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int slotID = GET_ARG(0, GetInteger);
 	if (slotID < 0) {
@@ -9733,7 +9324,7 @@ VMValue Instance_GetBySlotID(int argCount, VMValue* args, Uint32 threadID) {
  * \param disableAutoAnimate (boolean): Whether to turn off the engine automatically applying AutoAnimate when entities are initialized.
  * \ns Instance
  */
-VMValue Instance_DisableAutoAnimate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_DisableAutoAnimate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Entity::DisableAutoAnimate = !!GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -9744,7 +9335,7 @@ VMValue Instance_DisableAutoAnimate(int argCount, VMValue* args, Uint32 threadID
  * \param allowAnimationFrameSkip (boolean): Whether to turn on the engine automatically applying AnimationFrameSkip when entities are initialized.
  * \ns Instance
  */
-VMValue Instance_UseAnimationFrameSkip(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_UseAnimationFrameSkip(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Entity::UseAnimationFrameSkip = !!GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -9755,34 +9346,66 @@ VMValue Instance_UseAnimationFrameSkip(int argCount, VMValue* args, Uint32 threa
  * \param useRenderRegions (boolean): Whether render regions will be used.
  * \ns Instance
  */
-VMValue Instance_SetUseRenderRegions(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_SetUseRenderRegions(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Scene::UseRenderRegions = !!GET_ARG(0, GetInteger);
 	return NULL_VAL;
 }
 /***
  * Instance.Copy
- * \desc Copies an instance into another.
- * \param destInstance (Entity): The destination instance.
- * \param srcInstance (Entity): The source instance.
- * \paramOpt copyClass (boolean): Whether to copy the class of the source entity. (default: `true`)
+ * \desc Copies an entity into another, replacing the destination's class, fields, and properties.
+ * \param destInstance (instance): The destination entity or instance.
+ * \param srcInstance (instance): The source entity or instance.
+ * \paramOpt copyClass (boolean): Whether to copy the class of the source entity. Both <param destInstance> and <param srcInstance> must be an <ref Entity> for this parameter to work. (default: `true`)
  * \ns Instance
  */
-VMValue Instance_Copy(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_Copy(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
-	ObjEntity* destInstance = GET_ARG(0, GetEntity);
-	ObjEntity* srcInstance = GET_ARG(1, GetEntity);
+	ObjInstance* destInstance = GET_ARG(0, GetInstance);
+	ObjInstance* srcInstance = GET_ARG(1, GetInstance);
 	bool copyClass = !!GET_ARG_OPT(2, GetInteger, true);
 
-	if (!destInstance || !srcInstance) {
-		return INTEGER_VAL(false);
+	if (!destInstance || !srcInstance || destInstance == srcInstance) {
+		return NULL_VAL;
 	}
 
-	ScriptEntity* destEntity = (ScriptEntity*)destInstance->EntityPtr;
-	ScriptEntity* srcEntity = (ScriptEntity*)srcInstance->EntityPtr;
-	if (destEntity && srcEntity) {
-		srcEntity->Copy(destEntity, copyClass);
+	if (IS_NATIVE_INSTANCE(args[0])) {
+		THROW_ERROR("Cannot copy into an instance of type %s.", destInstance->Object.Class->Name);
+		return NULL_VAL;
 	}
+	else if (IS_NATIVE_INSTANCE(args[1])) {
+		THROW_ERROR("Cannot copy from an instance of type %s.", srcInstance->Object.Class->Name);
+		return NULL_VAL;
+	}
+
+	if (IS_ENTITY(args[0])) {
+		ObjEntity* objDestEntity = (ObjEntity*)destInstance;
+		ScriptEntity* destEntity = (ScriptEntity*)objDestEntity->EntityPtr;
+		if (!destEntity) {
+			return NULL_VAL;
+		}
+
+		if (IS_ENTITY(args[1])) {
+			ObjEntity* objSrcEntity = (ObjEntity*)srcInstance;
+			ScriptEntity* srcEntity = (ScriptEntity*)objSrcEntity->EntityPtr;
+			if (srcEntity) {
+				srcEntity->Copy(destEntity, copyClass);
+			}
+		}
+		else {
+			destEntity->CopyFieldsFromInstance(srcInstance, thread);
+		}
+
+		return NULL_VAL;
+	}
+
+	Table* destFields = destInstance->Fields;
+
+	destFields->Clear();
+
+	srcInstance->Fields->WithAll([destFields](Uint32 key, VMValue value) -> void {
+		destFields->Put(key, Value::Delink(value));
+	});
 
 	return NULL_VAL;
 }
@@ -9794,7 +9417,7 @@ VMValue Instance_Copy(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the instance was swapped.
  * \ns Instance
  */
-VMValue Instance_ChangeClass(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Instance_ChangeClass(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	ObjEntity* instance = GET_ARG(0, GetEntity);
@@ -9821,10 +9444,10 @@ VMValue Instance_ChangeClass(int argCount, VMValue* args, Uint32 threadID) {
 // #endregion
 
 // #region JSON
-static int JSON_FillMap(ObjMap*, const char*, jsmntok_t*, size_t);
-static int JSON_FillArray(ObjArray*, const char*, jsmntok_t*, size_t);
+static int JSON_FillMap(VMThread*, ObjMap*, const char*, jsmntok_t*, size_t);
+static int JSON_FillArray(VMThread*, ObjArray*, const char*, jsmntok_t*, size_t);
 
-static int JSON_FillMap(ObjMap* map, const char* text, jsmntok_t* t, size_t count) {
+static int JSON_FillMap(VMThread* thread, ObjMap* map, const char* text, jsmntok_t* t, size_t count) {
 	jsmntok_t* key;
 	jsmntok_t* value;
 	if (count == 0) {
@@ -9835,7 +9458,7 @@ static int JSON_FillMap(ObjMap* map, const char* text, jsmntok_t* t, size_t coun
 	for (int i = 0; i < t->size; i++) {
 		key = t + 1 + tokcount;
 
-		VMValue keyValue = OBJECT_VAL(CopyString(text + key->start, key->end - key->start));
+		VMValue keyValue = OBJECT_VAL(thread->Manager->CopyString(text + key->start, key->end - key->start));
 		Uint32 keyHash = Value::Hash(keyValue);
 		map->Keys->Put(keyHash, keyValue);
 
@@ -9884,7 +9507,7 @@ static int JSON_FillMap(ObjMap* map, const char* text, jsmntok_t* t, size_t coun
 						}
 					}
 					else {
-						val = OBJECT_VAL(CopyString(text + value->start,
+						val = OBJECT_VAL(thread->Manager->CopyString(text + value->start,
 							value->end - value->start));
 					}
 				}
@@ -9892,7 +9515,7 @@ static int JSON_FillMap(ObjMap* map, const char* text, jsmntok_t* t, size_t coun
 			case JSMN_STRING: {
 				tokcount += 1;
 				val = OBJECT_VAL(
-					CopyString(text + value->start, value->end - value->start));
+					thread->Manager->CopyString(text + value->start, value->end - value->start));
 
 				char* o = AS_CSTRING(val);
 				for (const char* l = text + value->start; l < text + value->end;
@@ -9941,15 +9564,15 @@ static int JSON_FillMap(ObjMap* map, const char* text, jsmntok_t* t, size_t coun
 			}
 			// /*
 			case JSMN_OBJECT: {
-				ObjMap* subMap = NewMap();
-				tokcount += JSON_FillMap(subMap, text, value, count - tokcount);
+				ObjMap* subMap = thread->Manager->NewMap();
+				tokcount += JSON_FillMap(thread, subMap, text, value, count - tokcount);
 				val = OBJECT_VAL(subMap);
 				break;
 			}
 			//*/
 			case JSMN_ARRAY: {
-				ObjArray* subArray = NewArray();
-				tokcount += JSON_FillArray(subArray, text, value, count - tokcount);
+				ObjArray* subArray = thread->Manager->NewArray();
+				tokcount += JSON_FillArray(thread, subArray, text, value, count - tokcount);
 				val = OBJECT_VAL(subArray);
 				break;
 			}
@@ -9961,7 +9584,7 @@ static int JSON_FillMap(ObjMap* map, const char* text, jsmntok_t* t, size_t coun
 	}
 	return tokcount + 1;
 }
-static int JSON_FillArray(ObjArray* arr, const char* text, jsmntok_t* t, size_t count) {
+static int JSON_FillArray(VMThread* thread, ObjArray* arr, const char* text, jsmntok_t* t, size_t count) {
 	jsmntok_t* value;
 	if (count == 0) {
 		return 0;
@@ -10009,7 +9632,7 @@ static int JSON_FillArray(ObjArray* arr, const char* text, jsmntok_t* t, size_t 
 					}
 				}
 				else {
-					val = OBJECT_VAL(CopyString(
+					val = OBJECT_VAL(thread->Manager->CopyString(
 						text + value->start, value->end - value->start));
 				}
 			}
@@ -10017,7 +9640,7 @@ static int JSON_FillArray(ObjArray* arr, const char* text, jsmntok_t* t, size_t 
 		case JSMN_STRING: {
 			tokcount += 1;
 			val = OBJECT_VAL(
-				CopyString(text + value->start, value->end - value->start));
+				thread->Manager->CopyString(text + value->start, value->end - value->start));
 
 			char* o = AS_CSTRING(val);
 			for (const char* l = text + value->start; l < text + value->end; l++) {
@@ -10064,14 +9687,14 @@ static int JSON_FillArray(ObjArray* arr, const char* text, jsmntok_t* t, size_t 
 			break;
 		}
 		case JSMN_OBJECT: {
-			ObjMap* subMap = NewMap();
-			tokcount += JSON_FillMap(subMap, text, value, count - tokcount);
+			ObjMap* subMap = thread->Manager->NewMap();
+			tokcount += JSON_FillMap(thread, subMap, text, value, count - tokcount);
 			val = OBJECT_VAL(subMap);
 			break;
 		}
 		case JSMN_ARRAY: {
-			ObjArray* subArray = NewArray();
-			tokcount += JSON_FillArray(subArray, text, value, count - tokcount);
+			ObjArray* subArray = thread->Manager->NewArray();
+			tokcount += JSON_FillArray(thread, subArray, text, value, count - tokcount);
 			val = OBJECT_VAL(subArray);
 			break;
 		}
@@ -10090,15 +9713,15 @@ static int JSON_FillArray(ObjArray* arr, const char* text, jsmntok_t* t, size_t 
  * \return map Returns a map value if the text can be decoded, otherwise returns `null`.
  * \ns JSON
  */
-VMValue JSON_Parse(int argCount, VMValue* args, Uint32 threadID) {
+VMValue JSON_Parse(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjString* string = GET_ARG(0, GetVMString);
 	if (!string) {
 		return NULL_VAL;
 	}
 
-	if (ScriptManager::Lock()) {
-		ObjMap* map = NewMap();
+	if (thread->Manager->Lock()) {
+		ObjMap* map = thread->Manager->NewMap();
 
 		jsmn_parser p;
 		jsmntok_t* tok;
@@ -10119,7 +9742,7 @@ VMValue JSON_Parse(int argCount, VMValue* args, Uint32 threadID) {
 						(jsmntok_t*)realloc(tok, sizeof(*tok) * tokcount);
 					if (tempTok == NULL) {
 						free(tok);
-						ScriptManager::Unlock();
+						thread->Manager->Unlock();
 						return NULL_VAL;
 					}
 					tok = tempTok;
@@ -10127,13 +9750,13 @@ VMValue JSON_Parse(int argCount, VMValue* args, Uint32 threadID) {
 				}
 			}
 			else {
-				JSON_FillMap(map, string->Chars, tok, p.toknext);
+				JSON_FillMap(thread, map, string->Chars, tok, p.toknext);
 			}
 			break;
 		}
 		free(tok);
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(map);
 	}
 	return NULL_VAL;
@@ -10146,7 +9769,7 @@ VMValue JSON_Parse(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a JSON string based on the value.
  * \ns JSON
  */
-VMValue JSON_ToString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue JSON_ToString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	VMValue value = args[0];
 	bool prettyPrint = !!GET_ARG_OPT(1, GetInteger, false);
@@ -10157,7 +9780,7 @@ VMValue JSON_ToString(int argCount, VMValue* args, Uint32 threadID) {
 	buffer_info.WriteIndex = 0;
 	buffer_info.BufferSize = 512;
 	ValuePrinter::Print(&buffer_info, value, prettyPrint, true);
-	value = OBJECT_VAL(CopyString(buffer, buffer_info.WriteIndex));
+	value = OBJECT_VAL(thread->Manager->CopyString(buffer, buffer_info.WriteIndex));
 	free(buffer);
 	return value;
 }
@@ -10171,7 +9794,7 @@ VMValue JSON_ToString(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal The cosine of x radians.
  * \ns Math
  */
-VMValue Math_Cos(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Cos(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Math::Cos(GET_ARG(0, GetDecimal)));
 }
@@ -10182,7 +9805,7 @@ VMValue Math_Cos(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal The sine of x radians.
  * \ns Math
  */
-VMValue Math_Sin(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Sin(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Math::Sin(GET_ARG(0, GetDecimal)));
 }
@@ -10193,7 +9816,7 @@ VMValue Math_Sin(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal The tangent of x radians.
  * \ns Math
  */
-VMValue Math_Tan(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Tan(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Math::Tan(GET_ARG(0, GetDecimal)));
 }
@@ -10204,7 +9827,7 @@ VMValue Math_Tan(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the angle (in radians) as a decimal value.
  * \ns Math
  */
-VMValue Math_Acos(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Acos(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Math::Acos(GET_ARG(0, GetDecimal)));
 }
@@ -10215,7 +9838,7 @@ VMValue Math_Acos(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the angle (in radians) as a decimal value.
  * \ns Math
  */
-VMValue Math_Asin(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Asin(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Math::Asin(GET_ARG(0, GetDecimal)));
 }
@@ -10235,7 +9858,7 @@ VMValue Math_Asin(int argCount, VMValue* args, Uint32 threadID) {
  * \deprecated Use <ref Math.Atan2> instead.
  * \ns Math
  */
-VMValue Math_Atan(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Atan(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 
 	if (argCount == 1)
@@ -10252,7 +9875,7 @@ VMValue Math_Atan(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal The angle from x and y.
  * \ns Math
  */
-VMValue Math_Atan2(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Atan2(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	return DECIMAL_VAL(Math::Atan2(GET_ARG(0, GetDecimal), GET_ARG(1, GetDecimal)));
 }
@@ -10264,7 +9887,7 @@ VMValue Math_Atan2(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the difference of (from,to) as a decimal value.
  * \ns Math
  */
-VMValue Math_AngleDifference(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_AngleDifference(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	return DECIMAL_VAL(Math::AngleDifference(GET_ARG(0, GetDecimal), GET_ARG(1, GetDecimal)));
 }
@@ -10278,7 +9901,7 @@ VMValue Math_AngleDifference(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the distance from (x1,y1) to (x2,y2) as a decimal value.
  * \ns Math
  */
-VMValue Math_Distance(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Distance(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	return DECIMAL_VAL(Math::Distance(GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal),
@@ -10295,7 +9918,7 @@ VMValue Math_Distance(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the angle from (x1,y1) to (x2,y2) as a decimal value.
  * \ns Math
  */
-VMValue Math_Direction(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Direction(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	return DECIMAL_VAL(Math::Atan2(GET_ARG(2, GetDecimal) - GET_ARG(0, GetDecimal),
 		GET_ARG(1, GetDecimal) - GET_ARG(3, GetDecimal)));
@@ -10307,7 +9930,7 @@ VMValue Math_Direction(int argCount, VMValue* args, Uint32 threadID) {
  * \return number Returns the absolute value of n.
  * \ns Math
  */
-VMValue Math_Abs(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Abs(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return IS_INTEGER(args[0]) ? INTEGER_VAL((int)Math::Abs(GET_ARG(0, GetDecimal)))
 				   : DECIMAL_VAL(Math::Abs(GET_ARG(0, GetDecimal)));
@@ -10320,7 +9943,7 @@ VMValue Math_Abs(int argCount, VMValue* args, Uint32 threadID) {
  * \return number Returns the lesser value of a and b.
  * \ns Math
  */
-VMValue Math_Min(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Min(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	if (IS_INTEGER(args[0]) && IS_INTEGER(args[1])) {
 		return INTEGER_VAL((int)Math::Min(GET_ARG(0, GetDecimal), GET_ARG(1, GetDecimal)));
@@ -10337,7 +9960,7 @@ VMValue Math_Min(int argCount, VMValue* args, Uint32 threadID) {
  * \return number Returns the greater value of a and b.
  * \ns Math
  */
-VMValue Math_Max(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Max(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	if (IS_INTEGER(args[0]) && IS_INTEGER(args[1])) {
 		return INTEGER_VAL((int)Math::Max(GET_ARG(0, GetDecimal), GET_ARG(1, GetDecimal)));
@@ -10355,7 +9978,7 @@ VMValue Math_Max(int argCount, VMValue* args, Uint32 threadID) {
  * \return number Returns the Number value if within the range, otherwise returns closest range value.
  * \ns Math
  */
-VMValue Math_Clamp(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Clamp(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	if (IS_INTEGER(args[0]) && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
 		return INTEGER_VAL((int)Math::Clamp(
@@ -10373,7 +9996,7 @@ VMValue Math_Clamp(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns `-1` if <param n> is negative, `1` if positive, and `0` if otherwise.
  * \ns Math
  */
-VMValue Math_Sign(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Sign(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Math::Sign(GET_ARG(0, GetDecimal)));
 }
@@ -10384,7 +10007,7 @@ VMValue Math_Sign(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the converted value.
  * \ns Math
  */
-VMValue Math_Uint8(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Uint8(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL((int)(Uint8)GET_ARG(0, GetInteger));
 }
@@ -10395,7 +10018,7 @@ VMValue Math_Uint8(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the converted value.
  * \ns Math
  */
-VMValue Math_Uint16(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Uint16(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL((int)(Uint16)GET_ARG(0, GetInteger));
 }
@@ -10406,7 +10029,7 @@ VMValue Math_Uint16(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the converted value.
  * \ns Math
  */
-VMValue Math_Uint32(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Uint32(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL((int)(Uint32)GET_ARG(0, GetInteger));
 }
@@ -10417,7 +10040,7 @@ VMValue Math_Uint32(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the converted value.
  * \ns Math
  */
-VMValue Math_Uint64(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Uint64(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL((int)(Uint64)GET_ARG(0, GetInteger));
 }
@@ -10427,7 +10050,7 @@ VMValue Math_Uint64(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the random number.
  * \ns Math
  */
-VMValue Math_Random(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Random(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return DECIMAL_VAL(Math::Random());
 }
@@ -10438,7 +10061,7 @@ VMValue Math_Random(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the random number.
  * \ns Math
  */
-VMValue Math_RandomMax(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_RandomMax(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Math::RandomMax(GET_ARG(0, GetDecimal)));
 }
@@ -10450,7 +10073,7 @@ VMValue Math_RandomMax(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the random number.
  * \ns Math
  */
-VMValue Math_RandomRange(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_RandomRange(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	return DECIMAL_VAL(Math::RandomRange(GET_ARG(0, GetDecimal), GET_ARG(1, GetDecimal)));
 }
@@ -10460,7 +10083,7 @@ VMValue Math_RandomRange(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer of the engine's random seed value.
  * \ns RSDK.Math
  */
-VMValue Math_GetRandSeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_GetRandSeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Math::RSDK_GetRandSeed());
 }
@@ -10470,7 +10093,7 @@ VMValue Math_GetRandSeed(int argCount, VMValue* args, Uint32 threadID) {
  * \param key (integer): Value to set the seed to.
  * \ns RSDK.Math
  */
-VMValue Math_SetRandSeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_SetRandSeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Math::RSDK_SetRandSeed(GET_ARG(0, GetInteger));
 	return NULL_VAL;
@@ -10483,7 +10106,7 @@ VMValue Math_SetRandSeed(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the random number as an integer.
  * \ns RSDK.Math
  */
-VMValue Math_RandomInteger(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_RandomInteger(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	return INTEGER_VAL(
 		Math::RSDK_RandomInteger(GET_ARG(0, GetInteger), GET_ARG(1, GetInteger)));
@@ -10497,7 +10120,7 @@ VMValue Math_RandomInteger(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the random number.
  * \ns RSDK.Math
  */
-VMValue Math_RandomIntegerSeeded(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_RandomIntegerSeeded(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	if (argCount < 3) {
 		return INTEGER_VAL(0);
@@ -10512,7 +10135,7 @@ VMValue Math_RandomIntegerSeeded(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the floored number value.
  * \ns Math
  */
-VMValue Math_Floor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Floor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(std::floor(GET_ARG(0, GetDecimal)));
 }
@@ -10523,7 +10146,7 @@ VMValue Math_Floor(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the ceiling-ed number value.
  * \ns Math
  */
-VMValue Math_Ceil(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Ceil(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(std::ceil(GET_ARG(0, GetDecimal)));
 }
@@ -10534,7 +10157,7 @@ VMValue Math_Ceil(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the rounded number value.
  * \ns Math
  */
-VMValue Math_Round(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Round(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(std::round(GET_ARG(0, GetDecimal)));
 }
@@ -10545,7 +10168,7 @@ VMValue Math_Round(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the square root of the number n.
  * \ns Math
  */
-VMValue Math_Sqrt(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Sqrt(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(sqrt(GET_ARG(0, GetDecimal)));
 }
@@ -10557,7 +10180,7 @@ VMValue Math_Sqrt(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the number n to the power of p.
  * \ns Math
  */
-VMValue Math_Pow(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Pow(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	return DECIMAL_VAL(pow(GET_ARG(0, GetDecimal), GET_ARG(1, GetDecimal)));
 }
@@ -10568,7 +10191,7 @@ VMValue Math_Pow(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the result number.
  * \ns Math
  */
-VMValue Math_Exp(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Exp(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(std::exp(GET_ARG(0, GetDecimal)));
 }
@@ -10580,7 +10203,7 @@ VMValue Math_Exp(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Clears the engine's angle lookup tables.
  * \ns RSDK.Math
  */
-VMValue Math_ClearTrigLookupTables(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ClearTrigLookupTables(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Math::ClearTrigLookupTables();
 	return NULL_VAL;
@@ -10590,7 +10213,7 @@ VMValue Math_ClearTrigLookupTables(int argCount, VMValue* args, Uint32 threadID)
  * \desc Sets the engine's angle lookup tables.
  * \ns RSDK.Math
  */
-VMValue Math_CalculateTrigAngles(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_CalculateTrigAngles(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Math::CalculateTrigAngles();
 	return NULL_VAL;
@@ -10602,7 +10225,7 @@ VMValue Math_CalculateTrigAngles(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The sine 1024 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Sin1024(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Sin1024(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Sin1024(GET_ARG(0, GetInteger)));
 }
@@ -10613,7 +10236,7 @@ VMValue Math_Sin1024(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The cosine 1024 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Cos1024(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Cos1024(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Cos1024(GET_ARG(0, GetInteger)));
 }
@@ -10624,7 +10247,7 @@ VMValue Math_Cos1024(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The tangent 1024 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Tan1024(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Tan1024(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Tan1024(GET_ARG(0, GetInteger)));
 }
@@ -10635,7 +10258,7 @@ VMValue Math_Tan1024(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The arc sine 1024 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_ASin1024(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ASin1024(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::ASin1024(GET_ARG(0, GetInteger)));
 }
@@ -10646,7 +10269,7 @@ VMValue Math_ASin1024(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The arc cosine 1024 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_ACos1024(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ACos1024(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::ACos1024(GET_ARG(0, GetInteger)));
 }
@@ -10657,7 +10280,7 @@ VMValue Math_ACos1024(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The sine 512 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Sin512(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Sin512(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Sin512(GET_ARG(0, GetInteger)));
 }
@@ -10668,7 +10291,7 @@ VMValue Math_Sin512(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The cosine 512 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Cos512(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Cos512(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Cos512(GET_ARG(0, GetInteger)));
 }
@@ -10679,7 +10302,7 @@ VMValue Math_Cos512(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The tangent 512 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Tan512(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Tan512(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Tan512(GET_ARG(0, GetInteger)));
 }
@@ -10690,7 +10313,7 @@ VMValue Math_Tan512(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The arc sine 512 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_ASin512(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ASin512(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::ASin512(GET_ARG(0, GetInteger)));
 }
@@ -10701,7 +10324,7 @@ VMValue Math_ASin512(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The arc cosine 512 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_ACos512(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ACos512(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::ACos512(GET_ARG(0, GetInteger)));
 }
@@ -10712,7 +10335,7 @@ VMValue Math_ACos512(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The sine 256 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Sin256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Sin256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Sin256(GET_ARG(0, GetInteger)));
 }
@@ -10723,7 +10346,7 @@ VMValue Math_Sin256(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The cosine 256 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Cos256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Cos256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Cos256(GET_ARG(0, GetInteger)));
 }
@@ -10734,7 +10357,7 @@ VMValue Math_Cos256(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The tangent 256 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_Tan256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_Tan256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::Tan256(GET_ARG(0, GetInteger)));
 }
@@ -10745,7 +10368,7 @@ VMValue Math_Tan256(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The arc sine 256 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_ASin256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ASin256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::ASin256(GET_ARG(0, GetInteger)));
 }
@@ -10756,7 +10379,7 @@ VMValue Math_ASin256(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The arc cosine 256 of the angle.
  * \ns RSDK.Math
  */
-VMValue Math_ACos256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ACos256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Math::ACos256(GET_ARG(0, GetInteger)));
 }
@@ -10768,7 +10391,7 @@ VMValue Math_ACos256(int argCount, VMValue* args, Uint32 threadID) {
   * \return integer The arc tangent of the position.
   * \ns RSDK.Math
   */
-VMValue Math_ATan2(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ATan2(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	return INTEGER_VAL((int)Math::ArcTanLookup((int)(GET_ARG(0, GetDecimal) * 65536.0f),
 		(int)(GET_ARG(1, GetDecimal) * 65536.0f)));
@@ -10780,7 +10403,7 @@ VMValue Math_ATan2(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer An integer value of the converted radian.
  * \ns RSDK.Math
  */
-VMValue Math_RadianToInteger(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_RadianToInteger(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL((int)((float)GET_ARG(0, GetDecimal) * 256.0 / M_PI));
 }
@@ -10791,7 +10414,7 @@ VMValue Math_RadianToInteger(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal A radian decimal value of the converted integer.
  * \ns RSDK.Math
  */
-VMValue Math_IntegerToRadian(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_IntegerToRadian(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL((float)(GET_ARG(0, GetInteger) * M_PI / 256.0));
 }
@@ -10802,7 +10425,7 @@ VMValue Math_IntegerToRadian(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the converted fixed-point Number value.
  * \ns RSDK.Math
  */
-VMValue Math_ToFixed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_ToFixed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL((int)(GET_ARG(0, GetDecimal) * 65536.0f));
 }
@@ -10813,7 +10436,7 @@ VMValue Math_ToFixed(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the converted decimal Number value.
  * \ns RSDK.Math
  */
-VMValue Math_FromFixed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Math_FromFixed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL((float)GET_ARG(0, GetInteger) / 65536.0f);
 }
@@ -10834,9 +10457,9 @@ vertex positions." - Tommy (https://stackoverflow.com/questions/5550620/the-purp
  * \return array Returns the matrix as an array.
  * \ns Matrix
  */
-VMValue Matrix_Create(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Create(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	ObjArray* array = NewArray();
+	ObjArray* array = thread->Manager->NewArray();
 	for (int i = 0; i < 16; i++) {
 		array->Values->push_back(DECIMAL_VAL(0.0));
 	}
@@ -10857,7 +10480,7 @@ VMValue Matrix_Create(int argCount, VMValue* args, Uint32 threadID) {
  * \param matrix (matrix): The matrix to set to the identity.
  * \ns Matrix
  */
-VMValue Matrix_Identity(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Identity(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjArray* array = GET_ARG(0, GetArray);
 
@@ -10881,7 +10504,7 @@ VMValue Matrix_Identity(int argCount, VMValue* args, Uint32 threadID) {
  * \param aspect (number): The aspect ratio.
  * \ns Matrix
  */
-VMValue Matrix_Perspective(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Perspective(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	ObjArray* array = GET_ARG(0, GetArray);
 	float fov = GET_ARG(1, GetDecimal);
@@ -10905,7 +10528,7 @@ VMValue Matrix_Perspective(int argCount, VMValue* args, Uint32 threadID) {
  * \param matrixSource (matrix): Source.
  * \ns Matrix
  */
-VMValue Matrix_Copy(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Copy(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjArray* matrixDestination = GET_ARG(0, GetArray);
 	ObjArray* matrixSource = GET_ARG(1, GetArray);
@@ -10922,7 +10545,7 @@ VMValue Matrix_Copy(int argCount, VMValue* args, Uint32 threadID) {
  * \param b (matrix): The second matrix to use for multiplying.
  * \ns Matrix
  */
-VMValue Matrix_Multiply(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Multiply(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ObjArray* out = GET_ARG(0, GetArray);
 	ObjArray* Oa = GET_ARG(1, GetArray);
@@ -10967,7 +10590,7 @@ VMValue Matrix_Multiply(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt actuallyTranslate (boolean): Adds the translation components to the matrix instead of overwriting them (Preserves older code functionality, please fix me!). (default: `false`)
  * \ns Matrix
  */
-VMValue Matrix_Translate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Translate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 	ObjArray* out = GET_ARG(0, GetArray);
 	// ObjArray* a = out;
@@ -11010,7 +10633,7 @@ VMValue Matrix_Translate(int argCount, VMValue* args, Uint32 threadID) {
  * \param z (number): Z scale value.
  * \ns Matrix
  */
-VMValue Matrix_Scale(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Scale(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ObjArray* out = GET_ARG(0, GetArray);
 	float x = GET_ARG(1, GetDecimal);
@@ -11034,7 +10657,7 @@ VMValue Matrix_Scale(int argCount, VMValue* args, Uint32 threadID) {
  * \param z (number): Z rotation value.
  * \ns Matrix
  */
-VMValue Matrix_Rotate(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Rotate(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ObjArray* out = GET_ARG(0, GetArray);
 	// ObjArray* a = out;
@@ -11083,9 +10706,9 @@ VMValue Matrix_Rotate(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns the matrix as an array.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_Create256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Create256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	ObjArray* array = NewArray();
+	ObjArray* array = thread->Manager->NewArray();
 	for (int i = 0; i < 16; i++) {
 		array->Values->push_back(DECIMAL_VAL(0.0));
 	}
@@ -11097,7 +10720,7 @@ VMValue Matrix_Create256(int argCount, VMValue* args, Uint32 threadID) {
  * \param matrix (matrix): The matrix to output the values to.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_Identity256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Identity256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjArray* array = GET_ARG(0, GetArray);
 	MatrixHelper helper;
@@ -11129,7 +10752,7 @@ VMValue Matrix_Identity256(int argCount, VMValue* args, Uint32 threadID) {
  * \param b (matrix): The second matrix to use for multiplying.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_Multiply256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Multiply256(int argCount, VMValue* args, VMThread* thread) {
 	ObjArray* dest = GET_ARG(0, GetArray);
 	ObjArray* matrixA = GET_ARG(1, GetArray);
 	ObjArray* matrixB = GET_ARG(2, GetArray);
@@ -11156,7 +10779,7 @@ VMValue Matrix_Multiply256(int argCount, VMValue* args, Uint32 threadID) {
  * \param setIdentity (boolean): Whether to set the matrix as the identity.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_Translate256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Translate256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	ObjArray* matrix = GET_ARG(0, GetArray);
 	int x = GET_ARG(1, GetDecimal);
@@ -11195,7 +10818,7 @@ VMValue Matrix_Translate256(int argCount, VMValue* args, Uint32 threadID) {
  * \param scaleZ (number): Z scale value.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_Scale256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Scale256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ObjArray* matrix = GET_ARG(0, GetArray);
 	int scaleX = GET_ARG(1, GetDecimal);
@@ -11229,7 +10852,7 @@ VMValue Matrix_Scale256(int argCount, VMValue* args, Uint32 threadID) {
  * \param rotationY (number): X rotation value.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_RotateX256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_RotateX256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjArray* matrix = GET_ARG(0, GetArray);
 	int rotationX = GET_ARG(1, GetDecimal);
@@ -11263,7 +10886,7 @@ VMValue Matrix_RotateX256(int argCount, VMValue* args, Uint32 threadID) {
  * \param rotationY (number): Y rotation value.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_RotateY256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_RotateY256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjArray* matrix = GET_ARG(0, GetArray);
 	int rotationY = GET_ARG(1, GetDecimal);
@@ -11297,7 +10920,7 @@ VMValue Matrix_RotateY256(int argCount, VMValue* args, Uint32 threadID) {
  * \param rotationZ (number): Z rotation value.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_RotateZ256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_RotateZ256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjArray* matrix = GET_ARG(0, GetArray);
 	int rotationZ = GET_ARG(1, GetDecimal);
@@ -11333,7 +10956,7 @@ VMValue Matrix_RotateZ256(int argCount, VMValue* args, Uint32 threadID) {
  * \param rotationZ (number): Z rotation value.
  * \ns RSDK.Matrix
  */
-VMValue Matrix_Rotate256(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Matrix_Rotate256(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ObjArray* matrix = GET_ARG(0, GetArray);
 	int rotationX = GET_ARG(1, GetDecimal);
@@ -11389,7 +11012,7 @@ VMValue Matrix_Rotate256(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The vertex count.
  * \ns Model
  */
-VMValue Model_GetVertexCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_GetVertexCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	IModel* model = GET_ARG(0, GetModel);
 	if (!model) {
@@ -11404,7 +11027,7 @@ VMValue Model_GetVertexCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Model
  */
-VMValue Model_GetAnimationCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_GetAnimationCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	IModel* model = GET_ARG(0, GetModel);
 	if (!model) {
@@ -11420,7 +11043,7 @@ VMValue Model_GetAnimationCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns the animation name, or `null` if the model contains no animations.
  * \ns Model
  */
-VMValue Model_GetAnimationName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_GetAnimationName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	IModel* model = GET_ARG(0, GetModel);
@@ -11437,7 +11060,7 @@ VMValue Model_GetAnimationName(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	return ReturnString(animationName);
+	return ReturnString(thread, animationName);
 }
 /***
  * Model.GetAnimationIndex
@@ -11447,7 +11070,7 @@ VMValue Model_GetAnimationName(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the animation index, or `-1` if the animation could not be found. Will always return `-1` if the model contains no animations.
  * \ns Model
  */
-VMValue Model_GetAnimationIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_GetAnimationIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	IModel* model = GET_ARG(0, GetModel);
 	if (!model) {
@@ -11464,7 +11087,7 @@ VMValue Model_GetAnimationIndex(int argCount, VMValue* args, Uint32 threadID) {
  * \deprecated Use <ref Model.GetAnimationLength> instead.
  * \ns Model
  */
-VMValue Model_GetFrameCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_GetFrameCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	IModel* model = GET_ARG(0, GetModel);
 	if (!model) {
@@ -11480,7 +11103,7 @@ VMValue Model_GetFrameCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The number of keyframes in the animation.
  * \ns Model
  */
-VMValue Model_GetAnimationLength(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_GetAnimationLength(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	IModel* model = GET_ARG(0, GetModel);
 	int animation = GET_ARG(1, GetInteger);
@@ -11498,7 +11121,7 @@ VMValue Model_GetAnimationLength(int argCount, VMValue* args, Uint32 threadID) {
  * \deprecated Use <ref Model.GetMaterialCount> instead.
  * \ns Model
  */
-VMValue Model_HasMaterials(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_HasMaterials(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	IModel* model = GET_ARG(0, GetModel);
 	if (!model) {
@@ -11513,7 +11136,7 @@ VMValue Model_HasMaterials(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the model has bones.
  * \ns Model
  */
-VMValue Model_HasBones(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_HasBones(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	IModel* model = GET_ARG(0, GetModel);
 	if (!model) {
@@ -11528,7 +11151,7 @@ VMValue Model_HasBones(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Model
  */
-VMValue Model_GetMaterialCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_GetMaterialCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	IModel* model = GET_ARG(0, GetModel);
 	if (!model) {
@@ -11552,7 +11175,7 @@ VMValue Model_GetMaterialCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return Material Returns a <ref Material>, or `null` if the model has no materials.
  * \ns Model
  */
-VMValue Model_GetMaterial(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_GetMaterial(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	IModel* model = GET_ARG(0, GetModel);
@@ -11573,12 +11196,16 @@ VMValue Model_GetMaterial(int argCount, VMValue* args, Uint32 threadID) {
 	}
 	else {
 		char* materialName = GET_ARG(1, GetString);
-		size_t idx = model->FindMaterial(materialName);
+		int idx = model->FindMaterial(materialName);
 		if (idx == -1) {
 			THROW_ERROR("Model has no material named \"%s\".", materialName);
 			return NULL_VAL;
 		}
 		material = model->Materials[idx];
+	}
+
+	if (material->Object == nullptr) {
+		material->Object = (void*)GetScriptManager(thread)->ImplMaterial->New((void*)material);
 	}
 
 	return OBJECT_VAL(material->Object);
@@ -11590,7 +11217,7 @@ VMValue Model_GetMaterial(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index of the armature.
  * \ns Model
  */
-VMValue Model_CreateArmature(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_CreateArmature(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	IModel* model = GET_ARG(0, GetModel);
 	if (!model) {
@@ -11607,7 +11234,7 @@ VMValue Model_CreateArmature(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt frame (decimal): Frame to pose the armature.
  * \ns Model
  */
-VMValue Model_PoseArmature(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_PoseArmature(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	IModel* model = GET_ARG(0, GetModel);
 	int armature = GET_ARG(1, GetInteger);
@@ -11644,7 +11271,7 @@ VMValue Model_PoseArmature(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Model
  */
-VMValue Model_ResetArmature(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_ResetArmature(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	IModel* model = GET_ARG(0, GetModel);
 	int armature = GET_ARG(1, GetInteger);
@@ -11663,7 +11290,7 @@ VMValue Model_ResetArmature(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Model
  */
-VMValue Model_DeleteArmature(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Model_DeleteArmature(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	IModel* model = GET_ARG(0, GetModel);
 	int armature = GET_ARG(1, GetInteger);
@@ -11692,7 +11319,7 @@ VMValue Model_DeleteArmature(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt fadeInAfterFinished (decimal): The time period to fade in the previous music track after the currently playing track finishes playing, in seconds. (default: `0.0`)
  * \ns Music
  */
-VMValue Music_Play(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_Play(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetMusic);
 	int loopPoint = IS_NULL(args[1]) ? AUDIO_LOOP_DEFAULT
@@ -11737,7 +11364,7 @@ VMValue Music_Play(int argCount, VMValue* args, Uint32 threadID) {
  * \param music (integer): The music index to stop.
  * \ns Music
  */
-VMValue Music_Stop(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_Stop(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetMusic);
 	if (audio) {
@@ -11751,7 +11378,7 @@ VMValue Music_Stop(int argCount, VMValue* args, Uint32 threadID) {
  * \param seconds (decimal): The time period to fade out the music, in seconds.
  * \ns Music
  */
-VMValue Music_StopWithFadeOut(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_StopWithFadeOut(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	float seconds = GET_ARG(0, GetDecimal);
 	if (seconds < 0.f) {
@@ -11766,7 +11393,7 @@ VMValue Music_StopWithFadeOut(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Music
  */
-VMValue Music_Pause(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_Pause(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	AudioManager::Lock();
 	if (AudioManager::MusicStack.size() > 0) {
@@ -11781,7 +11408,7 @@ VMValue Music_Pause(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Music
  */
-VMValue Music_Resume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_Resume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	AudioManager::Lock();
 	if (AudioManager::MusicStack.size() > 0) {
@@ -11795,7 +11422,7 @@ VMValue Music_Resume(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Completely clears the music stack, stopping all music.
  * \ns Music
  */
-VMValue Music_Clear(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_Clear(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	AudioManager::ClearMusic();
 	return NULL_VAL;
@@ -11807,7 +11434,7 @@ VMValue Music_Clear(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Music
  */
-VMValue Music_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_IsPlaying(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetMusic);
 	if (!audio) {
@@ -11822,7 +11449,7 @@ VMValue Music_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Music
  */
-VMValue Music_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_GetDuration(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetMusic);
 	if (!audio) {
@@ -11837,7 +11464,7 @@ VMValue Music_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Music
  */
-VMValue Music_GetPosition(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_GetPosition(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetMusic);
 	if (!audio) {
@@ -11853,7 +11480,7 @@ VMValue Music_GetPosition(int argCount, VMValue* args, Uint32 threadID) {
  * \param volume (decimal): Controls the volume of the audio. 0.0 is muted, 1.0 is normal volume.
  * \ns Music
  */
-VMValue Music_Alter(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_Alter(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	float panning = GET_ARG(0, GetDecimal);
 	float speed = GET_ARG(1, GetDecimal);
@@ -11869,7 +11496,7 @@ VMValue Music_Alter(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the loop point in samples, as an integer value, or `null` if the audio does not have one.
  * \ns Music
  */
-VMValue Music_GetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_GetLoopPoint(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetMusic);
 	if (!audio || audio->LoopPoint == -1) {
@@ -11884,7 +11511,7 @@ VMValue Music_GetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
  * \param loopPoint (integer): The loop point in samples, or `null` to remove the audio's loop point.
  * \ns Music
  */
-VMValue Music_SetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Music_SetLoopPoint(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ISound* audio = GET_ARG(0, GetMusic);
 	int loopPoint = IS_NULL(args[1]) ? -1 : GET_ARG(1, GetInteger);
@@ -11907,7 +11534,7 @@ VMValue Music_SetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Number
  */
-VMValue Number_ToString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Number_ToString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 
 	int base = 10;
@@ -11922,7 +11549,7 @@ VMValue Number_ToString(int argCount, VMValue* args, Uint32 threadID) {
 		char temp[16];
 		snprintf(temp, sizeof temp, "%f", n);
 
-		return ReturnString(temp);
+		return ReturnString(thread, temp);
 	}
 	case VAL_INTEGER:
 	case VAL_LINKED_INTEGER: {
@@ -11935,7 +11562,7 @@ VMValue Number_ToString(int argCount, VMValue* args, Uint32 threadID) {
 			snprintf(temp, sizeof temp, "%d", n);
 		}
 
-		return ReturnString(temp);
+		return ReturnString(thread, temp);
 	}
 	default:
 		THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
@@ -11953,7 +11580,7 @@ VMValue Number_ToString(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Number
  */
-VMValue Number_AsInteger(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Number_AsInteger(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL((int)GET_ARG(0, GetDecimal));
 }
@@ -11964,7 +11591,7 @@ VMValue Number_AsInteger(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Number
  */
-VMValue Number_AsDecimal(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Number_AsDecimal(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(GET_ARG(0, GetDecimal));
 }
@@ -11978,7 +11605,7 @@ VMValue Number_AsDecimal(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the class is loaded.
  * \ns Object
  */
-VMValue Object_Loaded(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Object_Loaded(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	char* objectName = GET_ARG(0, GetString);
@@ -11993,11 +11620,10 @@ VMValue Object_Loaded(int argCount, VMValue* args, Uint32 threadID) {
  * \param activity (<ref ACTIVE_*>): The active state to set the object to.
  * \ns Object
  */
-VMValue Object_SetActivity(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Object_SetActivity(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* objectName = GET_ARG(0, GetString);
-	Uint32 objectNameHash = Scene::ObjectLists->HashFunction(objectName, strlen(objectName));
 
 	if (Scene::ObjectLists->Exists(objectName)) {
 		Scene::GetObjectList(objectName)->Activity = GET_ARG(1, GetInteger);
@@ -12012,11 +11638,10 @@ VMValue Object_SetActivity(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref ACTIVE_*> Returns the active state of the object if it is loaded, otherwise returns -1.
  * \ns Object
  */
-VMValue Object_GetActivity(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Object_GetActivity(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	char* objectName = GET_ARG(0, GetString);
-	Uint32 objectNameHash = Scene::ObjectLists->HashFunction(objectName, strlen(objectName));
 
 	if (Scene::ObjectLists->Exists(objectName)) {
 		return INTEGER_VAL(Scene::GetObjectList(objectName)->Activity);
@@ -12033,7 +11658,7 @@ VMValue Object_GetActivity(int argCount, VMValue* args, Uint32 threadID) {
  * \param usePalettes (boolean): Whether to use palettes.
  * \ns Palette
  */
-VMValue Palette_EnablePaletteUsage(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_EnablePaletteUsage(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int usePalettes = GET_ARG(0, GetInteger);
 	Graphics::UsePalettes = usePalettes;
@@ -12052,7 +11677,7 @@ VMValue Palette_EnablePaletteUsage(int argCount, VMValue* args, Uint32 threadID)
  * \paramOpt activeRows (bitfield): Which rows of 16 colors will not be loaded for .act, .col, and .gif files, from bottom to top.
  * \ns Palette
  */
-VMValue Palette_LoadFromResource(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_LoadFromResource(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int palIndex = GET_ARG(0, GetInteger);
 	char* filename = GET_ARG(1, GetString);
@@ -12267,7 +11892,7 @@ VMValue Palette_LoadFromResource(int argCount, VMValue* args, Uint32 threadID) {
  * \param image (integer): Index of the loaded image.
  * \ns Palette
  */
-VMValue Palette_LoadFromImage(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_LoadFromImage(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int palIndex = GET_ARG(0, GetInteger);
 	Image* image = GET_ARG(1, GetImage);
@@ -12322,7 +11947,7 @@ VMValue Palette_LoadFromImage(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Palette
  */
-VMValue Palette_GetColor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_GetColor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int palIndex = GET_ARG(0, GetInteger);
 	int colorIndex = GET_ARG(1, GetInteger);
@@ -12343,7 +11968,7 @@ VMValue Palette_GetColor(int argCount, VMValue* args, Uint32 threadID) {
  * \param hex (integer): Hexadecimal color value to set the color to. (format: 0xRRGGBB)
  * \ns Palette
  */
-VMValue Palette_SetColor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_SetColor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int palIndex = GET_ARG(0, GetInteger);
 	int colorIndex = GET_ARG(1, GetInteger);
@@ -12366,7 +11991,7 @@ VMValue Palette_SetColor(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Palette
  */
-VMValue Palette_GetColorTransparent(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_GetColorTransparent(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int palIndex = GET_ARG(0, GetInteger);
 	int colorIndex = GET_ARG(1, GetInteger);
@@ -12384,7 +12009,7 @@ VMValue Palette_GetColorTransparent(int argCount, VMValue* args, Uint32 threadID
  * \param isTransparent (boolean): Whether to make the color transparent.
  * \ns Palette
  */
-VMValue Palette_SetColorTransparent(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_SetColorTransparent(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int palIndex = GET_ARG(0, GetInteger);
 	int colorIndex = GET_ARG(1, GetInteger);
@@ -12421,7 +12046,7 @@ inline Uint32 PMP_ColorBlend(Uint32 color1, Uint32 color2, int percent) {
 	g += (((color2 & 0x00FF00U) - g) * percent) >> 8;
 	return (rb & 0xFF00FFU) | (g & 0x00FF00U);
 }
-VMValue Palette_MixPalettes(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_MixPalettes(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(6);
 	int palIndexDest = GET_ARG(0, GetInteger);
 	int palIndex1 = GET_ARG(1, GetInteger);
@@ -12459,7 +12084,7 @@ VMValue Palette_MixPalettes(int argCount, VMValue* args, Uint32 threadID) {
  * \param colorCount (integer): Amount of colors to shift.
  * \ns Palette
  */
-VMValue Palette_RotateColorsLeft(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_RotateColorsLeft(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int palIndex = GET_ARG(0, GetInteger);
 	int colorIndexStart = GET_ARG(1, GetInteger);
@@ -12488,7 +12113,7 @@ VMValue Palette_RotateColorsLeft(int argCount, VMValue* args, Uint32 threadID) {
  * \param colorCount (integer): Amount of colors to shift.
  * \ns Palette
  */
-VMValue Palette_RotateColorsRight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_RotateColorsRight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int palIndex = GET_ARG(0, GetInteger);
 	int colorIndexStart = GET_ARG(1, GetInteger);
@@ -12519,7 +12144,7 @@ VMValue Palette_RotateColorsRight(int argCount, VMValue* args, Uint32 threadID) 
  * \param colorCount (integer): Amount of colors to be copied.
  * \ns Palette
  */
-VMValue Palette_CopyColors(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_CopyColors(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	int palIndexFrom = GET_ARG(0, GetInteger);
 	int colorIndexStartFrom = GET_ARG(1, GetInteger);
@@ -12559,7 +12184,7 @@ VMValue Palette_CopyColors(int argCount, VMValue* args, Uint32 threadID) {
  * \param paletteIndexB (integer): Index of swapped palette.
  * \ns Palette
  */
-VMValue Palette_SwapColors(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_SwapColors(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int palIndexFrom = GET_ARG(0, GetInteger);
 	int palIndexTo = GET_ARG(1, GetInteger);
@@ -12588,7 +12213,7 @@ VMValue Palette_SwapColors(int argCount, VMValue* args, Uint32 threadID) {
  * \param usePaletteIndexLines (boolean): Whether to use the global palette index table.
  * \ns Palette
  */
-VMValue Palette_UsePaletteIndexLines(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_UsePaletteIndexLines(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int usePaletteIndexLines = GET_ARG(0, GetInteger);
 	Graphics::UsePaletteIndexLines = usePaletteIndexLines;
@@ -12603,7 +12228,7 @@ VMValue Palette_UsePaletteIndexLines(int argCount, VMValue* args, Uint32 threadI
  * \paramOpt enableLines (boolean): Whether to also enable the global palette index table. (default: `false`)
  * \ns Palette
  */
-VMValue Palette_SetPaletteIndexLines(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Palette_SetPaletteIndexLines(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 	int palIndex = GET_ARG(0, GetInteger);
 	Sint32 lineStart = (int)GET_ARG(1, GetDecimal);
@@ -12640,7 +12265,7 @@ VMValue Palette_SetPaletteIndexLines(int argCount, VMValue* args, Uint32 threadI
  * \param seed (integer): The seed.
  * \ns Random
  */
-VMValue Random_SetSeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Random_SetSeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Sint32 seed = GET_ARG(0, GetInteger);
 	Random::SetSeed(seed);
@@ -12652,7 +12277,7 @@ VMValue Random_SetSeed(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Random
  */
-VMValue Random_GetSeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Random_GetSeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Random::Seed);
 }
@@ -12663,7 +12288,7 @@ VMValue Random_GetSeed(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Random
  */
-VMValue Random_Max(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Random_Max(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return DECIMAL_VAL(Random::Max(GET_ARG(0, GetDecimal)));
 }
@@ -12675,7 +12300,7 @@ VMValue Random_Max(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Random
  */
-VMValue Random_Range(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Random_Range(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	return DECIMAL_VAL(Random::Range(GET_ARG(0, GetDecimal), GET_ARG(1, GetDecimal)));
 }
@@ -12690,7 +12315,7 @@ VMValue Random_Range(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index of the Resource.
  * \ns Resources
  */
-VMValue Resources_LoadSprite(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_LoadSprite(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* filename = GET_ARG(0, GetString);
 	int unloadPolicy = GET_ARG(1, GetInteger);
@@ -12708,7 +12333,7 @@ VMValue Resources_LoadSprite(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index of the Resource.
  * \ns Resources
  */
-VMValue Resources_LoadDynamicSprite(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_LoadDynamicSprite(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	char* fallbackFolder = GET_ARG(0, GetString);
 	char* name = GET_ARG(1, GetString);
@@ -12736,7 +12361,7 @@ VMValue Resources_LoadDynamicSprite(int argCount, VMValue* args, Uint32 threadID
  * \return integer Returns the index of the Resource.
  * \ns Resources
  */
-VMValue Resources_LoadImage(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_LoadImage(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* filename = GET_ARG(0, GetString);
 	int unloadPolicy = GET_ARG(1, GetInteger);
@@ -12753,7 +12378,7 @@ VMValue Resources_LoadImage(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index of the Resource.
  * \ns Resources
  */
-VMValue Resources_LoadModel(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_LoadModel(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* filename = GET_ARG(0, GetString);
 	int unloadPolicy = GET_ARG(1, GetInteger);
@@ -12770,7 +12395,7 @@ VMValue Resources_LoadModel(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index of the Resource.
  * \ns Resources
  */
-VMValue Resources_LoadMusic(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_LoadMusic(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* filename = GET_ARG(0, GetString);
 	int unloadPolicy = GET_ARG(1, GetInteger);
@@ -12786,7 +12411,7 @@ VMValue Resources_LoadMusic(int argCount, VMValue* args, Uint32 threadID) {
  * \param unloadPolicy (<ref SCOPE_*>): When to unload the resource.
  * \ns Resources
  */
-VMValue Resources_SetMusicUnloadPolicy(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_SetMusicUnloadPolicy(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int unloadPolicy = GET_ARG(1, GetInteger);
@@ -12810,7 +12435,7 @@ VMValue Resources_SetMusicUnloadPolicy(int argCount, VMValue* args, Uint32 threa
  * \return integer Returns the index of the Resource.
  * \ns Resources
  */
-VMValue Resources_LoadSound(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_LoadSound(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* filename = GET_ARG(0, GetString);
 	int unloadPolicy = GET_ARG(1, GetInteger);
@@ -12827,7 +12452,7 @@ VMValue Resources_LoadSound(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index of the Resource.
  * \ns Resources
  */
-VMValue Resources_LoadVideo(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_LoadVideo(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* filename = GET_ARG(0, GetString);
 	int unloadPolicy = GET_ARG(1, GetInteger);
@@ -12843,7 +12468,7 @@ VMValue Resources_LoadVideo(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the Resource exists.
  * \ns Resources
  */
-VMValue Resources_FileExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_FileExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* filename = GET_ARG(0, GetString);
 	if (ResourceManager::ResourceExists(filename)) {
@@ -12858,7 +12483,7 @@ VMValue Resources_FileExists(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns all the text in the resource as a string value if it can be read, otherwise it returns a `null` value if it cannot be read.
  * \ns Resources
  */
-VMValue Resources_ReadAllText(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Resources_ReadAllText(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* filePath = GET_ARG(0, GetString);
 	Stream* stream = ResourceStream::New(filePath);
@@ -12866,18 +12491,20 @@ VMValue Resources_ReadAllText(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		size_t size = stream->Length();
-		char* text = (char*)Memory::Malloc(size + 1);
+		char* text = (char*)Memory::TrackedMalloc("Resources_ReadAllText.text", size + 1);
 		if (!text) {
-			ScriptManager::Unlock();
+			stream->Close();
+			thread->Manager->Unlock();
 			return NULL_VAL;
 		}
 		stream->ReadBytes(text, size);
+		stream->Close();
 		text[size] = '\0'; // Ensure it's NULL-terminated
 
-		ObjString* string = TakeString(text, size);
-		ScriptManager::Unlock();
+		ObjString* string = thread->Manager->TakeString(text, size);
+		thread->Manager->Unlock();
 		return OBJECT_VAL(string);
 	}
 	return NULL_VAL;
@@ -12902,7 +12529,7 @@ VMValue Resources_ReadAllText(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt persistency (boolean): Whether the scene should load with persistency.
  * \ns Scene
  */
-VMValue Scene_Load(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_Load(int argCount, VMValue* args, VMThread* thread) {
 	bool loadFromResource = false;
 	bool noPersistency = false;
 
@@ -12958,7 +12585,7 @@ This does not load the scene. You must call <ref Scene.Load>.
  * \param scene (string): Scene name. If the scene name is not found but the category name is, the first scene in the category is used.
  * \ns Scene
  */
-VMValue Scene_Change(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_Change(int argCount, VMValue* args, VMThread* thread) {
 	if (argCount == 1) {
 		const char* sceneName = GET_ARG(0, GetString);
 		Scene::SetCurrent(SCENEINFO_GLOBAL_CATEGORY_NAME, sceneName);
@@ -12976,10 +12603,10 @@ VMValue Scene_Change(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Searches for a scene by its file path and sets it as the current scene.<br/>\
 This does not load the scene. You must call <ref Scene.Load>.
  * \param scene (string): The file path of the scene to change.
- * \paramOpt filter (integer): Filter to match 
+ * \paramOpt filter (integer): Filter to match
  * \ns Scene
  */
-VMValue Scene_ChangeFromPath(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_ChangeFromPath(int argCount, VMValue* args, VMThread* thread) {
     CHECK_AT_LEAST_ARGCOUNT(1);
 	const char* path = GET_ARG(0, GetString);
     int filter = GET_ARG_OPT(1, GetInteger, 0xFF);
@@ -13006,7 +12633,7 @@ VMValue Scene_ChangeFromPath(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt tilesetID (integer): Tileset to load tile collisions for.
  * \ns Scene
  */
-VMValue Scene_LoadTileCollisions(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_LoadTileCollisions(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* filename = GET_ARG(0, GetString);
 	int tilesetID = GET_ARG_OPT(1, GetInteger, 0);
@@ -13019,7 +12646,7 @@ VMValue Scene_LoadTileCollisions(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether tile collisions are loaded.
  * \ns Scene
  */
-VMValue Scene_AreTileCollisionsLoaded(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_AreTileCollisionsLoaded(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL((int)Scene::TileCfgLoaded);
 }
@@ -13030,17 +12657,66 @@ VMValue Scene_AreTileCollisionsLoaded(int argCount, VMValue* args, Uint32 thread
  * \return boolean Returns whether the tileset was added to the scene.
  * \ns Scene
  */
-VMValue Scene_AddTileset(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_AddTileset(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* tileset = GET_ARG(0, GetString);
 	return INTEGER_VAL(Scene::AddTileset(tileset));
+}
+/***
+ * Scene.SetTileGraphics
+ * \desc Replaces the graphics of the tiles starting at <param tileID> with a sprite frame, one tile-sized piece per tile.
+ * \param sprite (integer): The sprite index.
+ * \param animation (integer): The animation index.
+ * \param frame (integer): The frame index.
+ * \param tileID (integer): The first tile ID to replace.
+ * \ns Scene
+ */
+/***
+ * Scene.SetTileGraphics
+ * \desc Replaces the graphics of the tiles starting at <param tileID> with an area of an image, one tile-sized piece per tile.
+ * \param image (integer): The image index.
+ * \param tileID (integer): The first tile ID to replace.
+ * \param x (integer): The X position of the area in the image.
+ * \param y (integer): The Y position of the area in the image.
+ * \param width (integer): The width of the area.
+ * \param height (integer): The height of the area.
+ * \ns Scene
+ */
+VMValue Scene_SetTileGraphics(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_AT_LEAST_ARGCOUNT(4);
+	if (argCount >= 6) {
+		Image* image = GET_ARG(0, GetImage);
+		int tileID = GET_ARG(1, GetInteger);
+		int x = GET_ARG(2, GetInteger);
+		int y = GET_ARG(3, GetInteger);
+		int width = GET_ARG(4, GetInteger);
+		int height = GET_ARG(5, GetInteger);
+		if (!image || !image->Filename) {
+			return NULL_VAL;
+		}
+		Scene::SetTileGraphics(image->Filename, tileID, x, y, width, height);
+		return NULL_VAL;
+	}
+
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	int tileID = GET_ARG(3, GetInteger);
+	if (!sprite) {
+		return NULL_VAL;
+	}
+	if (animation < 0 || (size_t)animation >= sprite->Animations.size() || frame < 0 || (size_t)frame >= sprite->Animations[animation].Frames.size()) {
+		return NULL_VAL;
+	}
+	Scene::SetTileGraphics(sprite, animation, frame, tileID);
+	return NULL_VAL;
 }
 /***
  * Scene.Restart
  * \desc Restarts the active scene.
  * \ns Scene
  */
-VMValue Scene_Restart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_Restart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Scene::DoRestart = true;
 	return NULL_VAL;
@@ -13052,7 +12728,7 @@ VMValue Scene_Restart(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* property = GET_ARG(0, GetString);
 	if (!Scene::Properties) {
@@ -13067,13 +12743,35 @@ VMValue Scene_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
  * \return value Returns the property, or `null` if it doesn't exist.
  * \ns Scene
  */
-VMValue Scene_GetProperty(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* property = GET_ARG(0, GetString);
 	if (!Scene::Properties || !Scene::Properties->Exists(property)) {
 		return NULL_VAL;
 	}
-	return Value::FromProperty(Scene::Properties->Get(property));
+	return GetScriptManager(thread)->ValueFromProperty(Scene::Properties->Get(property));
+}
+/***
+ * Scene.GetPropertyNames
+ * \desc Gets the names of all properties in the scene.
+ * \return array Returns an array value.
+ * \ns Scene
+ */
+VMValue Scene_GetPropertyNames(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(0);
+
+	if (!thread->Manager->Lock()) {
+		return NULL_VAL;
+	}
+
+	ObjArray* array = thread->Manager->NewArray();
+	if (Scene::Properties) {
+		Scene::Properties->WithAll([array, thread](char* key, Property) -> void {
+			array->Values->push_back(OBJECT_VAL(thread->Manager->CopyString(key)));
+		});
+	}
+	thread->Manager->Unlock();
+	return OBJECT_VAL(array);
 }
 /***
  * Scene.GetLayerCount
@@ -13081,7 +12779,7 @@ VMValue Scene_GetProperty(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the amount of layers in the active scene.
  * \ns Scene
  */
-VMValue Scene_GetLayerCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL((int)Scene::Layers.size());
 }
@@ -13092,7 +12790,7 @@ VMValue Scene_GetLayerCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the layer index, or `-1` if the layer could not be found.
  * \ns Scene
  */
-VMValue Scene_GetLayerIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* layername = GET_ARG(0, GetString);
 	for (size_t i = 0; i < Scene::Layers.size(); i++) {
@@ -13109,11 +12807,11 @@ VMValue Scene_GetLayerIndex(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Scene
  */
-VMValue Scene_GetLayerName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
-	return ReturnString(Scene::Layers[index]->Name);
+	return ReturnString(thread, Scene::Layers[index]->Name);
 }
 /***
  * Scene.GetLayerVisible
@@ -13123,7 +12821,7 @@ VMValue Scene_GetLayerName(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_GetLayerVisible(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerVisible(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13141,7 +12839,7 @@ VMValue Scene_GetLayerVisible(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Scene
  */
-VMValue Scene_GetLayerOpacity(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerOpacity(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13154,7 +12852,7 @@ VMValue Scene_GetLayerOpacity(int argCount, VMValue* args, Uint32 threadID) {
  * \return Shader Returns a Shader, or `null`.
  * \ns Scene
  */
-VMValue Scene_GetLayerShader(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerShader(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13173,7 +12871,7 @@ VMValue Scene_GetLayerShader(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_GetLayerUsePaletteIndexLines(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerUsePaletteIndexLines(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13187,12 +12885,39 @@ VMValue Scene_GetLayerUsePaletteIndexLines(int argCount, VMValue* args, Uint32 t
  * \return value Returns the property, or `null` if it doesn't exist.
  * \ns Scene
  */
-VMValue Scene_GetLayerProperty(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
 	CHECK_SCENE_LAYER_INDEX(index);
-	return Value::FromProperty(Scene::Layers[index]->PropertyGet(property));
+	return GetScriptManager(thread)->ValueFromProperty(Scene::Layers[index]->PropertyGet(property));
+}
+/***
+ * Scene.GetLayerPropertyNames
+ * \desc Gets the names of all properties in the specified layer.
+ * \param layerIndex (integer): Index of layer.
+ * \return array Returns an array value.
+ * \ns Scene
+ */
+VMValue Scene_GetLayerPropertyNames(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+	int index = GET_ARG(0, GetInteger);
+	CHECK_SCENE_LAYER_INDEX(index);
+
+	if (!thread->Manager->Lock()) {
+		return NULL_VAL;
+	}
+
+	SceneLayer* layer = Scene::Layers[index];
+
+	ObjArray* array = thread->Manager->NewArray();
+	if (layer->Properties) {
+		layer->Properties->WithAll([array, thread](char* key, Property) -> void {
+			array->Values->push_back(OBJECT_VAL(thread->Manager->CopyString(key)));
+		});
+	}
+	thread->Manager->Unlock();
+	return OBJECT_VAL(array);
 }
 /***
  * Scene.GetLayerExists
@@ -13202,11 +12927,11 @@ VMValue Scene_GetLayerProperty(int argCount, VMValue* args, Uint32 threadID) {
  * \deprecated
  * \ns Scene
  */
-VMValue Scene_GetLayerExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
-	return INTEGER_VAL(index < Scene::Layers.size());
+	return INTEGER_VAL((size_t)index < Scene::Layers.size());
 }
 /***
  * Scene.GetLayerDeformSplitLine
@@ -13215,7 +12940,7 @@ VMValue Scene_GetLayerExists(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetLayerDeformSplitLine(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerDeformSplitLine(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13230,7 +12955,7 @@ VMValue Scene_GetLayerDeformSplitLine(int argCount, VMValue* args, Uint32 thread
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetLayerDeformOffsetA(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerDeformOffsetA(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13245,7 +12970,7 @@ VMValue Scene_GetLayerDeformOffsetA(int argCount, VMValue* args, Uint32 threadID
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetLayerDeformOffsetB(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerDeformOffsetB(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13261,7 +12986,7 @@ VMValue Scene_GetLayerDeformOffsetB(int argCount, VMValue* args, Uint32 threadID
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
@@ -13274,9 +12999,9 @@ VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, Uint32 threadID) 
  * \return string Returns the name of the active scene.
  * \ns Scene
  */
-VMValue Scene_GetName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Scene::CurrentScene);
+	return ReturnString(thread, Scene::CurrentScene);
 }
 /***
  * Scene.GetType
@@ -13284,7 +13009,7 @@ VMValue Scene_GetName(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref SCENETYPE_*> Returns the type of the active scene.
  * \ns Scene
  */
-VMValue Scene_GetType(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetType(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::SceneType);
 }
@@ -13294,7 +13019,7 @@ VMValue Scene_GetType(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	int v = 0;
 	if (Scene::Layers.size() > 0) {
@@ -13315,7 +13040,7 @@ VMValue Scene_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	int v = 0;
 	if (Scene::Layers.size() > 0) {
@@ -13337,7 +13062,7 @@ VMValue Scene_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetLayerWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int layer = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(layer);
@@ -13350,7 +13075,7 @@ VMValue Scene_GetLayerWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetLayerHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int layer = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(layer);
@@ -13363,7 +13088,7 @@ VMValue Scene_GetLayerHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Scene
  */
-VMValue Scene_GetLayerOffsetX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerOffsetX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13376,7 +13101,7 @@ VMValue Scene_GetLayerOffsetX(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Scene
  */
-VMValue Scene_GetLayerOffsetY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerOffsetY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13390,7 +13115,7 @@ VMValue Scene_GetLayerOffsetY(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetLayerDrawGroup(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerDrawGroup(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13408,7 +13133,7 @@ VMValue Scene_GetLayerDrawGroup(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_GetLayerHorizontalRepeat(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerHorizontalRepeat(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	int index = GET_ARG(0, GetInteger);
@@ -13427,7 +13152,7 @@ VMValue Scene_GetLayerHorizontalRepeat(int argCount, VMValue* args, Uint32 threa
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_GetLayerVerticalRepeat(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerVerticalRepeat(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	int index = GET_ARG(0, GetInteger);
@@ -13446,7 +13171,7 @@ VMValue Scene_GetLayerVerticalRepeat(int argCount, VMValue* args, Uint32 threadI
  * \return decimal Returns a decimal value.
  * \ns Scene
  */
-VMValue Scene_GetLayerHorizontalParallaxFactor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerHorizontalParallaxFactor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13459,7 +13184,7 @@ VMValue Scene_GetLayerHorizontalParallaxFactor(int argCount, VMValue* args, Uint
  * \return decimal Returns a decimal value.
  * \ns Scene
  */
-VMValue Scene_GetLayerVerticalParallaxFactor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerVerticalParallaxFactor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13472,7 +13197,7 @@ VMValue Scene_GetLayerVerticalParallaxFactor(int argCount, VMValue* args, Uint32
  * \return decimal Returns a decimal value.
  * \ns Scene
  */
-VMValue Scene_GetLayerHorizontalConstantScroll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerHorizontalConstantScroll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13485,7 +13210,7 @@ VMValue Scene_GetLayerHorizontalConstantScroll(int argCount, VMValue* args, Uint
  * \return decimal Returns a decimal value.
  * \ns Scene
  */
-VMValue Scene_GetLayerVerticalConstantScroll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerVerticalConstantScroll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13498,7 +13223,7 @@ VMValue Scene_GetLayerVerticalConstantScroll(int argCount, VMValue* args, Uint32
  * \return integer Returns the count of scroll info groups.
  * \ns Scene
  */
-VMValue Scene_GetLayerScrollInfoCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerScrollInfoCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13515,7 +13240,7 @@ VMValue Scene_GetLayerScrollInfoCount(int argCount, VMValue* args, Uint32 thread
  * \return number Returns the current offset.
  * \ns Scene
  */
-VMValue Scene_GetLayerScrollInfoOffset(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerScrollInfoOffset(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int scrollIndex = GET_ARG(1, GetInteger);
@@ -13537,7 +13262,7 @@ VMValue Scene_GetLayerScrollInfoOffset(int argCount, VMValue* args, Uint32 threa
  * \return number Returns the constant parallax factor.
  * \ns Scene
  */
-VMValue Scene_GetLayerScrollInfoConstantScroll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerScrollInfoConstantScroll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int scrollIndex = GET_ARG(1, GetInteger);
@@ -13559,7 +13284,7 @@ VMValue Scene_GetLayerScrollInfoConstantScroll(int argCount, VMValue* args, Uint
  * \return number Returns the relative parallax factor.
  * \ns Scene
  */
-VMValue Scene_GetLayerScrollInfoParallaxFactor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerScrollInfoParallaxFactor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int scrollIndex = GET_ARG(1, GetInteger);
@@ -13580,7 +13305,7 @@ VMValue Scene_GetLayerScrollInfoParallaxFactor(int argCount, VMValue* args, Uint
  * \return <ref LAYERTYPE_*> Returns the type of the layer.
  * \ns Scene
  */
-VMValue Scene_GetLayerType(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLayerType(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -13592,7 +13317,7 @@ VMValue Scene_GetLayerType(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetTilesetCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTilesetCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL((int)Scene::Tilesets.size());
 }
@@ -13603,7 +13328,7 @@ VMValue Scene_GetTilesetCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the tileset index, or `-1` if there is no tileset with said filename.
  * \ns Scene
  */
-VMValue Scene_GetTilesetIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTilesetIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* name = GET_ARG(0, GetString);
 	for (size_t i = 0; i < Scene::Tilesets.size(); i++) {
@@ -13625,11 +13350,11 @@ VMValue Scene_GetTilesetIndex(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Scene
  */
-VMValue Scene_GetTilesetName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTilesetName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_TILESET_INDEX
-	return ReturnString(Scene::Tilesets[index].Filename);
+	return ReturnString(thread, Scene::Tilesets[index].Filename);
 }
 /***
  * Scene.GetTilesetTileCount
@@ -13638,7 +13363,7 @@ VMValue Scene_GetTilesetName(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetTilesetTileCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTilesetTileCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_TILESET_INDEX
@@ -13651,7 +13376,7 @@ VMValue Scene_GetTilesetTileCount(int argCount, VMValue* args, Uint32 threadID) 
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetTilesetFirstTileID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTilesetFirstTileID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_TILESET_INDEX
@@ -13664,7 +13389,7 @@ VMValue Scene_GetTilesetFirstTileID(int argCount, VMValue* args, Uint32 threadID
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetTilesetPaletteIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTilesetPaletteIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_TILESET_INDEX
@@ -13676,7 +13401,7 @@ VMValue Scene_GetTilesetPaletteIndex(int argCount, VMValue* args, Uint32 threadI
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetTileWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::TileWidth);
 }
@@ -13686,7 +13411,7 @@ VMValue Scene_GetTileWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetTileHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::TileHeight);
 }
@@ -13699,7 +13424,7 @@ VMValue Scene_GetTileHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetTileID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int layerIdx = GET_ARG(0, GetInteger);
 	int x = (int)GET_ARG(1, GetDecimal);
@@ -13724,7 +13449,7 @@ VMValue Scene_GetTileID(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the tile's horizontally flipped.
  * \ns Scene
  */
-VMValue Scene_GetTileFlipX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileFlipX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int layerIdx = GET_ARG(0, GetInteger);
 	int x = (int)GET_ARG(1, GetDecimal);
@@ -13749,7 +13474,7 @@ VMValue Scene_GetTileFlipX(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the tile's vertically flipped.
  * \ns Scene
  */
-VMValue Scene_GetTileFlipY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileFlipY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int layerIdx = GET_ARG(0, GetInteger);
 	int x = (int)GET_ARG(1, GetDecimal);
@@ -13771,7 +13496,7 @@ VMValue Scene_GetTileFlipY(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetDrawGroupCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetDrawGroupCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::PriorityPerLayer);
 }
@@ -13782,7 +13507,7 @@ VMValue Scene_GetDrawGroupCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_GetDrawGroupEntityDepthSorting(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetDrawGroupEntityDepthSorting(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int drawGroup = GET_ARG(0, GetInteger);
 	if (drawGroup < 0 || drawGroup >= MAX_PRIORITY_PER_LAYER) {
@@ -13798,9 +13523,9 @@ VMValue Scene_GetDrawGroupEntityDepthSorting(int argCount, VMValue* args, Uint32
  * \return string Returns a string value.
  * \ns Scene
  */
-VMValue Scene_GetCurrentFolder(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetCurrentFolder(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Scene::CurrentFolder);
+	return ReturnString(thread, Scene::CurrentFolder);
 }
 /***
  * Scene.GetCurrentID
@@ -13808,9 +13533,9 @@ VMValue Scene_GetCurrentFolder(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Scene
  */
-VMValue Scene_GetCurrentID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetCurrentID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Scene::CurrentID);
+	return ReturnString(thread, Scene::CurrentID);
 }
 /***
  * Scene.GetCurrentResourceFolder
@@ -13818,9 +13543,9 @@ VMValue Scene_GetCurrentID(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Scene
  */
-VMValue Scene_GetCurrentResourceFolder(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetCurrentResourceFolder(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Scene::CurrentResourceFolder);
+	return ReturnString(thread, Scene::CurrentResourceFolder);
 }
 /***
  * Scene.GetCurrentCategory
@@ -13828,9 +13553,9 @@ VMValue Scene_GetCurrentResourceFolder(int argCount, VMValue* args, Uint32 threa
  * \return string Returns a string value.
  * \ns Scene
  */
-VMValue Scene_GetCurrentCategory(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetCurrentCategory(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return ReturnString(Scene::CurrentCategory);
+	return ReturnString(thread, Scene::CurrentCategory);
 }
 /***
  * Scene.GetDebugMode
@@ -13838,7 +13563,7 @@ VMValue Scene_GetCurrentCategory(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Scene
  */
-VMValue Scene_GetDebugMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetDebugMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::DebugMode);
 }
@@ -13848,7 +13573,7 @@ VMValue Scene_GetDebugMode(int argCount, VMValue* args, Uint32 threadID) {
  * \return Entity Returns the first active instance in the scene, or `null` if there are no instances in the scene.
  * \ns Scene
  */
-VMValue Scene_GetFirstInstance(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetFirstInstance(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 
 	ScriptEntity* object = (ScriptEntity*)Scene::ObjectFirst;
@@ -13864,7 +13589,7 @@ VMValue Scene_GetFirstInstance(int argCount, VMValue* args, Uint32 threadID) {
  * \return Entity Returns the last active instance in the scene, or `null` if there are no instances in the scene.
  * \ns Scene
  */
-VMValue Scene_GetLastInstance(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetLastInstance(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 
 	ScriptEntity* object = (ScriptEntity*)Scene::ObjectLast;
@@ -13880,7 +13605,7 @@ VMValue Scene_GetLastInstance(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns how many reserved slot IDs are being used.
  * \ns Scene
  */
-VMValue Scene_GetReservedSlotIDs(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetReservedSlotIDs(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::ReservedSlotIDs);
 }
@@ -13890,7 +13615,7 @@ VMValue Scene_GetReservedSlotIDs(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the amount of instances in the scene.
  * \ns Scene
  */
-VMValue Scene_GetInstanceCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetInstanceCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::ObjectCount);
 }
@@ -13900,7 +13625,7 @@ VMValue Scene_GetInstanceCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the amount of instances in the scene.
  * \ns Scene
  */
-VMValue Scene_GetStaticInstanceCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetStaticInstanceCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::StaticObjectCount);
 }
@@ -13910,7 +13635,7 @@ VMValue Scene_GetStaticInstanceCount(int argCount, VMValue* args, Uint32 threadI
  * \return integer Returns the amount of instances in the scene.
  * \ns Scene
  */
-VMValue Scene_GetDynamicInstanceCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetDynamicInstanceCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::DynamicObjectCount);
 }
@@ -13920,7 +13645,7 @@ VMValue Scene_GetDynamicInstanceCount(int argCount, VMValue* args, Uint32 thread
  * \return integer Returns 0 if tile animation is disabled, 1 if it's enabled, and 2 if tiles animate even if the scene is paused.
  * \ns Scene
  */
-VMValue Scene_GetTileAnimationEnabled(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileAnimationEnabled(int argCount, VMValue* args, VMThread* thread) {
 	return INTEGER_VAL((int)Scene::TileAnimationEnabled);
 }
 /***
@@ -13930,7 +13655,7 @@ VMValue Scene_GetTileAnimationEnabled(int argCount, VMValue* args, Uint32 thread
  * \return array Returns an array of tile IDs.
  * \ns Scene
  */
-VMValue Scene_GetTileAnimSequence(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileAnimSequence(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int tileID = GET_ARG(0, GetInteger);
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size()) {
@@ -13944,17 +13669,16 @@ VMValue Scene_GetTileAnimSequence(int argCount, VMValue* args, Uint32 threadID) 
 		return NULL_VAL;
 	}
 
-	if (ScriptManager::Lock()) {
-		ObjArray* array = NewArray();
-		ISprite* tileSprite = animator->Sprite;
+	if (thread->Manager->Lock()) {
+		ObjArray* array = thread->Manager->NewArray();
 		Animation* animation = animator->GetCurrentAnimation();
-		for (int i = 0; i < animation->Frames.size(); i++) {
+		for (size_t i = 0; i < animation->Frames.size(); i++) {
 			int x = animation->Frames[i].X / tileset->TileWidth;
 			int y = animation->Frames[i].Y / tileset->TileHeight;
-			int tileID = ((y * tileset->NumCols) + x) + tileset->StartTile;
-			array->Values->push_back(INTEGER_VAL(tileID));
+			int id = ((y * tileset->NumCols) + x) + tileset->StartTile;
+			array->Values->push_back(INTEGER_VAL(id));
 		}
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(array);
 	}
 
@@ -13967,7 +13691,7 @@ VMValue Scene_GetTileAnimSequence(int argCount, VMValue* args, Uint32 threadID) 
  * \return array Returns an array of frame durations.
  * \ns Scene
  */
-VMValue Scene_GetTileAnimSequenceDurations(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileAnimSequenceDurations(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int tileID = GET_ARG(0, GetInteger);
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size()) {
@@ -13980,14 +13704,13 @@ VMValue Scene_GetTileAnimSequenceDurations(int argCount, VMValue* args, Uint32 t
 		return NULL_VAL;
 	}
 
-	if (ScriptManager::Lock()) {
-		ObjArray* array = NewArray();
-		ISprite* tileSprite = animator->Sprite;
+	if (thread->Manager->Lock()) {
+		ObjArray* array = thread->Manager->NewArray();
 		Animation* animation = animator->GetCurrentAnimation();
-		for (int i = 0; i < animation->Frames.size(); i++) {
+		for (size_t i = 0; i < animation->Frames.size(); i++) {
 			array->Values->push_back(INTEGER_VAL(animation->Frames[i].Duration));
 		}
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(array);
 	}
 
@@ -14000,7 +13723,7 @@ VMValue Scene_GetTileAnimSequenceDurations(int argCount, VMValue* args, Uint32 t
  * \return boolean Whether the animation is paused.
  * \ns Scene
  */
-VMValue Scene_GetTileAnimSequencePaused(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileAnimSequencePaused(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int tileID = GET_ARG(0, GetInteger);
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size()) {
@@ -14021,7 +13744,7 @@ VMValue Scene_GetTileAnimSequencePaused(int argCount, VMValue* args, Uint32 thre
  * \return decimal The frame speed.
  * \ns Scene
  */
-VMValue Scene_GetTileAnimSequenceSpeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileAnimSequenceSpeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int tileID = GET_ARG(0, GetInteger);
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size()) {
@@ -14042,7 +13765,7 @@ VMValue Scene_GetTileAnimSequenceSpeed(int argCount, VMValue* args, Uint32 threa
  * \return integer The frame index.
  * \ns Scene
  */
-VMValue Scene_GetTileAnimSequenceFrame(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileAnimSequenceFrame(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int tileID = GET_ARG(0, GetInteger);
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size()) {
@@ -14062,7 +13785,7 @@ VMValue Scene_GetTileAnimSequenceFrame(int argCount, VMValue* args, Uint32 threa
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_IsCurrentEntryValid(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_IsCurrentEntryValid(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (SceneInfo::IsEntryValid(Scene::ActiveCategory, Scene::CurrentSceneInList)) {
 		return INTEGER_VAL(true);
@@ -14076,7 +13799,7 @@ VMValue Scene_IsCurrentEntryValid(int argCount, VMValue* args, Uint32 threadID) 
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_IsUsingFolder(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_IsUsingFolder(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	const char* checkFolder = GET_ARG(0, GetString);
@@ -14099,7 +13822,7 @@ VMValue Scene_IsUsingFolder(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_IsUsingID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_IsUsingID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	const char* checkID = GET_ARG(0, GetString);
@@ -14121,7 +13844,7 @@ VMValue Scene_IsUsingID(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_IsPaused(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_IsPaused(int argCount, VMValue* args, VMThread* thread) {
 	return INTEGER_VAL((int)Scene::Paused);
 }
 /***
@@ -14130,7 +13853,7 @@ VMValue Scene_IsPaused(int argCount, VMValue* args, Uint32 threadID) {
  * \param amount (integer): How many reserved slot IDs to use.
  * \ns Scene
  */
-VMValue Scene_SetReservedSlotIDs(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetReservedSlotIDs(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Scene::ReservedSlotIDs = GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -14140,7 +13863,7 @@ VMValue Scene_SetReservedSlotIDs(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Sets whether Debug Mode has been turned on in the current scene.
  * \ns Scene
  */
-VMValue Scene_SetDebugMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetDebugMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Scene::DebugMode = GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -14158,7 +13881,7 @@ VMValue Scene_SetDebugMode(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt collisionMaskB (integer): Collision mask to use for the tile on Plane B. (0: No collision, 1: Top-side collision only, 2: Left-right-bottom-side collision only, 3: All-side collision)
  * \ns Scene
  */
-VMValue Scene_SetTile(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(6);
 	int layerIdx = GET_ARG(0, GetInteger);
 	int x = (int)GET_ARG(1, GetDecimal);
@@ -14195,7 +13918,7 @@ VMValue Scene_SetTile(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Scene
  */
-VMValue Scene_SetTileCollisionSides(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileCollisionSides(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	int layerIdx = GET_ARG(0, GetInteger);
 	int x = (int)GET_ARG(1, GetDecimal);
@@ -14227,7 +13950,7 @@ VMValue Scene_SetTileCollisionSides(int argCount, VMValue* args, Uint32 threadID
  * \param isPaused (boolean): Whether the scene is paused.
  * \ns Scene
  */
-VMValue Scene_SetPaused(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetPaused(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Scene::Paused = GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -14245,7 +13968,7 @@ VMValue Scene_SetPaused(int argCount, VMValue* args, Uint32 threadID) {
  * \param countY (integer): Number of tiles to copy vertically.
  * \ns Scene
  */
-VMValue Scene_CopyTiles(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_CopyTiles(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(8);
 	int dstLayerID = GET_ARG(0, GetInteger);
 	int dstStartX = GET_ARG(1, GetInteger);
@@ -14301,7 +14024,7 @@ VMValue Scene_CopyTiles(int argCount, VMValue* args, Uint32 threadID) {
  * \param isEnabled (integer): 0 disables tile animation, 1 enables it, and 2 makes tiles animate even if the scene is paused.
  * \ns Scene
  */
-VMValue Scene_SetTileAnimationEnabled(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileAnimationEnabled(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Scene::TileAnimationEnabled = GET_ARG(0, GetInteger);
 	return NULL_VAL;
@@ -14314,7 +14037,7 @@ VMValue Scene_SetTileAnimationEnabled(int argCount, VMValue* args, Uint32 thread
  * \paramOpt frameDurations (array): Frame duration list.
  * \ns Scene
  */
-VMValue Scene_SetTileAnimSequence(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileAnimSequence(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 
 	int tileID = GET_ARG(0, GetInteger);
@@ -14382,7 +14105,7 @@ VMValue Scene_SetTileAnimSequence(int argCount, VMValue* args, Uint32 threadID) 
  * \param animationIndex (integer): Animation index in sprite.
  * \ns Scene
  */
-VMValue Scene_SetTileAnimSequenceFromSprite(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileAnimSequenceFromSprite(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	int tileID = GET_ARG(0, GetInteger);
@@ -14412,7 +14135,7 @@ VMValue Scene_SetTileAnimSequenceFromSprite(int argCount, VMValue* args, Uint32 
  * \param isPaused (boolean): Whether the animation is paused.
  * \ns Scene
  */
-VMValue Scene_SetTileAnimSequencePaused(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileAnimSequencePaused(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	bool isPaused = GET_ARG(1, GetInteger);
@@ -14434,7 +14157,7 @@ VMValue Scene_SetTileAnimSequencePaused(int argCount, VMValue* args, Uint32 thre
  * \param speed (decimal): The frame speed.
  * \ns Scene
  */
-VMValue Scene_SetTileAnimSequenceSpeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileAnimSequenceSpeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	float speed = GET_ARG(1, GetDecimal);
@@ -14459,7 +14182,7 @@ VMValue Scene_SetTileAnimSequenceSpeed(int argCount, VMValue* args, Uint32 threa
  * \param index (integer): The frame index.
  * \ns Scene
  */
-VMValue Scene_SetTileAnimSequenceFrame(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileAnimSequenceFrame(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	int frameIndex = GET_ARG(1, GetInteger);
@@ -14482,7 +14205,7 @@ VMValue Scene_SetTileAnimSequenceFrame(int argCount, VMValue* args, Uint32 threa
  * \param paletteIndex (integer): The palette index.
  * \ns Scene
  */
-VMValue Scene_SetTilesetPaletteIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTilesetPaletteIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int palIndex = GET_ARG(1, GetInteger);
@@ -14500,7 +14223,7 @@ VMValue Scene_SetTilesetPaletteIndex(int argCount, VMValue* args, Uint32 threadI
  * \paramOpt viewIndex (integer): Sets the visibility in only this view. Without this parameter, the visibility is set for every view and per-view overrides are cleared.
  * \ns Scene
  */
-VMValue Scene_SetLayerVisible(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerVisible(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int visible = GET_ARG(1, GetInteger);
@@ -14525,7 +14248,7 @@ VMValue Scene_SetLayerVisible(int argCount, VMValue* args, Uint32 threadID) {
  * \param isVisible (boolean): Whether the layer can be collided with.
  * \ns Scene
  */
-VMValue Scene_SetLayerCollidable(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerCollidable(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int visible = GET_ARG(1, GetInteger);
@@ -14543,7 +14266,7 @@ VMValue Scene_SetLayerCollidable(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Do not use this.
  * \ns Scene
  */
-VMValue Scene_SetLayerInternalSize(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerInternalSize(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int index = GET_ARG(0, GetInteger);
 	int w = GET_ARG(1, GetInteger);
@@ -14565,7 +14288,7 @@ VMValue Scene_SetLayerInternalSize(int argCount, VMValue* args, Uint32 threadID)
  * \param offsetY (number): Offset Y position.
  * \ns Scene
  */
-VMValue Scene_SetLayerOffsetPosition(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerOffsetPosition(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int index = GET_ARG(0, GetInteger);
 	float offsetX = GET_ARG(1, GetDecimal);
@@ -14582,7 +14305,7 @@ VMValue Scene_SetLayerOffsetPosition(int argCount, VMValue* args, Uint32 threadI
  * \param offsetX (number): Offset X position.
  * \ns Scene
  */
-VMValue Scene_SetLayerOffsetX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerOffsetX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float offsetX = GET_ARG(1, GetDecimal);
@@ -14597,7 +14320,7 @@ VMValue Scene_SetLayerOffsetX(int argCount, VMValue* args, Uint32 threadID) {
  * \param offsetY (number): Offset Y position.
  * \ns Scene
  */
-VMValue Scene_SetLayerOffsetY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerOffsetY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float offsetY = GET_ARG(1, GetDecimal);
@@ -14613,7 +14336,7 @@ VMValue Scene_SetLayerOffsetY(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt viewIndex (integer): Sets the draw group in only this view. Without this parameter, the draw group is set for every view and per-view overrides are cleared.
  * \ns Scene
  */
-VMValue Scene_SetLayerDrawGroup(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerDrawGroup(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int drawGroup = GET_ARG(1, GetInteger);
@@ -14643,7 +14366,7 @@ VMValue Scene_SetLayerDrawGroup(int argCount, VMValue* args, Uint32 threadID) {
  * \param drawBehavior (<ref DrawBehavior_*>): The draw behavior.
  * \ns Scene
  */
-VMValue Scene_SetLayerDrawBehavior(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerDrawBehavior(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int drawBehavior = GET_ARG(1, GetInteger);
@@ -14658,7 +14381,7 @@ VMValue Scene_SetLayerDrawBehavior(int argCount, VMValue* args, Uint32 threadID)
  * \param doesRepeat (boolean): Whether the layer repeats.
  * \ns Scene
  */
-VMValue Scene_SetLayerRepeat(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerRepeat(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	bool doesRepeat = !!GET_ARG(1, GetInteger);
@@ -14680,7 +14403,7 @@ VMValue Scene_SetLayerRepeat(int argCount, VMValue* args, Uint32 threadID) {
  * \param doesRepeat (boolean): Whether the layer repeats horizontally.
  * \ns Scene
  */
-VMValue Scene_SetLayerHorizontalRepeat(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerHorizontalRepeat(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	bool doesRepeat = !!GET_ARG(1, GetInteger);
@@ -14700,7 +14423,7 @@ VMValue Scene_SetLayerHorizontalRepeat(int argCount, VMValue* args, Uint32 threa
  * \param doesRepeat (boolean): Whether the layer repeats vertically.
  * \ns Scene
  */
-VMValue Scene_SetLayerVerticalRepeat(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerVerticalRepeat(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	bool doesRepeat = !!GET_ARG(1, GetInteger);
@@ -14720,7 +14443,7 @@ VMValue Scene_SetLayerVerticalRepeat(int argCount, VMValue* args, Uint32 threadI
  * \deprecated
  * \ns Scene
  */
-VMValue Scene_SetDrawGroupCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetDrawGroupCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int count = GET_ARG(0, GetInteger);
 	if (count < 1) {
@@ -14742,7 +14465,7 @@ VMValue Scene_SetDrawGroupCount(int argCount, VMValue* args, Uint32 threadID) {
  * \param useEntityDepth (boolean): Whether to sort objects by depth.
  * \ns Scene
  */
-VMValue Scene_SetDrawGroupEntityDepthSorting(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetDrawGroupEntityDepthSorting(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int drawGroup = GET_ARG(0, GetInteger);
 	bool useEntityDepth = !!GET_ARG(1, GetInteger);
@@ -14765,7 +14488,7 @@ VMValue Scene_SetDrawGroupEntityDepthSorting(int argCount, VMValue* args, Uint32
  * \paramOpt blendMode (<ref BlendMode_*>): The desired blend mode.
  * \ns Scene
  */
-VMValue Scene_SetLayerBlend(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerBlend(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -14780,7 +14503,7 @@ VMValue Scene_SetLayerBlend(int argCount, VMValue* args, Uint32 threadID) {
  * \param opacity (decimal): Opacity from 0.0 to 1.0.
  * \ns Scene
  */
-VMValue Scene_SetLayerOpacity(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerOpacity(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float opacity = GET_ARG(1, GetDecimal);
@@ -14801,7 +14524,7 @@ VMValue Scene_SetLayerOpacity(int argCount, VMValue* args, Uint32 threadID) {
  * \param shader (Shader): The shader, or `null` to unset the shader.
  * \ns Scene
  */
-VMValue Scene_SetLayerShader(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerShader(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	ObjShader* objShader = GET_ARG(1, GetShader);
@@ -14824,7 +14547,7 @@ VMValue Scene_SetLayerShader(int argCount, VMValue* args, Uint32 threadID) {
 
 		Scene::Layers[index]->CurrentShader = shader;
 	} catch (const std::runtime_error& error) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -14837,7 +14560,7 @@ VMValue Scene_SetLayerShader(int argCount, VMValue* args, Uint32 threadID) {
  * \param usePaletteIndexLines (boolean): Whether the layer is using the global palette index table.
  * \ns Scene
  */
-VMValue Scene_SetLayerUsePaletteIndexLines(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerUsePaletteIndexLines(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int usePaletteIndexLines = !!GET_ARG(1, GetInteger);
@@ -14854,7 +14577,7 @@ VMValue Scene_SetLayerUsePaletteIndexLines(int argCount, VMValue* args, Uint32 t
  * \deprecated Use <ref Scene.SetLayerVerticalParallaxFactor> and <ref Scene.SetLayerVerticalConstantScroll> instead.
  * \ns Scene
  */
-VMValue Scene_SetLayerScroll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerScroll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int index = GET_ARG(0, GetInteger);
 	float relative = GET_ARG(1, GetDecimal);
@@ -14871,7 +14594,7 @@ VMValue Scene_SetLayerScroll(int argCount, VMValue* args, Uint32 threadID) {
  * \param scrollFactor (decimal): How much to move the layer horizontally relative to the camera. (0.0 = no movement, 1.0 = moves opposite to speed of camera, 2.0 = moves twice the speed opposite to camera)
  * \ns Scene
  */
-VMValue Scene_SetLayerHorizontalParallaxFactor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerHorizontalParallaxFactor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float scrollFactor = GET_ARG(1, GetDecimal);
@@ -14886,7 +14609,7 @@ VMValue Scene_SetLayerHorizontalParallaxFactor(int argCount, VMValue* args, Uint
  * \param scrollFactor (decimal): How much to move the layer vertically relative to the camera. (0.0 = no movement, 1.0 = moves opposite to speed of camera, 2.0 = moves twice the speed opposite to camera)
  * \ns Scene
  */
-VMValue Scene_SetLayerVerticalParallaxFactor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerVerticalParallaxFactor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float scrollFactor = GET_ARG(1, GetDecimal);
@@ -14901,7 +14624,7 @@ VMValue Scene_SetLayerVerticalParallaxFactor(int argCount, VMValue* args, Uint32
  * \param constant (decimal): How many pixels to move the layer horizontally per frame.
  * \ns Scene
  */
-VMValue Scene_SetLayerHorizontalConstantScroll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerHorizontalConstantScroll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float constant = GET_ARG(1, GetDecimal);
@@ -14916,7 +14639,7 @@ VMValue Scene_SetLayerHorizontalConstantScroll(int argCount, VMValue* args, Uint
  * \param constant (decimal): How many pixels to move the layer vertically per frame.
  * \ns Scene
  */
-VMValue Scene_SetLayerVerticalConstantScroll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerVerticalConstantScroll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	float constant = GET_ARG(1, GetDecimal);
@@ -14932,7 +14655,7 @@ VMValue Scene_SetLayerVerticalConstantScroll(int argCount, VMValue* args, Uint32
  * \param offset (number): The new offset.
  * \ns Scene
  */
-VMValue Scene_SetLayerScrollInfoOffset(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerScrollInfoOffset(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int index = GET_ARG(0, GetInteger);
 	int scrollIndex = GET_ARG(1, GetInteger);
@@ -14956,7 +14679,7 @@ VMValue Scene_SetLayerScrollInfoOffset(int argCount, VMValue* args, Uint32 threa
  * \param parallax (number): The new relative parallax factor.
  * \ns Scene
  */
-VMValue Scene_SetLayerScrollInfoParallaxFactor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerScrollInfoParallaxFactor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int index = GET_ARG(0, GetInteger);
 	int scrollIndex = GET_ARG(1, GetInteger);
@@ -14980,7 +14703,7 @@ VMValue Scene_SetLayerScrollInfoParallaxFactor(int argCount, VMValue* args, Uint
  * \param constant (number): The new constant parallax factor.
  * \ns Scene
  */
-VMValue Scene_SetLayerScrollInfoConstantScroll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerScrollInfoConstantScroll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int index = GET_ARG(0, GetInteger);
 	int scrollIndex = GET_ARG(1, GetInteger);
@@ -15004,7 +14727,7 @@ VMValue Scene_SetLayerScrollInfoConstantScroll(int argCount, VMValue* args, Uint
  * \param canDeform (boolean): Whether the group can deform.
  * \ns Scene
  */
-VMValue Scene_SetLayerScrollInfoCanDeform(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerScrollInfoCanDeform(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int index = GET_ARG(0, GetInteger);
 	int scrollIndex = GET_ARG(1, GetInteger);
@@ -15035,7 +14758,7 @@ std::vector<BufferedScrollInfo> BufferedScrollInfos;
  * \param layerIndex (integer): Index of layer.
  * \ns Scene
  */
-VMValue Scene_SetLayerSetParallaxLinesBegin(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerSetParallaxLinesBegin(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -15045,7 +14768,12 @@ VMValue Scene_SetLayerSetParallaxLinesBegin(int argCount, VMValue* args, Uint32 
 		Memory::Free(BufferedScrollLines);
 	}
 	TileLayer* layer = (TileLayer*)Scene::Layers[index];
-	BufferedScrollLinesMax = layer->HeightData * Scene::TileWidth;
+	if (layer->WidthData > layer->HeightData) {
+		BufferedScrollLinesMax = layer->WidthData * Scene::TileWidth;
+	}
+	else {
+		BufferedScrollLinesMax = layer->HeightData * Scene::TileHeight;
+	}
 	BufferedScrollLines = (Uint8*)Memory::Malloc(BufferedScrollLinesMax);
 	BufferedScrollSetupLayer = index;
 	BufferedScrollInfos.clear();
@@ -15061,7 +14789,7 @@ VMValue Scene_SetLayerSetParallaxLinesBegin(int argCount, VMValue* args, Uint32 
  * \param canDeform (boolean): Whether the parallax lines can be deformed.
  * \ns Scene
  */
-VMValue Scene_SetLayerSetParallaxLines(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerSetParallaxLines(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	int lineStart = GET_ARG(0, GetInteger);
 	int lineEnd = GET_ARG(1, GetInteger);
@@ -15107,7 +14835,7 @@ VMValue Scene_SetLayerSetParallaxLines(int argCount, VMValue* args, Uint32 threa
  * \desc Ends setup for changing the parallax lines and submits the changes.
  * \ns Scene
  */
-VMValue Scene_SetLayerSetParallaxLinesEnd(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerSetParallaxLinesEnd(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (!BufferedScrollLines) {
 		THROW_ERROR("Did not start scroll line setup before ending.");
@@ -15125,7 +14853,8 @@ VMValue Scene_SetLayerSetParallaxLinesEnd(int argCount, VMValue* args, Uint32 th
 
 	layer->ScrollInfoCount = (int)BufferedScrollInfos.size();
 	layer->ScrollInfos =
-		(ScrollingInfo*)Memory::Malloc(layer->ScrollInfoCount * sizeof(ScrollingInfo));
+		(ScrollingInfo*)Memory::TrackedMalloc("Scene_SetLayerSetParallaxLinesEnd.layer.ScrollInfos",
+		layer->ScrollInfoCount * sizeof(ScrollingInfo));
 	for (int g = 0; g < layer->ScrollInfoCount; g++) {
 		layer->ScrollInfos[g].RelativeParallax = BufferedScrollInfos[g].relative;
 		layer->ScrollInfos[g].ConstantParallax = BufferedScrollInfos[g].constant;
@@ -15133,13 +14862,8 @@ VMValue Scene_SetLayerSetParallaxLinesEnd(int argCount, VMValue* args, Uint32 th
 		layer->ScrollInfos[g].Offset = 0.0f;
 	}
 
-	int length16 = layer->HeightData * 16;
-	if (layer->WidthData > layer->HeightData) {
-		length16 = layer->WidthData * 16;
-	}
-
 	layer->UsingScrollIndexes = true;
-	layer->ScrollIndexes = (Uint8*)Memory::Calloc(length16, sizeof(Uint8));
+	layer->ScrollIndexes = (Uint8*)Memory::TrackedCalloc("SceneLayer.ScrollIndexes", BufferedScrollLinesMax, sizeof(Uint8));
 	memcpy(layer->ScrollIndexes, BufferedScrollLines, BufferedScrollLinesMax);
 
 	// Cleanup
@@ -15157,7 +14881,7 @@ VMValue Scene_SetLayerSetParallaxLinesEnd(int argCount, VMValue* args, Uint32 th
  * \param deformB (number): Deform value below the Deform Split Line.
  * \ns Scene
  */
-VMValue Scene_SetLayerTileDeforms(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerTileDeforms(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int index = GET_ARG(0, GetInteger);
 	int lineIndex = GET_ARG(1, GetInteger);
@@ -15182,7 +14906,7 @@ VMValue Scene_SetLayerTileDeforms(int argCount, VMValue* args, Uint32 threadID) 
  * \param deformPosition (number): The position on screen where the Deform Split Line should be. (Y when horizontal parallax, X when vertical.)
  * \ns Scene
  */
-VMValue Scene_SetLayerTileDeformSplitLine(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerTileDeformSplitLine(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int deformPosition = (int)GET_ARG(1, GetDecimal);
@@ -15201,7 +14925,7 @@ VMValue Scene_SetLayerTileDeformSplitLine(int argCount, VMValue* args, Uint32 th
  * \param deformBOffset (number): Offset for the deforms below the Deform Split Line.
  * \ns Scene
  */
-VMValue Scene_SetLayerTileDeformOffsets(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerTileDeformOffsets(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int index = GET_ARG(0, GetInteger);
 	int deformAOffset = (int)GET_ARG(1, GetDecimal);
@@ -15221,7 +14945,7 @@ VMValue Scene_SetLayerTileDeformOffsets(int argCount, VMValue* args, Uint32 thre
  * \param deformA (number): Deform value above the Deform Split Line.
  * \ns Scene
  */
-VMValue Scene_SetLayerDeformOffsetA(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerDeformOffsetA(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int deformA = (int)GET_ARG(1, GetDecimal);
@@ -15239,7 +14963,7 @@ VMValue Scene_SetLayerDeformOffsetA(int argCount, VMValue* args, Uint32 threadID
  * \param deformA (number): Deform value below the Deform Split Line.
  * \ns Scene
  */
-VMValue Scene_SetLayerDeformOffsetB(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerDeformOffsetB(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	int deformB = (int)GET_ARG(1, GetDecimal);
@@ -15257,7 +14981,7 @@ VMValue Scene_SetLayerDeformOffsetB(int argCount, VMValue* args, Uint32 threadID
  * \param function (function): Function to be used before tile drawing for generating scanlines. (Use `null` to reset functionality.)
  * \ns Scene
  */
-VMValue Scene_SetLayerCustomScanlineFunction(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerCustomScanlineFunction(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
@@ -15286,7 +15010,7 @@ VMValue Scene_SetLayerCustomScanlineFunction(int argCount, VMValue* args, Uint32
  * \paramOpt maxVertCells (number):
  * \ns Scene
  */
-VMValue Scene_SetTileScanline(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileScanline(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(5);
 	int scanlineIndex = GET_ARG(0, GetInteger);
 
@@ -15320,7 +15044,7 @@ VMValue Scene_SetTileScanline(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the source X position.
  * \ns Scene
  */
-VMValue Scene_GetTileScanlineSrcX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileScanlineSrcX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int scanlineIndex = GET_ARG(0, GetInteger);
 	if (scanlineIndex < 0 || scanlineIndex >= MAX_FRAMEBUFFER_HEIGHT) {
@@ -15336,7 +15060,7 @@ VMValue Scene_GetTileScanlineSrcX(int argCount, VMValue* args, Uint32 threadID) 
  * \return decimal Returns the source Y position.
  * \ns Scene
  */
-VMValue Scene_GetTileScanlineSrcY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_GetTileScanlineSrcY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int scanlineIndex = GET_ARG(0, GetInteger);
 	if (scanlineIndex < 0 || scanlineIndex >= MAX_FRAMEBUFFER_HEIGHT) {
@@ -15352,11 +15076,11 @@ VMValue Scene_GetTileScanlineSrcY(int argCount, VMValue* args, Uint32 threadID) 
  * \param function (function): Function to call to render the layer. (Use `null` to reset functionality.)
  * \ns Scene
  */
-VMValue Scene_SetLayerCustomRenderFunction(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetLayerCustomRenderFunction(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	CHECK_SCENE_LAYER_INDEX(index);
-	if (args[0].Type == VAL_NULL) {
+	if (args[1].Type == VAL_NULL) {
 		Scene::Layers[index]->UsingCustomRenderFunction = false;
 	}
 	else {
@@ -15373,7 +15097,7 @@ VMValue Scene_SetLayerCustomRenderFunction(int argCount, VMValue* args, Uint32 t
  * \param enableViewRender (boolean): Whether entities can render on the specified view.
  * \ns Scene
  */
-VMValue Scene_SetObjectViewRender(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetObjectViewRender(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	int enabled = !!GET_ARG(1, GetDecimal);
@@ -15396,7 +15120,7 @@ VMValue Scene_SetObjectViewRender(int argCount, VMValue* args, Uint32 threadID) 
  * \param enableViewRender (boolean): Whether tiles can render on the specified view.
  * \ns Scene
  */
-VMValue Scene_SetTileViewRender(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene_SetTileViewRender(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	int enabled = !!GET_ARG(1, GetDecimal);
@@ -15423,7 +15147,7 @@ VMValue Scene_SetTileViewRender(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns SceneList
  */
-VMValue SceneList_Get(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_Get(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	int categoryID = -1;
@@ -15449,7 +15173,7 @@ VMValue SceneList_Get(int argCount, VMValue* args, Uint32 threadID) {
 		}
 	}
 
-	return ReturnString(SceneInfo::GetFilename(categoryID, entryID));
+	return ReturnString(thread, SceneInfo::GetFilename(categoryID, entryID));
 }
 /***
  * SceneList.GetEntryID
@@ -15459,7 +15183,7 @@ VMValue SceneList_Get(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the entry ID, or `-1` if not found.
  * \ns SceneList
  */
-VMValue SceneList_GetEntryID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_GetEntryID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* categoryName = GET_ARG(0, GetString);
 	char* entryName = GET_ARG(1, GetString);
@@ -15476,7 +15200,7 @@ VMValue SceneList_GetEntryID(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the category ID, or `-1` if not found.
  * \ns SceneList
  */
-VMValue SceneList_GetCategoryID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_GetCategoryID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* categoryName = GET_ARG(0, GetString);
 	int categoryID = SceneInfo::GetCategoryID(categoryName);
@@ -15490,7 +15214,7 @@ VMValue SceneList_GetCategoryID(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns the entry name.
  * \ns SceneList
  */
-VMValue SceneList_GetEntryName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_GetEntryName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	int categoryID = -1;
@@ -15508,7 +15232,7 @@ VMValue SceneList_GetEntryName(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	std::string name = SceneInfo::GetName(categoryID, entryID);
-	return ReturnString(name);
+	return ReturnString(thread, name);
 }
 /***
  * SceneList.GetCategoryName
@@ -15517,13 +15241,13 @@ VMValue SceneList_GetEntryName(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns the category name, or `-1` if not valid.
  * \ns SceneList
  */
-VMValue SceneList_GetCategoryName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_GetCategoryName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int categoryID = GET_ARG(0, GetInteger);
 	if (!SceneInfo::IsCategoryValid(categoryID)) {
 		return NULL_VAL;
 	}
-	return ReturnString(SceneInfo::Categories[categoryID].Name);
+	return ReturnString(thread, SceneInfo::Categories[categoryID].Name);
 }
 /***
  * SceneList.GetEntryProperty
@@ -15534,7 +15258,7 @@ VMValue SceneList_GetCategoryName(int argCount, VMValue* args, Uint32 threadID) 
  * \return string Returns a string value, or `null` if the entry has no such property.
  * \ns SceneList
  */
-VMValue SceneList_GetEntryProperty(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_GetEntryProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	int categoryID = -1;
@@ -15567,7 +15291,7 @@ VMValue SceneList_GetEntryProperty(int argCount, VMValue* args, Uint32 threadID)
 		return NULL_VAL;
 	}
 
-	return ReturnString(property);
+	return ReturnString(thread, property);
 }
 /***
  * SceneList.GetCategoryProperty
@@ -15577,7 +15301,7 @@ VMValue SceneList_GetEntryProperty(int argCount, VMValue* args, Uint32 threadID)
  * \return string Returns a string value, or `null` if the category has no such property.
  * \ns SceneList
  */
-VMValue SceneList_GetCategoryProperty(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_GetCategoryProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	int categoryID = -1;
@@ -15599,7 +15323,7 @@ VMValue SceneList_GetCategoryProperty(int argCount, VMValue* args, Uint32 thread
 		return NULL_VAL;
 	}
 
-	return ReturnString(property);
+	return ReturnString(thread, property);
 }
 /***
  * SceneList.HasEntryProperty
@@ -15610,7 +15334,7 @@ VMValue SceneList_GetCategoryProperty(int argCount, VMValue* args, Uint32 thread
  * \return boolean Returns whether the property exists.
  * \ns SceneList
  */
-VMValue SceneList_HasEntryProperty(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_HasEntryProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	int categoryID = -1;
@@ -15647,7 +15371,7 @@ VMValue SceneList_HasEntryProperty(int argCount, VMValue* args, Uint32 threadID)
  * \return boolean Returns whether the property exists.
  * \ns SceneList
  */
-VMValue SceneList_HasCategoryProperty(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_HasCategoryProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	int categoryID = -1;
@@ -15670,7 +15394,7 @@ VMValue SceneList_HasCategoryProperty(int argCount, VMValue* args, Uint32 thread
  * \return integer Returns an integer value.
  * \ns SceneList
  */
-VMValue SceneList_GetCategoryCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_GetCategoryCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL((int)SceneInfo::Categories.size());
 }
@@ -15687,7 +15411,7 @@ VMValue SceneList_GetCategoryCount(int argCount, VMValue* args, Uint32 threadID)
  * \return integer Returns the number of scenes in the category.
  * \ns SceneList
  */
-VMValue SceneList_GetSceneCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SceneList_GetSceneCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(0);
 	if (argCount >= 1) {
 		int categoryID = -1;
@@ -15716,15 +15440,15 @@ VMValue SceneList_GetSceneCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The index of the created 3D scene.
  * \ns Scene3D
  */
-VMValue Scene3D_Create(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_Create(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Uint32 unloadPolicy = GET_ARG(0, GetInteger);
-	Uint32 scene3DIndex = Graphics::CreateScene3D(unloadPolicy);
-	if (scene3DIndex == 0xFFFFFFFF) {
+	int scene3DIndex = Graphics::CreateScene3D(unloadPolicy);
+	if (scene3DIndex == -1) {
 		THROW_ERROR("No more 3D scenes available.");
 		return NULL_VAL;
 	}
-	return INTEGER_VAL((int)scene3DIndex);
+	return INTEGER_VAL(scene3DIndex);
 }
 /***
  * Scene3D.Delete
@@ -15732,9 +15456,9 @@ VMValue Scene3D_Create(int argCount, VMValue* args, Uint32 threadID) {
  * \param scene3DIndex (integer): The index of the 3D scene to delete.
  * \ns Scene3D
  */
-VMValue Scene3D_Delete(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_Delete(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	if (scene3DIndex < 0 || scene3DIndex >= MAX_3D_SCENES) {
 		OUT_OF_RANGE_ERROR("Scene3D", scene3DIndex, 0, MAX_3D_SCENES - 1);
 		return NULL_VAL;
@@ -15749,11 +15473,12 @@ VMValue Scene3D_Delete(int argCount, VMValue* args, Uint32 threadID) {
  * \param drawMode (<ref DrawMode_*>): The type of drawing to use for the vertices in the 3D scene.
  * \ns Scene3D
  */
-VMValue Scene3D_SetDrawMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetDrawMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	Uint32 drawMode = GET_ARG(1, GetInteger);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->DrawMode = drawMode;
 	return NULL_VAL;
 }
@@ -15764,15 +15489,16 @@ VMValue Scene3D_SetDrawMode(int argCount, VMValue* args, Uint32 threadID) {
  * \param cullMode (<ref FaceCull_*>): The type of face culling to use for the vertices in the 3D scene.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFaceCullMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFaceCullMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	int cullMode = GET_ARG(1, GetInteger);
 	GET_SCENE_3D();
 	if (cullMode < (int)FaceCull_None || cullMode > (int)FaceCull_Front) {
 		THROW_ERROR("Invalid face cull mode %d.", cullMode);
 		return NULL_VAL;
 	}
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->FaceCullMode = cullMode;
 	return NULL_VAL;
 }
@@ -15783,11 +15509,12 @@ VMValue Scene3D_SetFaceCullMode(int argCount, VMValue* args, Uint32 threadID) {
  * \param fieldOfView (matrix): The field of view value.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFieldOfView(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFieldOfView(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float fieldOfView = GET_ARG(1, GetDecimal);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->FOV = fieldOfView;
 	return NULL_VAL;
 }
@@ -15798,11 +15525,12 @@ VMValue Scene3D_SetFieldOfView(int argCount, VMValue* args, Uint32 threadID) {
  * \param farClippingPlane (matrix): The far clipping plane value.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFarClippingPlane(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFarClippingPlane(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float farClippingPlane = GET_ARG(1, GetDecimal);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->FarClippingPlane = farClippingPlane;
 	return NULL_VAL;
 }
@@ -15813,11 +15541,12 @@ VMValue Scene3D_SetFarClippingPlane(int argCount, VMValue* args, Uint32 threadID
  * \param farClippingPlane (matrix): The near clipping plane value.
  * \ns Scene3D
  */
-VMValue Scene3D_SetNearClippingPlane(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetNearClippingPlane(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float nearClippingPlane = GET_ARG(1, GetDecimal);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->NearClippingPlane = nearClippingPlane;
 	return NULL_VAL;
 }
@@ -15828,9 +15557,9 @@ VMValue Scene3D_SetNearClippingPlane(int argCount, VMValue* args, Uint32 threadI
  * \param viewMatrix (matrix): The view matrix.
  * \ns Scene3D
  */
-VMValue Scene3D_SetViewMatrix(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetViewMatrix(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	ObjArray* viewMatrix = GET_ARG(1, GetArray);
 
 	Matrix4x4 matrix4x4;
@@ -15840,6 +15569,7 @@ VMValue Scene3D_SetViewMatrix(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetViewMatrix(&matrix4x4);
 	return NULL_VAL;
 }
@@ -15850,12 +15580,13 @@ VMValue Scene3D_SetViewMatrix(int argCount, VMValue* args, Uint32 threadID) {
  * \param projMatrix (matrix): The projection matrix.
  * \ns Scene3D
  */
-VMValue Scene3D_SetCustomProjectionMatrix(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetCustomProjectionMatrix(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	ObjArray* projMatrix;
 	if (IS_NULL(args[1])) {
 		GET_SCENE_3D();
+		Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 		scene3D->SetCustomProjectionMatrix(nullptr);
 		return NULL_VAL;
 	}
@@ -15877,6 +15608,7 @@ VMValue Scene3D_SetCustomProjectionMatrix(int argCount, VMValue* args, Uint32 th
 	}
 
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetCustomProjectionMatrix(&matrix4x4);
 	return NULL_VAL;
 }
@@ -15889,13 +15621,14 @@ VMValue Scene3D_SetCustomProjectionMatrix(int argCount, VMValue* args, Uint32 th
  * \param blue (number): The blue color value, bounded by 0.0 - 1.0.
  * \ns Scene3D
  */
-VMValue Scene3D_SetAmbientLighting(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetAmbientLighting(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float r = Math::Clamp(GET_ARG(1, GetDecimal), 0.0f, 1.0f);
 	float g = Math::Clamp(GET_ARG(2, GetDecimal), 0.0f, 1.0f);
 	float b = Math::Clamp(GET_ARG(3, GetDecimal), 0.0f, 1.0f);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetAmbientLighting(r, g, b);
 	return NULL_VAL;
 }
@@ -15908,13 +15641,14 @@ VMValue Scene3D_SetAmbientLighting(int argCount, VMValue* args, Uint32 threadID)
  * \param blue (number): The blue color value, bounded by 0.0 - 256.0.
  * \ns Scene3D
  */
-VMValue Scene3D_SetDiffuseLighting(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetDiffuseLighting(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float r = Math::Clamp(GET_ARG(1, GetDecimal), 0.0f, 256.0f);
 	float g = Math::Clamp(GET_ARG(2, GetDecimal), 0.0f, 256.0f);
 	float b = Math::Clamp(GET_ARG(3, GetDecimal), 0.0f, 256.0f);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetDiffuseLighting(r, g, b);
 	return NULL_VAL;
 }
@@ -15927,13 +15661,14 @@ VMValue Scene3D_SetDiffuseLighting(int argCount, VMValue* args, Uint32 threadID)
  * \param blue (number): The blue color value, bounded by 0.0 - 256.0.
  * \ns Scene3D
  */
-VMValue Scene3D_SetSpecularLighting(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetSpecularLighting(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float r = Math::Clamp(GET_ARG(1, GetDecimal), 0.0f, 256.0f);
 	float g = Math::Clamp(GET_ARG(2, GetDecimal), 0.0f, 256.0f);
 	float b = Math::Clamp(GET_ARG(3, GetDecimal), 0.0f, 256.0f);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetSpecularLighting(r, g, b);
 	return NULL_VAL;
 }
@@ -15944,15 +15679,16 @@ VMValue Scene3D_SetSpecularLighting(int argCount, VMValue* args, Uint32 threadID
  * \param fogEquation (<ref FogEquation_*>): The fog equation to use.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFogEquation(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFogEquation(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	int fogEquation = GET_ARG(1, GetInteger);
 	GET_SCENE_3D();
 	if (fogEquation < (int)FogEquation_Linear || fogEquation > (int)FogEquation_Exp) {
 		THROW_ERROR("Invalid fog equation %d.", fogEquation);
 		return NULL_VAL;
 	}
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetFogEquation((FogEquation)fogEquation);
 	return NULL_VAL;
 }
@@ -15963,10 +15699,11 @@ VMValue Scene3D_SetFogEquation(int argCount, VMValue* args, Uint32 threadID) {
  * \param start (number): The start value.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFogStart(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFogStart(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetFogStart(GET_ARG(1, GetDecimal));
 	return NULL_VAL;
 }
@@ -15977,10 +15714,11 @@ VMValue Scene3D_SetFogStart(int argCount, VMValue* args, Uint32 threadID) {
  * \param end (number): The end value.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFogEnd(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFogEnd(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetFogEnd(GET_ARG(1, GetDecimal));
 	return NULL_VAL;
 }
@@ -15991,10 +15729,11 @@ VMValue Scene3D_SetFogEnd(int argCount, VMValue* args, Uint32 threadID) {
  * \param density (number): The fog density.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFogDensity(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFogDensity(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetFogDensity(GET_ARG(1, GetDecimal));
 	return NULL_VAL;
 }
@@ -16007,13 +15746,14 @@ VMValue Scene3D_SetFogDensity(int argCount, VMValue* args, Uint32 threadID) {
  * \param blue (number): The blue color value, bounded by 0.0 - 1.0.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFogColor(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFogColor(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float r = Math::Clamp(GET_ARG(1, GetDecimal), 0.0f, 1.0f);
 	float g = Math::Clamp(GET_ARG(2, GetDecimal), 0.0f, 1.0f);
 	float b = Math::Clamp(GET_ARG(3, GetDecimal), 0.0f, 1.0f);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetFogColor(r, g, b);
 	return NULL_VAL;
 }
@@ -16024,11 +15764,12 @@ VMValue Scene3D_SetFogColor(int argCount, VMValue* args, Uint32 threadID) {
  * \param smoothness (number): The smoothness, bounded by 0.0 - 1.0.
  * \ns Scene3D
  */
-VMValue Scene3D_SetFogSmoothness(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetFogSmoothness(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float smoothness = Math::Clamp(GET_ARG(1, GetDecimal), 0.0f, 1.0f);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->SetFogSmoothness(smoothness);
 	return NULL_VAL;
 }
@@ -16039,11 +15780,12 @@ VMValue Scene3D_SetFogSmoothness(int argCount, VMValue* args, Uint32 threadID) {
  * \param pointSize (decimal): The point size.
  * \ns Scene3D
  */
-VMValue Scene3D_SetPointSize(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_SetPointSize(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	float pointSize = !!GET_ARG(1, GetDecimal);
 	GET_SCENE_3D();
+	Scene3D* scene3D = &Graphics::Scene3Ds[scene3DIndex];
 	scene3D->PointSize = pointSize;
 	return NULL_VAL;
 }
@@ -16053,9 +15795,9 @@ VMValue Scene3D_SetPointSize(int argCount, VMValue* args, Uint32 threadID) {
  * \param scene3DIndex (integer): The index of the 3D scene.
  * \ns Scene3D
  */
-VMValue Scene3D_Clear(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Scene3D_Clear(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
-	Uint32 scene3DIndex = GET_ARG(0, GetInteger);
+	int scene3DIndex = GET_ARG(0, GetInteger);
 	if (scene3DIndex < 0 || scene3DIndex >= MAX_3D_SCENES) {
 		OUT_OF_RANGE_ERROR("Scene3D", scene3DIndex, 0, MAX_3D_SCENES - 1);
 		return NULL_VAL;
@@ -16075,12 +15817,12 @@ VMValue Scene3D_Clear(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (value): The value to serialize.
  * \ns Serializer
  */
-VMValue Serializer_WriteToStream(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Serializer_WriteToStream(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_WRITE_STREAM;
 
-	Serializer serializer(stream->StreamPtr);
+	Serializer serializer((Stream*)stream->StreamPtr, GetScriptManager(thread));
 	serializer.Store(args[1]);
 
 	return NULL_VAL;
@@ -16092,12 +15834,12 @@ VMValue Serializer_WriteToStream(int argCount, VMValue* args, Uint32 threadID) {
  * \return value The deserialized value.
  * \ns Serializer
  */
-VMValue Serializer_ReadFromStream(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Serializer_ReadFromStream(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
 
-	Serializer serializer(stream->StreamPtr);
+	Serializer serializer((Stream*)stream->StreamPtr, GetScriptManager(thread));
 	return serializer.Retrieve();
 }
 // #endregion
@@ -16109,7 +15851,7 @@ VMValue Serializer_ReadFromStream(int argCount, VMValue* args, Uint32 threadID) 
  * \param filename (string): Filepath of config.
  * \ns Settings
  */
-VMValue Settings_Load(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_Load(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Application::ReloadSettings(GET_ARG(0, GetString));
 	return NULL_VAL;
@@ -16125,7 +15867,7 @@ VMValue Settings_Load(int argCount, VMValue* args, Uint32 threadID) {
  * \param filename (string): Filepath of config. This does not change the filepath of the current settings; use <ref Settings.SetFilename> to do that.
  * \ns Settings
  */
-VMValue Settings_Save(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_Save(int argCount, VMValue* args, VMThread* thread) {
 	if (argCount != 0) {
 		CHECK_ARGCOUNT(1);
 		Application::SaveSettings(GET_ARG(0, GetString));
@@ -16141,7 +15883,7 @@ VMValue Settings_Save(int argCount, VMValue* args, Uint32 threadID) {
  * \param filename (string): Filepath of config. This does not save the current settings.
  * \ns Settings
  */
-VMValue Settings_SetFilename(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_SetFilename(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Application::SetSettingsFilename(GET_ARG(0, GetString));
 	return NULL_VAL;
@@ -16154,7 +15896,7 @@ VMValue Settings_SetFilename(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns the property as a string, or `null` if the section or property aren't valid.
  * \ns Settings
  */
-VMValue Settings_GetString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_GetString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -16171,7 +15913,7 @@ VMValue Settings_GetString(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	return ReturnString(result);
+	return ReturnString(thread, result);
 }
 /***
  * Settings.GetNumber
@@ -16181,7 +15923,7 @@ VMValue Settings_GetString(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the property as a decimal, or `null` if the section or property aren't valid.
  * \ns Settings
  */
-VMValue Settings_GetNumber(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_GetNumber(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -16208,7 +15950,7 @@ VMValue Settings_GetNumber(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the property as an integer, or `null` if the section or property aren't valid.
  * \ns Settings
  */
-VMValue Settings_GetInteger(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_GetInteger(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -16235,7 +15977,7 @@ VMValue Settings_GetInteger(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns the property as a boolean, or `null` if the section or property aren't valid.
  * \ns Settings
  */
-VMValue Settings_GetBool(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_GetBool(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -16262,7 +16004,7 @@ VMValue Settings_GetBool(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (string): The value of the property.
  * \ns Settings
  */
-VMValue Settings_SetString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_SetString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	char* section = NULL;
@@ -16281,7 +16023,7 @@ VMValue Settings_SetString(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (decimal): The value of the property.
  * \ns Settings
  */
-VMValue Settings_SetNumber(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_SetNumber(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	char* section = NULL;
@@ -16300,7 +16042,7 @@ VMValue Settings_SetNumber(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value of the property.
  * \ns Settings
  */
-VMValue Settings_SetInteger(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_SetInteger(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	char* section = NULL;
@@ -16320,7 +16062,7 @@ VMValue Settings_SetInteger(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (boolean): The value of the property.
  * \ns Settings
  */
-VMValue Settings_SetBool(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_SetBool(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 
 	char* section = NULL;
@@ -16337,7 +16079,7 @@ VMValue Settings_SetBool(int argCount, VMValue* args, Uint32 threadID) {
  * \param section (string): The section name.
  * \ns Settings
  */
-VMValue Settings_AddSection(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_AddSection(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Application::Settings->AddSection(GET_ARG(0, GetString));
 	return NULL_VAL;
@@ -16348,7 +16090,7 @@ VMValue Settings_AddSection(int argCount, VMValue* args, Uint32 threadID) {
  * \param section (string): The section name.
  * \ns Settings
  */
-VMValue Settings_RemoveSection(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_RemoveSection(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	char* section = NULL;
@@ -16370,7 +16112,7 @@ VMValue Settings_RemoveSection(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the section exists.
  * \ns Settings
  */
-VMValue Settings_SectionExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_SectionExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	return INTEGER_VAL(Application::Settings->SectionExists(GET_ARG(0, GetString)));
 }
@@ -16380,7 +16122,7 @@ VMValue Settings_SectionExists(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the total section count.
  * \ns Settings
  */
-VMValue Settings_GetSectionCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_GetSectionCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::Settings->GetSectionCount());
 }
@@ -16392,7 +16134,7 @@ VMValue Settings_GetSectionCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the property exists.
  * \ns Settings
  */
-VMValue Settings_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -16413,7 +16155,7 @@ VMValue Settings_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
  * \param property (string): The property to remove.
  * \ns Settings
  */
-VMValue Settings_RemoveProperty(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_RemoveProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -16435,7 +16177,7 @@ VMValue Settings_RemoveProperty(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The total section count.
  * \ns Settings
  */
-VMValue Settings_GetPropertyCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Settings_GetPropertyCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	char* section = NULL;
@@ -16459,7 +16201,7 @@ WebSocketClient* client = NULL;
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_Open(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_Open(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* url = GET_ARG(0, GetString);
 
@@ -16476,7 +16218,7 @@ VMValue SocketClient_Open(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_Close(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_Close(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (!client) {
 		return NULL_VAL;
@@ -16493,7 +16235,7 @@ VMValue SocketClient_Close(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_IsOpen(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_IsOpen(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (!client || client->readyState != WebSocketClient::OPEN) {
 		return INTEGER_VAL(false);
@@ -16507,7 +16249,7 @@ VMValue SocketClient_IsOpen(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_Poll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_Poll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int timeout = GET_ARG(0, GetInteger);
 
@@ -16524,7 +16266,7 @@ VMValue SocketClient_Poll(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_BytesToRead(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_BytesToRead(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (!client) {
 		return INTEGER_VAL(0);
@@ -16538,7 +16280,7 @@ VMValue SocketClient_BytesToRead(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_ReadDecimal(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_ReadDecimal(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (!client) {
 		return NULL_VAL;
@@ -16552,7 +16294,7 @@ VMValue SocketClient_ReadDecimal(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_ReadInteger(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_ReadInteger(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (!client) {
 		return NULL_VAL;
@@ -16566,17 +16308,17 @@ VMValue SocketClient_ReadInteger(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_ReadString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_ReadString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	if (!client) {
 		return NULL_VAL;
 	}
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		char* str = client->ReadString();
-		ObjString* objStr = TakeString(str, strlen(str));
+		ObjString* objStr = thread->Manager->TakeString(str, strlen(str));
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(objStr);
 	}
 	return NULL_VAL;
@@ -16587,7 +16329,7 @@ VMValue SocketClient_ReadString(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_WriteDecimal(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_WriteDecimal(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	float value = GET_ARG(0, GetDecimal);
 	if (!client) {
@@ -16603,7 +16345,7 @@ VMValue SocketClient_WriteDecimal(int argCount, VMValue* args, Uint32 threadID) 
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_WriteInteger(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_WriteInteger(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int value = GET_ARG(0, GetInteger);
 	if (!client) {
@@ -16619,7 +16361,7 @@ VMValue SocketClient_WriteInteger(int argCount, VMValue* args, Uint32 threadID) 
  * \return
  * \ns SocketClient
  */
-VMValue SocketClient_WriteString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue SocketClient_WriteString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* value = GET_ARG(0, GetString);
 	if (!client) {
@@ -16643,7 +16385,7 @@ VMValue SocketClient_WriteString(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the channel index where the sound began to play, or `-1` if no channel was available.
  * \ns Sound
  */
-VMValue Sound_Play(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_Play(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetSound);
 	int loopPoint = IS_NULL(args[1]) ? AUDIO_LOOP_DEFAULT
@@ -16682,7 +16424,7 @@ VMValue Sound_Play(int argCount, VMValue* args, Uint32 threadID) {
  * \param sound (integer): The sound index to stop.
  * \ns Sound
  */
-VMValue Sound_Stop(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_Stop(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetSound);
 	if (audio) {
@@ -16696,7 +16438,7 @@ VMValue Sound_Stop(int argCount, VMValue* args, Uint32 threadID) {
  * \param sound (integer): The sound index to pause.
  * \ns Sound
  */
-VMValue Sound_Pause(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_Pause(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetSound);
 	if (audio) {
@@ -16710,7 +16452,7 @@ VMValue Sound_Pause(int argCount, VMValue* args, Uint32 threadID) {
  * \param sound (integer): The sound index to resume.
  * \ns Sound
  */
-VMValue Sound_Resume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_Resume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetSound);
 	if (audio) {
@@ -16723,7 +16465,7 @@ VMValue Sound_Resume(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Stops all actively playing sounds.
  * \ns Sound
  */
-VMValue Sound_StopAll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_StopAll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	AudioManager::AudioStopAll();
 	return NULL_VAL;
@@ -16733,7 +16475,7 @@ VMValue Sound_StopAll(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Pauses all actively playing sounds.
  * \ns Sound
  */
-VMValue Sound_PauseAll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_PauseAll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	AudioManager::AudioPauseAll();
 	return NULL_VAL;
@@ -16743,7 +16485,7 @@ VMValue Sound_PauseAll(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Resumes all actively playing sounds.
  * \ns Sound
  */
-VMValue Sound_ResumeAll(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_ResumeAll(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	AudioManager::AudioUnpauseAll();
 	return NULL_VAL;
@@ -16755,7 +16497,7 @@ VMValue Sound_ResumeAll(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Sound
  */
-VMValue Sound_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_IsPlaying(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetSound);
 	if (!audio) {
@@ -16774,7 +16516,7 @@ VMValue Sound_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the channel index where the sound began to play, or `-1` if no channel was available.
  * \ns Sound
  */
-VMValue Sound_PlayMultiple(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_PlayMultiple(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetSound);
 	int loopPoint = IS_NULL(args[1]) ? AUDIO_LOOP_DEFAULT
@@ -16818,7 +16560,7 @@ VMValue Sound_PlayMultiple(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Sound
  */
-VMValue Sound_PlayAtChannel(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_PlayAtChannel(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int channel = GET_ARG(0, GetInteger);
 	ISound* audio = GET_ARG(1, GetSound);
@@ -16863,7 +16605,7 @@ VMValue Sound_PlayAtChannel(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Sound
  */
-VMValue Sound_StopChannel(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_StopChannel(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int channel = GET_ARG(0, GetInteger);
 	if (channel < 0) {
@@ -16880,7 +16622,7 @@ VMValue Sound_StopChannel(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Sound
  */
-VMValue Sound_PauseChannel(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_PauseChannel(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int channel = GET_ARG(0, GetInteger);
 	if (channel < 0) {
@@ -16897,7 +16639,7 @@ VMValue Sound_PauseChannel(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Sound
  */
-VMValue Sound_ResumeChannel(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_ResumeChannel(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int channel = GET_ARG(0, GetInteger);
 	if (channel < 0) {
@@ -16917,7 +16659,7 @@ VMValue Sound_ResumeChannel(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Sound
  */
-VMValue Sound_AlterChannel(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_AlterChannel(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int channel = GET_ARG(0, GetInteger);
 	float panning = GET_ARG(1, GetDecimal);
@@ -16937,7 +16679,7 @@ VMValue Sound_AlterChannel(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the available channel index, or `-1` if no channel was available.
  * \ns Sound
  */
-VMValue Sound_GetFreeChannel(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_GetFreeChannel(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(AudioManager::GetFreeChannel());
 }
@@ -16947,7 +16689,7 @@ VMValue Sound_GetFreeChannel(int argCount, VMValue* args, Uint32 threadID) {
  * \param sound (integer): The channel index.
  * \ns Sound
  */
-VMValue Sound_IsChannelFree(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_IsChannelFree(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int channel = GET_ARG(0, GetInteger);
 	if (channel < 0) {
@@ -16963,7 +16705,7 @@ VMValue Sound_IsChannelFree(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the loop point in samples, as an integer value, or `null` if the audio does not have one.
  * \ns Sound
  */
-VMValue Sound_GetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_GetLoopPoint(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISound* audio = GET_ARG(0, GetSound);
 	if (!audio || audio->LoopPoint == -1) {
@@ -16978,7 +16720,7 @@ VMValue Sound_GetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
  * \param loopPoint (integer): The loop point in samples, or `null` to remove the audio's loop point.
  * \ns Sound
  */
-VMValue Sound_SetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_SetLoopPoint(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ISound* audio = GET_ARG(0, GetSound);
 	int loopPoint = IS_NULL(args[1]) ? -1 : GET_ARG(1, GetInteger);
@@ -17012,7 +16754,7 @@ VMValue Sound_SetLoopPoint(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the amount of animations in the sprite.
  * \ns Sprite
  */
-VMValue Sprite_GetAnimationCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetAnimationCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	if (!sprite) {
@@ -17028,7 +16770,7 @@ VMValue Sprite_GetAnimationCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns the name of the specified animation index.
  * \ns Sprite
  */
-VMValue Sprite_GetAnimationName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetAnimationName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int index = GET_ARG(1, GetInteger);
@@ -17036,7 +16778,7 @@ VMValue Sprite_GetAnimationName(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 	CHECK_ANIMATION_INDEX(index);
-	return ReturnString(sprite->Animations[index].Name);
+	return ReturnString(thread, sprite->Animations[index].Name);
 }
 /***
  * Sprite.GetAnimationIndexByName
@@ -17046,7 +16788,7 @@ VMValue Sprite_GetAnimationName(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the first animation index with the specified name, or -1 if there was no match.
  * \ns Sprite
  */
-VMValue Sprite_GetAnimationIndexByName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetAnimationIndexByName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	char* name = GET_ARG(1, GetString);
@@ -17069,7 +16811,7 @@ VMValue Sprite_GetAnimationIndexByName(int argCount, VMValue* args, Uint32 threa
  * \return boolean Returns whether the frame is valid.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17088,7 +16830,7 @@ VMValue Sprite_GetFrameExists(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the frame loop index.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameLoopIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameLoopIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17106,7 +16848,7 @@ VMValue Sprite_GetFrameLoopIndex(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the frame count in the specified animation.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17125,7 +16867,7 @@ VMValue Sprite_GetFrameCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the frame duration (in game frames) of the specified sprite frame.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameDuration(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameDuration(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17144,7 +16886,7 @@ VMValue Sprite_GetFrameDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameSpeed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameSpeed(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17163,7 +16905,7 @@ VMValue Sprite_GetFrameSpeed(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the frame width (in pixels) of the specified sprite frame.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17183,7 +16925,7 @@ VMValue Sprite_GetFrameWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the frame height (in pixels) of the specified sprite frame.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17203,7 +16945,7 @@ VMValue Sprite_GetFrameHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the frame ID of the specified sprite frame.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameID(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameID(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17215,6 +16957,78 @@ VMValue Sprite_GetFrameID(int argCount, VMValue* args, Uint32 threadID) {
 	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].Advance);
 }
 /***
+ * Sprite.GetFrameSheetTexture
+ * \desc Gets the spritesheet of the specified sprite frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return <ref Texture> Returns the spritesheet texture of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetTexture(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+
+	size_t sheetNumber = sprite->Animations[animation].Frames[frame].SheetNumber;
+	if (sheetNumber >= sprite->Spritesheets.size()) {
+		return NULL_VAL;
+	}
+
+	Texture* texture = sprite->Spritesheets[sheetNumber];
+	ObjTexture* textureObj = GetScriptManager(thread)->ImplTexture->GetTextureObject((void*)texture, false);
+	if (textureObj == nullptr) {
+		return NULL_VAL;
+	}
+
+	return OBJECT_VAL(textureObj);
+}
+/***
+ * Sprite.GetFrameSheetX
+ * \desc Gets the X position in the spritesheet of the specified animation frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return integer Returns the X position in the spritesheet of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetX(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].X);
+}
+/***
+ * Sprite.GetFrameSheetY
+ * \desc Gets the Y position in the spritesheet of the specified animation frame.
+ * \param sprite (integer): The sprite index to check.
+ * \param animation (integer): The animation index of the sprite to check.
+ * \param frame (integer): The frame index of the animation to check.
+ * \return integer Returns the Y position in the spritesheet of the specified sprite frame.
+ * \ns Sprite
+ */
+VMValue Sprite_GetFrameSheetY(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(3);
+	ISprite* sprite = GET_ARG(0, GetSprite);
+	int animation = GET_ARG(1, GetInteger);
+	int frame = GET_ARG(2, GetInteger);
+	if (!sprite) {
+		return INTEGER_VAL(0);
+	}
+	CHECK_ANIMFRAME_INDEX(animation, frame);
+	return INTEGER_VAL(sprite->Animations[animation].Frames[frame].Y);
+}
+/***
  * Sprite.GetFrameOffsetX
  * \desc Gets the X offset of the specified sprite frame.
  * \param sprite (integer): The sprite index to check.
@@ -17223,7 +17037,7 @@ VMValue Sprite_GetFrameID(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the X offset of the specified sprite frame.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameOffsetX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameOffsetX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17243,7 +17057,7 @@ VMValue Sprite_GetFrameOffsetX(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the Y offset of the specified sprite frame.
  * \ns Sprite
  */
-VMValue Sprite_GetFrameOffsetY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetFrameOffsetY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
@@ -17264,7 +17078,7 @@ VMValue Sprite_GetFrameOffsetY(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Sprite
  */
-VMValue Sprite_GetHitboxName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetHitboxName(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animationID = GET_ARG(1, GetInteger);
@@ -17280,7 +17094,7 @@ VMValue Sprite_GetHitboxName(int argCount, VMValue* args, Uint32 threadID) {
 		THROW_ERROR("Frame %d of animation %d contains no hitboxes.", frameID, animationID);
 		return NULL_VAL;
 	}
-	else if (!(hitboxID > -1 && hitboxID < frame.Boxes.size())) {
+	else if (!(hitboxID > -1 && (size_t)hitboxID < frame.Boxes.size())) {
 		THROW_ERROR("Hitbox %d is not in bounds of frame %d of animation %d.",
 			hitboxID,
 			frameID,
@@ -17288,7 +17102,7 @@ VMValue Sprite_GetHitboxName(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	return ReturnString(frame.Boxes[hitboxID].Name);
+	return ReturnString(thread, frame.Boxes[hitboxID].Name);
 }
 /***
  * Sprite.GetHitboxIndex
@@ -17300,7 +17114,7 @@ VMValue Sprite_GetHitboxName(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value, or `null` if no such hitbox exists with that name.
  * \ns Sprite
  */
-VMValue Sprite_GetHitboxIndex(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetHitboxIndex(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animationID = GET_ARG(1, GetInteger);
@@ -17331,7 +17145,7 @@ VMValue Sprite_GetHitboxIndex(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns Sprite
  */
-VMValue Sprite_GetHitboxCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetHitboxCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animationID = GET_ARG(1, GetInteger);
@@ -17382,7 +17196,7 @@ VMValue Sprite_GetHitboxCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return hitbox Returns a Hitbox value.
  * \ns Sprite
  */
-VMValue Sprite_GetHitbox(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetHitbox(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	ISprite* sprite;
 	int animationID, frameID, hitboxID = 0;
@@ -17397,7 +17211,7 @@ VMValue Sprite_GetHitbox(int argCount, VMValue* args, Uint32 threadID) {
 
 		hitboxArgNum = 1;
 
-		sprite = GetSpriteIndex(entity->Sprite, threadID);
+		sprite = GetSpriteIndex(entity->Sprite, thread);
 		if (!sprite) {
 			return NULL_VAL;
 		}
@@ -17473,13 +17287,13 @@ VMValue Sprite_GetHitbox(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns an array of sprite indexes per character in the text.
  * \ns Sprite
  */
-VMValue Sprite_GetTextArray(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetTextArray(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animation = GET_ARG(1, GetInteger);
 	char* string = GET_ARG(2, GetString);
 
-	ObjArray* textArray = NewArray();
+	ObjArray* textArray = thread->Manager->NewArray();
 
 	if (!sprite || !string) {
 		return OBJECT_VAL(textArray);
@@ -17519,13 +17333,14 @@ VMValue Sprite_GetTextArray(int argCount, VMValue* args, Uint32 threadID) {
  * \param animation (integer): The animation index.
  * \param text (array): The array containing frame indexes.
  * \param startIndex (integer): Where to start checking the width.
+ * \param length (integer): The end index to stop checking at (or 0 to check to the end of the array).
  * \param spacing (integer): The spacing (in pixels) between frames.
  * \ns Sprite
  */
-VMValue Sprite_GetTextWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_GetTextWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(6);
 
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		ISprite* sprite = GET_ARG(0, GetSprite);
 		int animation = GET_ARG(1, GetInteger);
 		ObjArray* text = GET_ARG(2, GetArray);
@@ -17534,7 +17349,7 @@ VMValue Sprite_GetTextWidth(int argCount, VMValue* args, Uint32 threadID) {
 		int spacing = GET_ARG(5, GetInteger);
 
 		if (!sprite || !text->Values) {
-			ScriptManager::Unlock();
+			thread->Manager->Unlock();
 			return INTEGER_VAL(0);
 		}
 
@@ -17549,12 +17364,23 @@ VMValue Sprite_GetTextWidth(int argCount, VMValue* args, Uint32 threadID) {
 
 			int w = 0;
 			for (int c = startIndex; c < length; c++) {
-				int charFrame =
-					AS_INTEGER(Value::CastAsInteger((*text->Values)[c]));
-				if (charFrame < anim.Frames.size()) {
+				VMValue value = (*text->Values)[c];
+
+				int charFrame = 0;
+				if (IS_INTEGER(value)) {
+					charFrame = AS_INTEGER(value);
+				}
+				else {
+					THROW_ERROR("Expected array index %d to be of type %s instead of %s.",
+						c,
+						GetTypeString(VAL_INTEGER),
+						GetValueTypeString(value));
+				}
+
+				if (charFrame < (int)anim.Frames.size()) {
 					w += anim.Frames[charFrame].Width;
 					if (c + 1 >= length) {
-						ScriptManager::Unlock();
+						thread->Manager->Unlock();
 						return INTEGER_VAL(w);
 					}
 
@@ -17562,7 +17388,7 @@ VMValue Sprite_GetTextWidth(int argCount, VMValue* args, Uint32 threadID) {
 				}
 			}
 
-			ScriptManager::Unlock();
+			thread->Manager->Unlock();
 			return INTEGER_VAL(w);
 		}
 	}
@@ -17577,7 +17403,7 @@ VMValue Sprite_GetTextWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \param offsetX (integer): The new X pivot point for the frame.
  * \ns Sprite
  */
-VMValue Sprite_SetFrameOffsetX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_SetFrameOffsetX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animationID = GET_ARG(1, GetInteger);
@@ -17600,7 +17426,7 @@ VMValue Sprite_SetFrameOffsetX(int argCount, VMValue* args, Uint32 threadID) {
  * \param offsetY (integer): The new Y pivot point for the frame.
  * \ns Sprite
  */
-VMValue Sprite_SetFrameOffsetY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_SetFrameOffsetY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int animationID = GET_ARG(1, GetInteger);
@@ -17624,7 +17450,7 @@ VMValue Sprite_SetFrameOffsetY(int argCount, VMValue* args, Uint32 threadID) {
  * \param srcFrame (integer): The frame index of the frame to copy.
  * \ns Sprite
  */
-VMValue Sprite_CopyFrame(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_CopyFrame(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(5);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int destAnimationID = GET_ARG(1, GetInteger);
@@ -17646,7 +17472,7 @@ VMValue Sprite_CopyFrame(int argCount, VMValue* args, Uint32 threadID) {
  * \param paletteIndex (integer): The palette index.
  * \ns Sprite
  */
-VMValue Sprite_MakePalettized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_MakePalettized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	int palIndex = GET_ARG(1, GetInteger);
@@ -17663,7 +17489,7 @@ VMValue Sprite_MakePalettized(int argCount, VMValue* args, Uint32 threadID) {
  * \param sprite (integer): The sprite index.
  * \ns Sprite
  */
-VMValue Sprite_MakeNonPalettized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sprite_MakeNonPalettized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ISprite* sprite = GET_ARG(0, GetSprite);
 	if (sprite) {
@@ -17683,18 +17509,18 @@ VMValue Sprite_MakeNonPalettized(int argCount, VMValue* args, Uint32 threadID) {
  * \return stream Returns the newly opened stream.
  * \ns Stream
  */
-VMValue Stream_FromResource(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_FromResource(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		char* filename = GET_ARG(0, GetString);
 		ResourceStream* streamPtr = ResourceStream::New(filename);
 		if (!streamPtr) {
-			ScriptManager::Unlock();
+			thread->Manager->Unlock();
 			THROW_ERROR("Could not open resource stream \"%s\"!", filename);
 			return NULL_VAL;
 		}
-		ObjStream* stream = StreamImpl::New((void*)streamPtr, false);
-		ScriptManager::Unlock();
+		ObjStream* stream = thread->Manager->ImplStream->New((hsl::Stream*)streamPtr, false);
+		thread->Manager->Unlock();
 		return OBJECT_VAL(stream);
 	}
 	return NULL_VAL;
@@ -17707,20 +17533,20 @@ VMValue Stream_FromResource(int argCount, VMValue* args, Uint32 threadID) {
  * \return stream Returns the newly opened stream.
  * \ns Stream
  */
-VMValue Stream_FromFile(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_FromFile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		char* filename = GET_ARG(0, GetString);
 		int access = GET_ARG(1, GetInteger);
 		FileStream* streamPtr = FileStream::New(filename, access, true);
 		if (!streamPtr) {
-			ScriptManager::Unlock();
+			thread->Manager->Unlock();
 			THROW_ERROR("Could not open file stream \"%s\"!", filename);
 			return NULL_VAL;
 		}
 		ObjStream* stream =
-			StreamImpl::New((void*)streamPtr, access == FileStream::WRITE_ACCESS);
-		ScriptManager::Unlock();
+			thread->Manager->ImplStream->New((hsl::Stream*)streamPtr, access == FileStream::WRITE_ACCESS);
+		thread->Manager->Unlock();
 		return OBJECT_VAL(stream);
 	}
 	return NULL_VAL;
@@ -17731,7 +17557,7 @@ VMValue Stream_FromFile(int argCount, VMValue* args, Uint32 threadID) {
  * \param stream (stream): The stream to close.
  * \ns Stream
  */
-VMValue Stream_Close(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_Close(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	if (stream->Closed) {
@@ -17749,7 +17575,7 @@ VMValue Stream_Close(int argCount, VMValue* args, Uint32 threadID) {
  * \param offset (integer): Offset to seek to.
  * \ns Stream
  */
-VMValue Stream_Seek(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_Seek(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Sint64 offset = GET_ARG(1, GetInteger);
@@ -17767,7 +17593,7 @@ VMValue Stream_Seek(int argCount, VMValue* args, Uint32 threadID) {
  * \param offset (integer): Offset to seek to.
  * \ns Stream
  */
-VMValue Stream_SeekEnd(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_SeekEnd(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Sint64 offset = GET_ARG(1, GetInteger);
@@ -17785,7 +17611,7 @@ VMValue Stream_SeekEnd(int argCount, VMValue* args, Uint32 threadID) {
  * \param offset (integer): How many bytes to skip.
  * \ns Stream
  */
-VMValue Stream_Skip(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_Skip(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Sint64 offset = GET_ARG(1, GetInteger);
@@ -17803,7 +17629,7 @@ VMValue Stream_Skip(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The current position of the stream.
  * \ns Stream
  */
-VMValue Stream_Position(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_Position(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	if (stream->Closed) {
@@ -17819,7 +17645,7 @@ VMValue Stream_Position(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The length of the stream.
  * \ns Stream
  */
-VMValue Stream_Length(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_Length(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	if (stream->Closed) {
@@ -17835,7 +17661,7 @@ VMValue Stream_Length(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an unsigned 8-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadByte(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadByte(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17848,7 +17674,7 @@ VMValue Stream_ReadByte(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an unsigned 16-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadUInt16(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadUInt16(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17861,7 +17687,7 @@ VMValue Stream_ReadUInt16(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an unsigned big-endian 16-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadUInt16BE(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadUInt16BE(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17874,7 +17700,7 @@ VMValue Stream_ReadUInt16BE(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an unsigned 32-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadUInt32(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadUInt32(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17887,7 +17713,7 @@ VMValue Stream_ReadUInt32(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an unsigned big-endian 32-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadUInt32BE(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadUInt32BE(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17900,7 +17726,7 @@ VMValue Stream_ReadUInt32BE(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an unsigned 64-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadUInt64(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadUInt64(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17913,7 +17739,7 @@ VMValue Stream_ReadUInt64(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns a signed 16-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadInt16(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadInt16(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17926,7 +17752,7 @@ VMValue Stream_ReadInt16(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns a signed big-endian 16-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadInt16BE(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadInt16BE(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17939,7 +17765,7 @@ VMValue Stream_ReadInt16BE(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns a signed 32-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadInt32(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadInt32(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17952,7 +17778,7 @@ VMValue Stream_ReadInt32(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns a signed big-endian 32-bit number as an integer value.
  * \ns Stream
  */
-VMValue Stream_ReadInt32BE(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadInt32BE(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17965,7 +17791,7 @@ VMValue Stream_ReadInt32BE(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns a signed 64-bit Integer value.
  * \ns Stream
  */
-VMValue Stream_ReadInt64(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadInt64(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17978,7 +17804,7 @@ VMValue Stream_ReadInt64(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Stream
  */
-VMValue Stream_ReadFloat(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadFloat(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
@@ -17991,15 +17817,15 @@ VMValue Stream_ReadFloat(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Stream
  */
-VMValue Stream_ReadString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
 	VMValue obj = NULL_VAL;
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		char* line = stream->StreamPtr->ReadString();
-		obj = OBJECT_VAL(TakeString(line));
-		ScriptManager::Unlock();
+		obj = OBJECT_VAL(thread->Manager->TakeString(line));
+		thread->Manager->Unlock();
 	}
 	return obj;
 }
@@ -18010,15 +17836,15 @@ VMValue Stream_ReadString(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns Stream
  */
-VMValue Stream_ReadLine(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_ReadLine(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	CHECK_READ_STREAM;
 	VMValue obj = NULL_VAL;
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		char* line = stream->StreamPtr->ReadLine();
-		obj = OBJECT_VAL(TakeString(line));
-		ScriptManager::Unlock();
+		obj = OBJECT_VAL(thread->Manager->TakeString(line));
+		thread->Manager->Unlock();
 	}
 	return obj;
 }
@@ -18029,7 +17855,7 @@ VMValue Stream_ReadLine(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteByte(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteByte(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Uint8 byte = GET_ARG(1, GetInteger);
@@ -18044,7 +17870,7 @@ VMValue Stream_WriteByte(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteUInt16(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteUInt16(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Uint16 val = GET_ARG(1, GetInteger);
@@ -18059,7 +17885,7 @@ VMValue Stream_WriteUInt16(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteUInt16BE(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteUInt16BE(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Uint16 val = GET_ARG(1, GetInteger);
@@ -18074,7 +17900,7 @@ VMValue Stream_WriteUInt16BE(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteUInt32(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteUInt32(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Uint32 val = GET_ARG(1, GetInteger);
@@ -18089,7 +17915,7 @@ VMValue Stream_WriteUInt32(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteUInt32BE(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteUInt32BE(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Uint32 val = GET_ARG(1, GetInteger);
@@ -18104,7 +17930,7 @@ VMValue Stream_WriteUInt32BE(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteUInt64(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteUInt64(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Uint64 val = GET_ARG(1, GetInteger);
@@ -18119,7 +17945,7 @@ VMValue Stream_WriteUInt64(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteInt16(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteInt16(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Sint16 val = GET_ARG(1, GetInteger);
@@ -18134,7 +17960,7 @@ VMValue Stream_WriteInt16(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteInt16BE(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteInt16BE(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Sint16 val = GET_ARG(1, GetInteger);
@@ -18149,7 +17975,7 @@ VMValue Stream_WriteInt16BE(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteInt32(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteInt32(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Sint32 val = GET_ARG(1, GetInteger);
@@ -18164,7 +17990,7 @@ VMValue Stream_WriteInt32(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteInt32BE(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteInt32BE(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Sint32 val = GET_ARG(1, GetInteger);
@@ -18179,7 +18005,7 @@ VMValue Stream_WriteInt32BE(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (integer): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteInt64(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteInt64(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	Sint64 val = GET_ARG(1, GetInteger);
@@ -18194,7 +18020,7 @@ VMValue Stream_WriteInt64(int argCount, VMValue* args, Uint32 threadID) {
  * \param value (decimal): The value to write.
  * \ns Stream
  */
-VMValue Stream_WriteFloat(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteFloat(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	float val = GET_ARG(1, GetDecimal);
@@ -18209,7 +18035,7 @@ VMValue Stream_WriteFloat(int argCount, VMValue* args, Uint32 threadID) {
  * \param string (string): The string to write.
  * \ns Stream
  */
-VMValue Stream_WriteString(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Stream_WriteString(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	ObjStream* stream = GET_ARG(0, GetStream);
 	char* string = GET_ARG(1, GetString);
@@ -18224,7 +18050,8 @@ VMValue Stream_WriteString(int argCount, VMValue* args, Uint32 threadID) {
 // #region String
 /***
  * String.Format
- * \desc Formats a <b>format string</b> according to the given <b>format specifiers</b>. A format specifier is a string of the form <code>%[flags][width][.precision][conversion specifier]</code> where a <b>conversion specifier</b> must be one of the following:<br/>\
+ * \desc Formats a format string according to the given format specifiers.<br/>\
+A <b>format specifier</b> is a string of the form: <code>%[flags][width][.precision][conversion specifier]</code> where a <b>conversion specifier</b> must be one of the following:<br/>\
 <ul><li>`d`: Integers</li>\
 <li>`f` or `%F`: Decimals</li>\
 <li>`s`: Strings</li>\
@@ -18232,51 +18059,51 @@ VMValue Stream_WriteString(int argCount, VMValue* args, Uint32 threadID) {
 <li>`x` or `%X`: Hexadecimal integers</li>\
 <li>`b` or `%b`: Binary integers</li>\
 <li>`o`: Octal integers</li>\
-<li>`%`: A literal percent sign character</li>\
+<li>A percent sign (`%`): A literal percent sign character</li>\
 </ul>\
 <b>Flags</b> are optional, and must be one of the following:<br/>\
 <ul><li>`0`: Pads the value with leading zeroes. See the <b>width sub-specifier</b>.</li>\
-<li>`-`: Left-justifies the result. See the <b>width sub-specifier</b>.</li>\
-<li>`#`: Prefixes something to the value depending on the <b>conversion specifier</b>:\
+<li>A minus sign (`-`): Left-justifies the result. See the <b>width sub-specifier</b>.</li>\
+<li>A number sign (`#`): Prefixes something to the value depending on the <b>conversion specifier</b>:\
 <ul><li>`x` or `X`: Prefixes the value with `0x` or `0X` respectively.</li>\
 <li>`b` or `B`: Prefixes the value with `0b` or `0B` respectively.</li>\
-<li>`f`: Prefixes the value with a `.` character.</li>\
+<li>`f`: Prefixes the value with a full stop (`.`) character.</li>\
 <li>`o`: Prefixes the value with a `0` character.</li>\
 </ul>\
 </li>\
-<li>`+`: Prefixes positive numbers with a plus sign.</li>\
+<li>A plus sign (`+`): Prefixes positive numbers with a plus sign.</li>\
 <li>A space character: If no sign character (`-` or `+`) was written, a space character is written instead.</li>\
 </ul>\
 A <b>width sub-specifier</b> is used in conjunction with the flags:<br/>\
 <ul><li>A number: The amount of padding to add.</li>\
-<li>`*`: This functions the same as the above, but the width is given in the next argument as an Integer value.</li>\
+<li>An asterisk (`*`): This functions the same as the above, but the width is given in the next argument as an integer value.</li>\
 </ul>\
 <b>Precision specifiers</b> are also supported:<br/>\
-<ul><li>`.` followed by a number:<ul><li>For Integer values, this pads the value with leading zeroes.</li>\
-<li>For Decimal values, this specifies the number of digits to be printed after the decimal point (which is 6 by default).</li>\
+<ul><li>A full stop (`.`) followed by a number:<ul><li>For integer values, this pads the value with leading zeroes.</li>\
+<li>For decimal values, this specifies the amount of digits to be printed after the decimal point. By default, the amount is 6.</li>\
 <li>For String values, this is the maximum amount of characters to be printed.</li>\
 </ul>\
 </li>\
-<li>`.` followed by a `*`: This functions the same as the above, but the precision is given in the next argument as an Integer value.</li>\
+<li>A full stop (`.`) followed by an asterisk (`*`): This functions the same as the above, but the precision is given in the next argument as an integer value.</li>\
 </ul>
  * \param string (string): The format string.
  * \paramOpt values (value): Variable arguments.
  * \return string Returns a string value.
  * \ns String
  */
-VMValue String_Format(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_Format(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* fmtString = GET_ARG(0, GetString);
 
-	if (fmtString && ScriptManager::Lock()) {
+	if (fmtString && thread->Manager->Lock()) {
 		ObjString* newString;
 		if (argCount > 1) {
-			newString = npf_vpprintf(fmtString, argCount - 1, args + 1, threadID);
+			newString = npf_vpprintf(fmtString, argCount - 1, args + 1, thread);
 		}
 		else {
-			newString = CopyString(fmtString);
+			newString = COPY_STRING(fmtString);
 		}
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(newString);
 	}
 
@@ -18290,23 +18117,23 @@ VMValue String_Format(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns an array of string values.
  * \ns String
  */
-VMValue String_Split(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_Split(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* string = GET_ARG(0, GetString);
 	char* delimt = GET_ARG(1, GetString);
 
-	if (ScriptManager::Lock()) {
-		ObjArray* array = NewArray();
+	if (thread->Manager->Lock()) {
+		ObjArray* array = thread->Manager->NewArray();
 
 		char* input = StringUtils::Duplicate(string);
 		char* tok = strtok(input, delimt);
 		while (tok != NULL) {
-			array->Values->push_back(OBJECT_VAL(CopyString(tok)));
+			array->Values->push_back(OBJECT_VAL(COPY_STRING(tok)));
 			tok = strtok(NULL, delimt);
 		}
 		Memory::Free(input);
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(array);
 	}
 	return NULL_VAL;
@@ -18319,7 +18146,7 @@ VMValue String_Split(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the value as an integer.
  * \ns String
  */
-VMValue String_CharAt(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_CharAt(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	char* string = GET_ARG(0, GetString);
 	int n = GET_ARG(1, GetInteger);
@@ -18334,12 +18161,25 @@ VMValue String_CharAt(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the value as an integer.
  * \ns String
  */
-VMValue String_CodepointAt(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_CodepointAt(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	char* string = GET_ARG(0, GetString);
 	int n = GET_ARG(1, GetInteger);
 
-	return INTEGER_VAL(StringUtils::DecodeUTF8Char(string, n));
+	if (!string || n < 0) {
+		return INTEGER_VAL(0);
+	}
+
+	int numBytes = 1;
+	const char* chr = string;
+	for (int i = 0; i < n && *chr; i++) {
+		StringUtils::DecodeUTF8Char(chr, numBytes);
+		while (numBytes-- && *chr) {
+			chr++;
+		}
+	}
+
+	return INTEGER_VAL(StringUtils::DecodeUTF8Char(chr, numBytes));
 }
 /***
  * String.Length
@@ -18348,7 +18188,7 @@ VMValue String_CodepointAt(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the length of the string value as an integer.
  * \ns String
  */
-VMValue String_Length(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_Length(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* string = GET_ARG(0, GetString);
 	return INTEGER_VAL((int)strlen(string));
@@ -18361,7 +18201,7 @@ VMValue String_Length(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the comparison result as an integer. The return value is a negative integer if <param stringA> appears before <param stringB> lexicographically, a positive integer if <param stringA> appears after <param stringB> lexicographically, and zero if <param stringA> and <param stringB> are equal.
  * \ns String
  */
-VMValue String_Compare(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_Compare(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* stringA = GET_ARG(0, GetString);
 	char* stringB = GET_ARG(1, GetString);
@@ -18375,7 +18215,7 @@ VMValue String_Compare(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index as an integer.
  * \ns String
  */
-VMValue String_IndexOf(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_IndexOf(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* string = GET_ARG(0, GetString);
 	char* substring = GET_ARG(1, GetString);
@@ -18393,7 +18233,7 @@ VMValue String_IndexOf(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns String
  */
-VMValue String_Contains(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_Contains(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* string = GET_ARG(0, GetString);
 	char* substring = GET_ARG(1, GetString);
@@ -18408,7 +18248,7 @@ VMValue String_Contains(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns String
  */
-VMValue String_Substring(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_Substring(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	char* string = GET_ARG(0, GetString);
 	size_t index = GET_ARG(1, GetInteger);
@@ -18420,9 +18260,9 @@ VMValue String_Substring(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	VMValue obj = NULL_VAL;
-	if (ScriptManager::Lock()) {
-		obj = OBJECT_VAL(CopyString(string + index, length));
-		ScriptManager::Unlock();
+	if (thread->Manager->Lock()) {
+		obj = OBJECT_VAL(thread->Manager->CopyString(string + index, length));
+		thread->Manager->Unlock();
 	}
 	return obj;
 }
@@ -18433,7 +18273,7 @@ VMValue String_Substring(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a uppercase string value.
  * \ns String
  */
-VMValue String_ToUpperCase(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_ToUpperCase(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* string = GET_ARG(0, GetString);
 	if (string == nullptr) {
@@ -18441,7 +18281,7 @@ VMValue String_ToUpperCase(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	VMValue obj = NULL_VAL;
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		char* copy = StringUtils::Duplicate(string);
 		for (char* a = copy; *a; a++) {
 			if (*a >= 'a' && *a <= 'z') {
@@ -18451,8 +18291,8 @@ VMValue String_ToUpperCase(int argCount, VMValue* args, Uint32 threadID) {
 				*a += 'A' - 'a';
 			}
 		}
-		obj = OBJECT_VAL(CopyString(copy));
-		ScriptManager::Unlock();
+		obj = OBJECT_VAL(thread->Manager->CopyString(copy));
+		thread->Manager->Unlock();
 	}
 	return obj;
 }
@@ -18463,7 +18303,7 @@ VMValue String_ToUpperCase(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a lowercase string value.
  * \ns String
  */
-VMValue String_ToLowerCase(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_ToLowerCase(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* string = GET_ARG(0, GetString);
 	if (string == nullptr) {
@@ -18471,15 +18311,15 @@ VMValue String_ToLowerCase(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	VMValue obj = NULL_VAL;
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		char* copy = StringUtils::Duplicate(string);
 		for (char* a = copy; *a; a++) {
 			if (*a >= 'A' && *a <= 'Z') {
 				*a += 'a' - 'A';
 			}
 		}
-		obj = OBJECT_VAL(CopyString(copy));
-		ScriptManager::Unlock();
+		obj = OBJECT_VAL(thread->Manager->CopyString(copy));
+		thread->Manager->Unlock();
 	}
 	return obj;
 }
@@ -18491,7 +18331,7 @@ VMValue String_ToLowerCase(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the index as an integer.
  * \ns String
  */
-VMValue String_LastIndexOf(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_LastIndexOf(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	char* string = GET_ARG(0, GetString);
 	char* substring = GET_ARG(1, GetString);
@@ -18525,7 +18365,7 @@ Else, the number is assumed to be in base 10.
  * \return integer Returns the value as an integer.
  * \ns String
  */
-VMValue String_ParseInteger(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_ParseInteger(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 	char* string = GET_ARG(0, GetString);
 	int radix = GET_ARG_OPT(1, GetInteger, 10);
@@ -18542,7 +18382,7 @@ VMValue String_ParseInteger(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns the value as a decimal.
  * \ns String
  */
-VMValue String_ParseDecimal(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_ParseDecimal(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* string = GET_ARG(0, GetString);
 	return DECIMAL_VAL((float)strtod(string, NULL));
@@ -18554,11 +18394,11 @@ VMValue String_ParseDecimal(int argCount, VMValue* args, Uint32 threadID) {
  * \return array Returns an array of Integer values.
  * \ns String
  */
-VMValue String_GetCodepoints(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_GetCodepoints(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* string = GET_ARG(0, GetString);
 
-	ObjArray* array = NewArray();
+	ObjArray* array = thread->Manager->NewArray();
 
 	if (string) {
 		std::vector<Uint32> codepoints = StringUtils::GetCodepoints(string);
@@ -18577,7 +18417,7 @@ VMValue String_GetCodepoints(int argCount, VMValue* args, Uint32 threadID) {
  * \return string Returns a string value.
  * \ns String
  */
-VMValue String_FromCodepoints(int argCount, VMValue* args, Uint32 threadID) {
+VMValue String_FromCodepoints(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjArray* array = GET_ARG(0, GetArray);
 	if (!array) {
@@ -18607,11 +18447,11 @@ VMValue String_FromCodepoints(int argCount, VMValue* args, Uint32 threadID) {
 	try {
 		result = StringUtils::FromCodepoints(codepoints);
 	} catch (const std::runtime_error& error) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 		return NULL_VAL;
 	}
 
-	return ReturnString(result);
+	return ReturnString(thread, result);
 }
 // #endregion
 
@@ -18625,7 +18465,7 @@ VMValue String_FromCodepoints(int argCount, VMValue* args, Uint32 threadID) {
  * \deprecated Use the <ref Texture> constructor instead.
  * \ns Texture
  */
-VMValue Texture_Create(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Texture_Create(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 
 	int width = GET_ARG(0, GetInteger);
@@ -18643,8 +18483,8 @@ VMValue Texture_Create(int argCount, VMValue* args, Uint32 threadID) {
 
 	Texture* texture = Graphics::CreateTexture(TextureFormat_NATIVE, TextureAccess_STREAMING, width, height);
 	if (texture) {
-		Obj* objTexture = TextureImpl::Constructor();
-		ScriptManager::RegistryAdd(texture, objTexture);
+		Obj* objTexture = TextureImpl::Constructor(thread);
+		GetScriptManager(thread)->RegistryAdd(texture, objTexture);
 		return OBJECT_VAL(objTexture);
 	}
 
@@ -18658,27 +18498,18 @@ VMValue Texture_Create(int argCount, VMValue* args, Uint32 threadID) {
  * \deprecated Use <ref Texture.CopyPixels> instead.
  * \ns Texture
  */
-VMValue Texture_Copy(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Texture_Copy(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
+	// Validate that the arguments are the expected types, then call VM_CopyPixels.
 	ObjTexture* textureA = GET_ARG(0, GetTexture);
 	Texture* textureB = GET_ARG(1, GetDrawable);
 
-	if (!textureA) {
-		THROW_ERROR("Texture is no longer valid!");
+	if (!textureA || !textureB) {
 		return NULL_VAL;
 	}
 
-	if (!textureB) {
-		return NULL_VAL;
-	}
-
-	Texture* destTexture = (Texture*)TextureImpl::GetTexture(textureA);
-	if (destTexture) {
-		Graphics::CopyTexturePixels(destTexture, 0, 0, textureB, 0, 0, textureB->Width, textureB->Height);
-	}
-
-	return NULL_VAL;
+	return TextureImpl::VM_CopyPixels(2, args, thread);
 }
 // #endregion
 
@@ -18690,7 +18521,7 @@ VMValue Texture_Copy(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Touch
  */
-VMValue Touch_GetX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Touch_GetX(int argCount, VMValue* args, VMThread* thread) {
 	int touch_index = GET_ARG(0, GetInteger);
 	return DECIMAL_VAL(InputManager::TouchGetX(touch_index));
 }
@@ -18701,7 +18532,7 @@ VMValue Touch_GetX(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns Touch
  */
-VMValue Touch_GetY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Touch_GetY(int argCount, VMValue* args, VMThread* thread) {
 	int touch_index = GET_ARG(0, GetInteger);
 	return DECIMAL_VAL(InputManager::TouchGetY(touch_index));
 }
@@ -18712,7 +18543,7 @@ VMValue Touch_GetY(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Touch
  */
-VMValue Touch_IsDown(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Touch_IsDown(int argCount, VMValue* args, VMThread* thread) {
 	int touch_index = GET_ARG(0, GetInteger);
 	return INTEGER_VAL(InputManager::TouchIsDown(touch_index));
 }
@@ -18723,7 +18554,7 @@ VMValue Touch_IsDown(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Touch
  */
-VMValue Touch_IsPressed(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Touch_IsPressed(int argCount, VMValue* args, VMThread* thread) {
 	int touch_index = GET_ARG(0, GetInteger);
 	return INTEGER_VAL(InputManager::TouchIsPressed(touch_index));
 }
@@ -18734,7 +18565,7 @@ VMValue Touch_IsPressed(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns Touch
  */
-VMValue Touch_IsReleased(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Touch_IsReleased(int argCount, VMValue* args, VMThread* thread) {
 	int touch_index = GET_ARG(0, GetInteger);
 	return INTEGER_VAL(InputManager::TouchIsReleased(touch_index));
 }
@@ -18749,13 +18580,13 @@ VMValue Touch_IsReleased(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns TileCollision
  */
-VMValue TileCollision_Point(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileCollision_Point(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int x = (int)std::floor(GET_ARG(0, GetDecimal));
 	int y = (int)std::floor(GET_ARG(1, GetDecimal));
 
 	// 15, or 0b1111
-	return INTEGER_VAL(Scene::CollisionAt(x, y, 0, 15, NULL) >= 0);
+	return INTEGER_VAL(Scene::CollisionAt(x, y, 0, 15) >= 0);
 }
 /***
  * TileCollision.PointExtended
@@ -18767,14 +18598,14 @@ VMValue TileCollision_Point(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the angle of the ground if successful, `-1` if otherwise.
  * \ns TileCollision
  */
-VMValue TileCollision_PointExtended(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileCollision_PointExtended(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int x = (int)std::floor(GET_ARG(0, GetDecimal));
 	int y = (int)std::floor(GET_ARG(1, GetDecimal));
 	int collisionField = GET_ARG(2, GetInteger);
 	int collisionSide = GET_ARG(3, GetInteger);
 
-	return INTEGER_VAL(Scene::CollisionAt(x, y, collisionField, collisionSide, NULL));
+	return INTEGER_VAL(Scene::CollisionAt(x, y, collisionField, collisionSide));
 }
 /***
  * TileCollision.Line
@@ -18789,7 +18620,7 @@ VMValue TileCollision_PointExtended(int argCount, VMValue* args, Uint32 threadID
  * \return boolean Returns `true` if tile collision happened, and sets <ref Entity.SensorCollided>, <ref Entity.SensorX>, <ref Entity.SensorY>, and <ref Entity.SensorAngle>. Otherwise, just returns `false`.
  * \ns TileCollision
  */
-VMValue TileCollision_Line(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileCollision_Line(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(7);
 	int x = (int)std::floor(GET_ARG(0, GetDecimal));
 	int y = (int)std::floor(GET_ARG(1, GetDecimal));
@@ -18833,7 +18664,7 @@ VMValue TileCollision_Line(int argCount, VMValue* args, Uint32 threadID) {
  * \param frameIndex (integer): Frame index. (`-1` for default tile frame)
  * \ns TileInfo
  */
-VMValue TileInfo_SetSpriteInfo(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_SetSpriteInfo(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int tileID = GET_ARG(0, GetInteger);
 	int spriteIndex = GET_ARG(1, GetInteger);
@@ -18868,7 +18699,7 @@ VMValue TileInfo_SetSpriteInfo(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the tile is empty space.
  * \ns TileInfo
  */
-VMValue TileInfo_IsEmptySpace(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_IsEmptySpace(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	return INTEGER_VAL(tileID == Scene::EmptyTile);
@@ -18879,7 +18710,7 @@ VMValue TileInfo_IsEmptySpace(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the ID of the scene's empty tile space.
  * \ns TileInfo
  */
-VMValue TileInfo_GetEmptyTile(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_GetEmptyTile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::EmptyTile);
 }
@@ -18895,7 +18726,7 @@ VMValue TileInfo_GetEmptyTile(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Collision position on the tile, X position if the directionType is Left/Right, Y position if the directionType is Up/Down, -1 if there was no collision.
  * \ns TileInfo
  */
-VMValue TileInfo_GetCollision(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_GetCollision(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(4);
 	int tileID = GET_ARG(0, GetInteger);
 	int collisionField = GET_ARG(1, GetInteger);
@@ -18910,7 +18741,7 @@ VMValue TileInfo_GetCollision(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size() ||
-		collisionField >= Scene::TileCfg.size()) {
+		collisionField < 0 || (size_t)collisionField >= Scene::TileCfg.size()) {
 		return INTEGER_VAL(-1);
 	}
 
@@ -18954,7 +18785,7 @@ VMValue TileInfo_GetCollision(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Angle value between 0x00 to 0xFF at the specified direction.
  * \ns TileInfo
  */
-VMValue TileInfo_GetAngle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_GetAngle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 	int tileID = GET_ARG(0, GetInteger);
 	int collisionField = GET_ARG(1, GetInteger);
@@ -18968,7 +18799,7 @@ VMValue TileInfo_GetAngle(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size() ||
-		collisionField >= Scene::TileCfg.size()) {
+		collisionField < 0 || (size_t)collisionField >= Scene::TileCfg.size()) {
 		return INTEGER_VAL(-1);
 	}
 
@@ -19001,7 +18832,7 @@ VMValue TileInfo_GetAngle(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Behavior flag of the tile.
  * \ns TileInfo
  */
-VMValue TileInfo_GetBehaviorFlag(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_GetBehaviorFlag(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	int collisionPlane = GET_ARG(1, GetInteger);
@@ -19012,7 +18843,7 @@ VMValue TileInfo_GetBehaviorFlag(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size() ||
-		collisionPlane >= Scene::TileCfg.size()) {
+		collisionPlane < 0 || (size_t)collisionPlane >= Scene::TileCfg.size()) {
 		return INTEGER_VAL(0);
 	}
 
@@ -19028,7 +18859,7 @@ VMValue TileInfo_GetBehaviorFlag(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the tile is a ceiling tile.
  * \ns TileInfo
  */
-VMValue TileInfo_IsCeiling(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_IsCeiling(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	int collisionPlane = GET_ARG(1, GetInteger);
@@ -19039,7 +18870,7 @@ VMValue TileInfo_IsCeiling(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	if (tileID < 0 || tileID >= (int)Scene::TileSpriteInfos.size() ||
-		collisionPlane >= Scene::TileCfg.size()) {
+		collisionPlane < 0 || (size_t)collisionPlane >= Scene::TileCfg.size()) {
 		return INTEGER_VAL(0);
 	}
 
@@ -19055,7 +18886,7 @@ VMValue TileInfo_IsCeiling(int argCount, VMValue* args, Uint32 threadID) {
  * \return value Returns the property, or `null` if it doesn't exist.
  * \ns TileInfo
  */
-VMValue TileInfo_GetProperty(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_GetProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
@@ -19069,12 +18900,12 @@ VMValue TileInfo_GetProperty(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 
-	HashMap<Property>* properties = tileset->PropertiesPerTile[tileID];
+	PropertyMap* properties = tileset->PropertiesPerTile[tileID];
 	if (!properties || !properties->Exists(property)) {
 		return NULL_VAL;
 	}
 
-	return Value::FromProperty(properties->Get(property));
+	return GetScriptManager(thread)->ValueFromProperty(properties->Get(property));
 }
 /***
  * TileInfo.PropertyExists
@@ -19084,7 +18915,7 @@ VMValue TileInfo_GetProperty(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns TileInfo
  */
-VMValue TileInfo_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
+VMValue TileInfo_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
@@ -19098,7 +18929,7 @@ VMValue TileInfo_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
 		return INTEGER_VAL(false);
 	}
 
-	HashMap<Property>* properties = tileset->PropertiesPerTile[tileID];
+	PropertyMap* properties = tileset->PropertiesPerTile[tileID];
 	if (!properties) {
 		return INTEGER_VAL(false);
 	}
@@ -19111,20 +18942,29 @@ VMValue TileInfo_PropertyExists(int argCount, VMValue* args, Uint32 threadID) {
 struct _Thread_Bundle {
 	ObjFunction Callback;
 	int ArgCount;
-	int ThreadIndex;
+	void* Thread;
 };
+
+static SDL_mutex* ScriptLock = NULL;
+
+static int _Thread_Lock(hsl_Context* context) {
+	return SDL_LockMutex(ScriptLock) == 0;
+}
+static int _Thread_Unlock(hsl_Context* context) {
+	return SDL_UnlockMutex(ScriptLock) == 0;
+}
 
 int _Thread_RunEvent(void* op) {
 	_Thread_Bundle* bundle;
 	bundle = (_Thread_Bundle*)op;
 
 	VMValue* args = (VMValue*)(bundle + 1);
-	VMThread* thread = ScriptManager::Threads + bundle->ThreadIndex;
+	VMThread* thread = (VMThread*)bundle->Thread;
 	VMValue callbackVal = OBJECT_VAL(&bundle->Callback);
 
 	// if (bundle->Callback.Method == NULL) {
 	//     Log::Print(Log::LOG_ERROR, "No callback.");
-	//     ScriptManager::ThreadCount--;
+	//     thread->Manager->ThreadCount--;
 	//     free(bundle);
 	//     return 0;
 	// }
@@ -19137,8 +18977,8 @@ int _Thread_RunEvent(void* op) {
 
 	free(bundle);
 
-	ScriptManager::ThreadCount--;
-	Log::Print(Log::LOG_IMPORTANT, "Thread %d closed.", ScriptManager::ThreadCount);
+	thread->Manager->DisposeThread(thread);
+	Log::Print(Log::LOG_IMPORTANT, "Thread %d closed.", thread->Manager->ThreadCount);
 	return 0;
 }
 /***
@@ -19147,12 +18987,15 @@ int _Thread_RunEvent(void* op) {
  * \return
  * \ns Thread
  */
-VMValue Thread_RunEvent(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Thread_RunEvent(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 
 	ObjFunction* callback = NULL;
 	if (IS_BOUND_METHOD(args[0])) {
-		callback = GET_ARG(0, GetBoundMethod)->Method;
+		ObjBoundMethod* bound = GET_ARG(0, GetBoundMethod);
+		if (!bound->IsBoundToNative()) {
+			callback = (ObjFunction*)bound->Method;
+		}
 	}
 	else if (IS_FUNCTION(args[0])) {
 		callback = AS_FUNCTION(args[0]);
@@ -19167,12 +19010,27 @@ VMValue Thread_RunEvent(int argCount, VMValue* args, Uint32 threadID) {
 
 	int subArgCount = argCount - 1;
 
+	// Locking is only needed once a script starts another thread
+	if (!ScriptLock) {
+		ScriptLock = SDL_CreateMutex();
+		hsl_set_lock_function(_Thread_Lock);
+		hsl_set_unlock_function(_Thread_Unlock);
+
+		// The VM unlocks after calling this function
+		SDL_LockMutex(ScriptLock);
+	}
+
+	VMThread* newThread = thread->Manager->NewThread();
+	if (!newThread) {
+		return NULL_VAL;
+	}
+
 	_Thread_Bundle* bundle =
 		(_Thread_Bundle*)malloc(sizeof(_Thread_Bundle) + subArgCount * sizeof(VMValue));
 	bundle->Callback = *callback;
 	bundle->Callback.Object.Next = NULL;
 	bundle->ArgCount = subArgCount;
-	bundle->ThreadIndex = ScriptManager::ThreadCount++;
+	bundle->Thread = newThread;
 	if (subArgCount > 0) {
 		memcpy(bundle + 1, args + 1, subArgCount * sizeof(VMValue));
 	}
@@ -19188,7 +19046,7 @@ VMValue Thread_RunEvent(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Thread
  */
-VMValue Thread_Sleep(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Thread_Sleep(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	SDL_Delay(GET_ARG(0, GetInteger));
 	return NULL_VAL;
@@ -19204,7 +19062,7 @@ VMValue Thread_Sleep(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer The index of the created vertex buffer.
  * \ns VertexBuffer
  */
-VMValue VertexBuffer_Create(int argCount, VMValue* args, Uint32 threadID) {
+VMValue VertexBuffer_Create(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	Uint32 numVertices = GET_ARG(0, GetInteger);
 	Uint32 unloadPolicy = GET_ARG(1, GetInteger);
@@ -19223,10 +19081,10 @@ VMValue VertexBuffer_Create(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns VertexBuffer
  */
-VMValue VertexBuffer_Resize(int argCount, VMValue* args, Uint32 threadID) {
+VMValue VertexBuffer_Resize(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
-	Uint32 vertexBufferIndex = GET_ARG(0, GetInteger);
-	Uint32 numVertices = GET_ARG(1, GetInteger);
+	int vertexBufferIndex = GET_ARG(0, GetInteger);
+	int numVertices = GET_ARG(1, GetInteger);
 	if (vertexBufferIndex < 0 || vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
 		return NULL_VAL;
 	}
@@ -19244,9 +19102,9 @@ VMValue VertexBuffer_Resize(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns VertexBuffer
  */
-VMValue VertexBuffer_Clear(int argCount, VMValue* args, Uint32 threadID) {
+VMValue VertexBuffer_Clear(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
-	Uint32 vertexBufferIndex = GET_ARG(0, GetInteger);
+	int vertexBufferIndex = GET_ARG(0, GetInteger);
 	if (vertexBufferIndex < 0 || vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
 		return NULL_VAL;
 	}
@@ -19264,9 +19122,9 @@ VMValue VertexBuffer_Clear(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns VertexBuffer
  */
-VMValue VertexBuffer_Delete(int argCount, VMValue* args, Uint32 threadID) {
+VMValue VertexBuffer_Delete(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
-	Uint32 vertexBufferIndex = GET_ARG(0, GetInteger);
+	int vertexBufferIndex = GET_ARG(0, GetInteger);
 	if (vertexBufferIndex < 0 || vertexBufferIndex >= MAX_VERTEX_BUFFERS) {
 		return NULL_VAL;
 	}
@@ -19283,11 +19141,13 @@ VMValue VertexBuffer_Delete(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_Play(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_Play(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	video->Player->Play();
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19297,11 +19157,13 @@ VMValue Video_Play(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_Pause(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_Pause(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	video->Player->Pause();
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19311,11 +19173,13 @@ VMValue Video_Pause(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_Resume(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_Resume(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	video->Player->Play();
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19325,12 +19189,14 @@ VMValue Video_Resume(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_Stop(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_Stop(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	video->Player->Stop();
 	video->Player->Seek(0);
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19340,7 +19206,7 @@ VMValue Video_Stop(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_Close(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_Close(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 
@@ -19352,6 +19218,8 @@ VMValue Video_Close(int argCount, VMValue* args, Uint32 threadID) {
 #ifdef USING_FFMPEG
 	video->Source->Close();
 	video->Player->Close();
+#else
+	(void)video;
 #endif
 
 	if (!resource) {
@@ -19372,11 +19240,13 @@ VMValue Video_Close(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_IsBuffering(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_IsBuffering(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	return INTEGER_VAL(video->Player->IsOutputEmpty());
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19386,11 +19256,13 @@ VMValue Video_IsBuffering(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_IsPlaying(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	return INTEGER_VAL(video->Player->GetPlayerState() == MediaPlayer::KIT_PLAYING);
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19400,11 +19272,13 @@ VMValue Video_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_IsPaused(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_IsPaused(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	return INTEGER_VAL(video->Player->GetPlayerState() == MediaPlayer::KIT_PAUSED);
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19414,12 +19288,15 @@ VMValue Video_IsPaused(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_SetPosition(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_SetPosition(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	MediaBag* video = GET_ARG(0, GetVideo);
 	float position = GET_ARG(1, GetDecimal);
 #ifdef USING_FFMPEG
 	video->Player->Seek(position);
+#else
+	(void)video;
+	(void)position;
 #endif
 	return NULL_VAL;
 }
@@ -19429,7 +19306,7 @@ VMValue Video_SetPosition(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_SetBufferDuration(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_SetBufferDuration(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19438,7 +19315,7 @@ VMValue Video_SetBufferDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_SetTrackEnabled(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_SetTrackEnabled(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19447,11 +19324,13 @@ VMValue Video_SetTrackEnabled(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetPosition(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetPosition(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	return DECIMAL_VAL((float)video->Player->GetPosition());
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19461,11 +19340,13 @@ VMValue Video_GetPosition(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetDuration(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	return DECIMAL_VAL((float)video->Player->GetDuration());
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19475,7 +19356,7 @@ VMValue Video_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetBufferDuration(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetBufferDuration(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19484,11 +19365,13 @@ VMValue Video_GetBufferDuration(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetBufferEnd(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetBufferEnd(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 #ifdef USING_FFMPEG
 	return DECIMAL_VAL((float)video->Player->GetBufferPosition());
+#else
+	(void)video;
 #endif
 	return NULL_VAL;
 }
@@ -19498,7 +19381,7 @@ VMValue Video_GetBufferEnd(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetTrackCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetTrackCount(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19507,7 +19390,7 @@ VMValue Video_GetTrackCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetTrackEnabled(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetTrackEnabled(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19516,7 +19399,7 @@ VMValue Video_GetTrackEnabled(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetTrackName(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetTrackName(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19525,7 +19408,7 @@ VMValue Video_GetTrackName(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetTrackLanguage(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetTrackLanguage(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19534,7 +19417,7 @@ VMValue Video_GetTrackLanguage(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetDefaultVideoTrack(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetDefaultVideoTrack(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19543,7 +19426,7 @@ VMValue Video_GetDefaultVideoTrack(int argCount, VMValue* args, Uint32 threadID)
  * \return
  * \ns Video
  */
-VMValue Video_GetDefaultAudioTrack(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetDefaultAudioTrack(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19552,7 +19435,7 @@ VMValue Video_GetDefaultAudioTrack(int argCount, VMValue* args, Uint32 threadID)
  * \return
  * \ns Video
  */
-VMValue Video_GetDefaultSubtitleTrack(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetDefaultSubtitleTrack(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
@@ -19561,7 +19444,7 @@ VMValue Video_GetDefaultSubtitleTrack(int argCount, VMValue* args, Uint32 thread
  * \return
  * \ns Video
  */
-VMValue Video_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 	if (video->VideoTexture) {
@@ -19576,7 +19459,7 @@ VMValue Video_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns Video
  */
-VMValue Video_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Video_GetHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
 	if (video->VideoTexture) {
@@ -19595,7 +19478,7 @@ VMValue Video_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \param x (number): Desired X position.
  * \ns View
  */
-VMValue View_SetX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	float value = GET_ARG(1, GetDecimal);
@@ -19610,7 +19493,7 @@ VMValue View_SetX(int argCount, VMValue* args, Uint32 threadID) {
  * \param y (number): Desired Y position.
  * \ns View
  */
-VMValue View_SetY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	float value = GET_ARG(1, GetDecimal);
@@ -19625,7 +19508,7 @@ VMValue View_SetY(int argCount, VMValue* args, Uint32 threadID) {
  * \param z (number): Desired Z position.
  * \ns View
  */
-VMValue View_SetZ(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetZ(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	float value = GET_ARG(1, GetDecimal);
@@ -19642,7 +19525,7 @@ VMValue View_SetZ(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt z (number): Desired Z position.
  * \ns View
  */
-VMValue View_SetPosition(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetPosition(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19660,7 +19543,7 @@ VMValue View_SetPosition(int argCount, VMValue* args, Uint32 threadID) {
  * \param x (number): Desired X adjust amount.
  * \ns View
  */
-VMValue View_AdjustX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_AdjustX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19674,7 +19557,7 @@ VMValue View_AdjustX(int argCount, VMValue* args, Uint32 threadID) {
 * \param y (number): Desired Y adjust amount.
 * \ns View
 */
-VMValue View_AdjustY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_AdjustY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19688,7 +19571,7 @@ VMValue View_AdjustY(int argCount, VMValue* args, Uint32 threadID) {
 * \param z (number): Desired Z adjust amount.
 * \ns View
 */
-VMValue View_AdjustZ(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_AdjustZ(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19704,7 +19587,7 @@ VMValue View_AdjustZ(int argCount, VMValue* args, Uint32 threadID) {
  * \paramOpt z (number): Desired Z scale.
  * \ns View
  */
-VMValue View_SetScale(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetScale(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19722,7 +19605,7 @@ VMValue View_SetScale(int argCount, VMValue* args, Uint32 threadID) {
  * \param z (number): Desired Z angle.
  * \ns View
  */
-VMValue View_SetAngle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetAngle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19740,7 +19623,7 @@ VMValue View_SetAngle(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns View
  */
-VMValue View_SetSize(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetSize(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int view_index = GET_ARG(0, GetInteger);
 	float view_w = GET_ARG(1, GetDecimal);
@@ -19756,7 +19639,7 @@ VMValue View_SetSize(int argCount, VMValue* args, Uint32 threadID) {
  * \param aspectMode (<ref ASPECTMODE_*>): Desired aspect mode.
  * \ns View
  */
-VMValue View_SetAspectMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetAspectMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	int aspectMode = GET_ARG(1, GetInteger);
@@ -19775,7 +19658,7 @@ VMValue View_SetAspectMode(int argCount, VMValue* args, Uint32 threadID) {
  * \param x (number): Desired X position.
  * \ns View
  */
-VMValue View_SetOutputX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetOutputX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	float value = GET_ARG(1, GetDecimal);
@@ -19790,7 +19673,7 @@ VMValue View_SetOutputX(int argCount, VMValue* args, Uint32 threadID) {
  * \param y (number): Desired Y position.
  * \ns View
  */
-VMValue View_SetOutputY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetOutputY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	float value = GET_ARG(1, GetDecimal);
@@ -19806,7 +19689,7 @@ VMValue View_SetOutputY(int argCount, VMValue* args, Uint32 threadID) {
  * \param y (number): Desired Y position.
  * \ns View
  */
-VMValue View_SetOutputPosition(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetOutputPosition(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19822,7 +19705,7 @@ VMValue View_SetOutputPosition(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): Desired height.
  * \ns View
  */
-VMValue View_SetOutputSize(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetOutputSize(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(3);
 	int view_index = GET_ARG(0, GetInteger);
 	float view_w = GET_ARG(1, GetDecimal);
@@ -19839,7 +19722,7 @@ VMValue View_SetOutputSize(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19852,7 +19735,7 @@ VMValue View_GetX(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19865,7 +19748,7 @@ VMValue View_GetY(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetZ(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetZ(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19878,7 +19761,7 @@ VMValue View_GetZ(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19891,7 +19774,7 @@ VMValue View_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19904,7 +19787,7 @@ VMValue View_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetCenterX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetCenterX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19917,7 +19800,7 @@ VMValue View_GetCenterX(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetCenterY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetCenterY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19930,7 +19813,7 @@ VMValue View_GetCenterY(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetOutputX(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetOutputX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19943,7 +19826,7 @@ VMValue View_GetOutputX(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetOutputY(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetOutputY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19956,7 +19839,7 @@ VMValue View_GetOutputY(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetOutputWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetOutputWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19969,7 +19852,7 @@ VMValue View_GetOutputWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return decimal Returns a decimal value.
  * \ns View
  */
-VMValue View_GetOutputHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetOutputHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19982,7 +19865,7 @@ VMValue View_GetOutputHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \return <ref ASPECTMODE_*> Returns the aspect mode of the view.
  * \ns View
  */
-VMValue View_GetAspectMode(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetAspectMode(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -19995,7 +19878,7 @@ VMValue View_GetAspectMode(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns View
  */
-VMValue View_IsUsingDrawTarget(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_IsUsingDrawTarget(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -20008,7 +19891,7 @@ VMValue View_IsUsingDrawTarget(int argCount, VMValue* args, Uint32 threadID) {
  * \param useDrawTarget (boolean): Whether to use a draw target.
  * \ns View
  */
-VMValue View_SetUseDrawTarget(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetUseDrawTarget(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	int usedrawtar = GET_ARG(1, GetInteger);
@@ -20023,7 +19906,7 @@ VMValue View_SetUseDrawTarget(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns View
  */
-VMValue View_GetDrawTarget(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetDrawTarget(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -20033,7 +19916,7 @@ VMValue View_GetDrawTarget(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	Texture* texture = Scene::Views[view_index].DrawTarget;
-	ObjTexture* textureObj = TextureImpl::GetTextureObject((void*)texture, true);
+	ObjTexture* textureObj = GetScriptManager(thread)->ImplTexture->GetTextureObject((void*)texture, true);
 	if (textureObj == nullptr) {
 		return NULL_VAL;
 	}
@@ -20051,7 +19934,7 @@ VMValue View_GetDrawTarget(int argCount, VMValue* args, Uint32 threadID) {
  * \param shader (Shader): The shader, or `null` to unset the shader.
  * \ns View
  */
-VMValue View_SetShader(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetShader(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	Shader* shader = nullptr;
@@ -20078,7 +19961,7 @@ VMValue View_SetShader(int argCount, VMValue* args, Uint32 threadID) {
  * \return Shader Returns a Shader, or `null`.
  * \ns View
  */
-VMValue View_GetShader(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetShader(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 
@@ -20098,7 +19981,7 @@ VMValue View_GetShader(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns View
  */
-VMValue View_IsUsingSoftwareRenderer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_IsUsingSoftwareRenderer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -20111,7 +19994,7 @@ VMValue View_IsUsingSoftwareRenderer(int argCount, VMValue* args, Uint32 threadI
  * \param useSoftwareRenderer (boolean): Whether to use the software renderer.
  * \ns View
  */
-VMValue View_SetUseSoftwareRenderer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetUseSoftwareRenderer(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	int usedswrend = GET_ARG(1, GetInteger);
@@ -20125,7 +20008,7 @@ VMValue View_SetUseSoftwareRenderer(int argCount, VMValue* args, Uint32 threadID
  * \return
  * \ns View
  */
-VMValue View_SetUsePerspective(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetUsePerspective(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 	int view_index = GET_ARG(0, GetInteger);
 	int useperspec = GET_ARG(1, GetInteger);
@@ -20144,7 +20027,7 @@ VMValue View_SetUsePerspective(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns View
  */
-VMValue View_IsEnabled(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_IsEnabled(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -20157,7 +20040,7 @@ VMValue View_IsEnabled(int argCount, VMValue* args, Uint32 threadID) {
  * \param enabled (boolean): Whether the camera should be enabled.
  * \ns View
  */
-VMValue View_SetEnabled(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetEnabled(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	int enabled = !!GET_ARG(1, GetInteger);
@@ -20172,7 +20055,7 @@ VMValue View_SetEnabled(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns a boolean value.
  * \ns View
  */
-VMValue View_IsVisible(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_IsVisible(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -20185,7 +20068,7 @@ VMValue View_IsVisible(int argCount, VMValue* args, Uint32 threadID) {
  * \param visible (boolean): Whether the camera should be visible.
  * \ns View
  */
-VMValue View_SetVisible(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetVisible(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	int visible = GET_ARG(1, GetInteger);
@@ -20199,7 +20082,7 @@ VMValue View_SetVisible(int argCount, VMValue* args, Uint32 threadID) {
  * \return
  * \ns View
  */
-VMValue View_SetFieldOfView(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetFieldOfView(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	float fovy = GET_ARG(1, GetDecimal);
@@ -20214,7 +20097,7 @@ VMValue View_SetFieldOfView(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns View
  */
-VMValue View_SetPriority(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_SetPriority(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int view_index = GET_ARG(0, GetInteger);
 	int priority = GET_ARG(1, GetInteger);
@@ -20229,7 +20112,7 @@ VMValue View_SetPriority(int argCount, VMValue* args, Uint32 threadID) {
  * \param priority (integer):
  * \ns View
  */
-VMValue View_GetPriority(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetPriority(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int view_index = GET_ARG(0, GetInteger);
 	CHECK_VIEW_INDEX();
@@ -20241,7 +20124,7 @@ VMValue View_GetPriority(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns View
  */
-VMValue View_GetCurrent(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetCurrent(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::ViewCurrent);
 }
@@ -20251,7 +20134,7 @@ VMValue View_GetCurrent(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns View
  */
-VMValue View_GetCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(MAX_SCENE_VIEWS);
 }
@@ -20261,7 +20144,7 @@ VMValue View_GetCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns an integer value.
  * \ns View
  */
-VMValue View_GetActiveCount(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_GetActiveCount(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Scene::ViewsActive);
 }
@@ -20274,7 +20157,7 @@ VMValue View_GetActiveCount(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the instance is on screen in any view.
  * \ns View
  */
-VMValue View_CheckOnScreen(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_CheckOnScreen(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(1);
 
 	ObjEntity* instance = GET_ARG(0, GetEntity);
@@ -20309,7 +20192,7 @@ VMValue View_CheckOnScreen(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the position is on screen in any view.
  * \ns View
  */
-VMValue View_CheckPosOnScreen(int argCount, VMValue* args, Uint32 threadID) {
+VMValue View_CheckPosOnScreen(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(4);
 
 	return INTEGER_VAL(Scene::CheckPosOnScreen(GET_ARG(0, GetDecimal),
@@ -20327,7 +20210,7 @@ VMValue View_CheckPosOnScreen(int argCount, VMValue* args, Uint32 threadID) {
  * \param height (number): The window height.
  * \ns Window
  */
-VMValue Window_SetSize(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetSize(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int window_w = (int)GET_ARG(0, GetDecimal);
 	int window_h = (int)GET_ARG(1, GetDecimal);
@@ -20355,7 +20238,7 @@ VMValue Window_SetSize(int argCount, VMValue* args, Uint32 threadID) {
  * \param isFullscreen (boolean): Whether the window should be fullscreen.
  * \ns Window
  */
-VMValue Window_SetFullscreen(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetFullscreen(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Application::SetWindowFullscreen(!!GET_ARG(0, GetInteger));
 	return NULL_VAL;
@@ -20366,7 +20249,7 @@ VMValue Window_SetFullscreen(int argCount, VMValue* args, Uint32 threadID) {
  * \param scale (integer): Window scale.
  * \ns Window
  */
-VMValue Window_SetScale(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetScale(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	int scale = GET_ARG(0, GetInteger);
 	Application::SetWindowScale(scale);
@@ -20378,7 +20261,7 @@ VMValue Window_SetScale(int argCount, VMValue* args, Uint32 threadID) {
  * \param isResizable (boolean): Whether or not the window should be resizable.
  * \ns Window
  */
-VMValue Window_SetResizable(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetResizable(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Application::SetWindowResizable(GET_ARG(0, GetInteger));
 	return NULL_VAL;
@@ -20389,7 +20272,7 @@ VMValue Window_SetResizable(int argCount, VMValue* args, Uint32 threadID) {
  * \param isBorderless (boolean): Whether the window should be borderless.
  * \ns Window
  */
-VMValue Window_SetBorderless(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetBorderless(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Application::SetWindowBorderless(!!GET_ARG(0, GetInteger));
 	return NULL_VAL;
@@ -20400,7 +20283,7 @@ VMValue Window_SetBorderless(int argCount, VMValue* args, Uint32 threadID) {
  * \param enableVsync (boolean): Whether the window should use V-Sync.
  * \ns Window
  */
-VMValue Window_SetVSync(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetVSync(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	Graphics::SetVSync((SDL_bool)!GET_ARG(0, GetInteger));
 	return NULL_VAL;
@@ -20412,7 +20295,7 @@ VMValue Window_SetVSync(int argCount, VMValue* args, Uint32 threadID) {
  * \param y (number): Window y
  * \ns Window
  */
-VMValue Window_SetPosition(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetPosition(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	SDL_SetWindowPosition(Application::Window, GET_ARG(0, GetInteger), GET_ARG(1, GetInteger));
 	return NULL_VAL;
@@ -20422,7 +20305,7 @@ VMValue Window_SetPosition(int argCount, VMValue* args, Uint32 threadID) {
  * \desc Sets the position of the active window to the center of the display.
  * \ns Window
  */
-VMValue Window_SetPositionCentered(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetPositionCentered(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	SDL_SetWindowPosition(Application::Window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 	return NULL_VAL;
@@ -20433,7 +20316,7 @@ VMValue Window_SetPositionCentered(int argCount, VMValue* args, Uint32 threadID)
  * \param title (string): Window title
  * \ns Window
  */
-VMValue Window_SetTitle(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetTitle(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* string = GET_ARG(0, GetString);
 	Application::SetWindowTitle(string);
@@ -20445,7 +20328,7 @@ VMValue Window_SetTitle(int argCount, VMValue* args, Uint32 threadID) {
  * \param shader (Shader): The shader, or `null` to unset the shader.
  * \ns Window
  */
-VMValue Window_SetPostProcessingShader(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_SetPostProcessingShader(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 
 	if (IS_NULL(args[0])) {
@@ -20465,7 +20348,7 @@ VMValue Window_SetPostProcessingShader(int argCount, VMValue* args, Uint32 threa
 
 		Graphics::SetPostProcessShader(shader);
 	} catch (const std::runtime_error& error) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(false, "%s", error.what());
+		thread->ThrowRuntimeError("%s", error.what());
 	}
 
 	return NULL_VAL;
@@ -20476,7 +20359,7 @@ VMValue Window_SetPostProcessingShader(int argCount, VMValue* args, Uint32 threa
  * \return integer Returns the width of the active window.
  * \ns Window
  */
-VMValue Window_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_GetWidth(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	int v;
 	SDL_GetWindowSize(Application::Window, &v, NULL);
@@ -20488,7 +20371,7 @@ VMValue Window_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the height of the active window.
  * \ns Window
  */
-VMValue Window_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_GetHeight(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	int v;
 	SDL_GetWindowSize(Application::Window, NULL, &v);
@@ -20500,7 +20383,7 @@ VMValue Window_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the window is fullscreen.
  * \ns Window
  */
-VMValue Window_GetFullscreen(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_GetFullscreen(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::GetWindowFullscreen());
 }
@@ -20510,7 +20393,7 @@ VMValue Window_GetFullscreen(int argCount, VMValue* args, Uint32 threadID) {
  * \return integer Returns the scale of the window.
  * \ns Window
  */
-VMValue Window_GetScale(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_GetScale(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::WindowScale);
 }
@@ -20520,7 +20403,7 @@ VMValue Window_GetScale(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns `true` if the window is resizable, `false` if otherwise.
  * \ns Window
  */
-VMValue Window_GetResizable(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_GetResizable(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::WindowResizable);
 }
@@ -20530,7 +20413,7 @@ VMValue Window_GetResizable(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns `true` if the window can be resized, `false` if otherwise.
  * \ns Window
  */
-VMValue Window_CanBeResized(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_CanBeResized(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	return INTEGER_VAL(Application::IsWindowResizable());
 }
@@ -20539,15 +20422,15 @@ VMValue Window_CanBeResized(int argCount, VMValue* args, Uint32 threadID) {
  * \deprecated Use <ref Window.CanBeResized> instead.
  * \ns Window
  */
-VMValue Window_IsResizeable(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Window_IsResizeable(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
-	return Window_CanBeResized(argCount, args, threadID);
+	return Window_CanBeResized(argCount, args, thread);
 }
 // #endregion
 
 // #region XML
-static VMValue XML_FillMap(XMLNode* parent) {
-	ObjMap* map = NewMap();
+static VMValue XML_FillMap(VMThread* thread, XMLNode* parent) {
+	ObjMap* map = thread->Manager->NewMap();
 
 	XMLAttributes* attributes = &parent->attributes;
 	size_t numAttr = attributes->KeyVector.size();
@@ -20557,11 +20440,11 @@ static VMValue XML_FillMap(XMLNode* parent) {
 		Token text = parent->children[0]->name;
 
 		if (numAttr) {
-			VMValue value = OBJECT_VAL(CopyString(text.Start, text.Length));
-			AddToMap(map, "#text", value);
+			VMValue value = OBJECT_VAL(thread->Manager->CopyString(text.Start, text.Length));
+			AddToMap(thread, map, "#text", value);
 		}
 		else {
-			return OBJECT_VAL(CopyString(text.Start, text.Length));
+			return OBJECT_VAL(thread->Manager->CopyString(text.Start, text.Length));
 		}
 	}
 	else {
@@ -20569,7 +20452,7 @@ static VMValue XML_FillMap(XMLNode* parent) {
 			XMLNode* node = parent->children[i];
 
 			Token* nodeName = &node->name;
-			VMValue key = OBJECT_VAL(CopyString(nodeName->Start, nodeName->Length));
+			VMValue key = OBJECT_VAL(thread->Manager->CopyString(nodeName->Start, nodeName->Length));
 			Uint32 keyHash = Value::Hash(key);
 
 			// If the key already exists, push into it
@@ -20579,7 +20462,7 @@ static VMValue XML_FillMap(XMLNode* parent) {
 
 				// Turn the value into an array if it isn't one
 				if (!IS_ARRAY(thisVal)) {
-					thisArray = NewArray();
+					thisArray = thread->Manager->NewArray();
 					thisArray->Values->push_back(thisVal);
 					map->Values->Put(keyHash, OBJECT_VAL(thisArray));
 				}
@@ -20587,11 +20470,11 @@ static VMValue XML_FillMap(XMLNode* parent) {
 					thisArray = AS_ARRAY(thisVal);
 				}
 
-				thisArray->Values->push_back(XML_FillMap(node));
+				thisArray->Values->push_back(XML_FillMap(thread, node));
 			}
 			else {
 				map->Keys->Put(keyHash, key);
-				map->Values->Put(keyHash, XML_FillMap(node));
+				map->Values->Put(keyHash, XML_FillMap(thread, node));
 			}
 		}
 	}
@@ -20619,10 +20502,10 @@ static VMValue XML_FillMap(XMLNode* parent) {
 
 		snprintf(attrName, attrNameSize, "#%s", key);
 
-		VMValue keyValue = OBJECT_VAL(CopyString(attrName, attrNameSize - 1));
+		VMValue keyValue = OBJECT_VAL(thread->Manager->CopyString(attrName, attrNameSize - 1));
 		Uint32 keyHash = Value::Hash(keyValue);
 		map->Keys->Put(keyHash, keyValue);
-		map->Values->Put(keyHash, OBJECT_VAL(CopyString(value)));
+		map->Values->Put(keyHash, OBJECT_VAL(thread->Manager->CopyString(value)));
 
 		Memory::Free(value);
 	}
@@ -20638,7 +20521,7 @@ static VMValue XML_FillMap(XMLNode* parent) {
  * \return map Returns a map value if the text can be decoded, otherwise returns `null`.
  * \ns XML
  */
-VMValue XML_Parse(int argCount, VMValue* args, Uint32 threadID) {
+VMValue XML_Parse(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	ObjString* string = GET_ARG(0, GetVMString);
 	if (!string) {
@@ -20646,14 +20529,14 @@ VMValue XML_Parse(int argCount, VMValue* args, Uint32 threadID) {
 	}
 
 	VMValue mapValue = NULL_VAL;
-	if (ScriptManager::Lock()) {
+	if (thread->Manager->Lock()) {
 		char* text = StringUtils::Duplicate(string->Chars);
 
 		MemoryStream* stream = MemoryStream::New(text, strlen(text));
 		if (stream) {
 			XMLNode* xmlRoot = XMLParser::ParseFromStream(stream);
 			if (xmlRoot) {
-				mapValue = XML_FillMap(xmlRoot);
+				mapValue = XML_FillMap(thread, xmlRoot);
 
 				// XMLParser will realloc text, so the stream needs to free it.
 				stream->owns_memory = true;
@@ -20667,69 +20550,47 @@ VMValue XML_Parse(int argCount, VMValue* args, Uint32 threadID) {
 			Memory::Free(text);
 		}
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 	}
 	return mapValue;
 }
 // #endregion
 
-#define String_CaseMapBind(lowerCase, upperCase) \
-	String_ToUpperCase_Map_ExtendedASCII[(Uint8)lowerCase] = (Uint8)upperCase; \
-	String_ToLowerCase_Map_ExtendedASCII[(Uint8)upperCase] = (Uint8)lowerCase;
-
-#define DEF_CONST_INT(a, b) ScriptManager::GlobalConstInteger(NULL, a, b)
-#define DEF_LINK_INT(a, b) ScriptManager::GlobalLinkInteger(NULL, a, b)
-#define DEF_CONST_DECIMAL(a, b) ScriptManager::GlobalConstDecimal(NULL, a, b)
-#define DEF_LINK_DECIMAL(a, b) ScriptManager::GlobalLinkDecimal(NULL, a, b)
+#define DEF_CONST_INT(a, b) manager->GlobalConstInteger(NULL, a, b)
+#define DEF_LINK_INT(a, b) manager->GlobalLinkInteger(NULL, a, b)
+#define DEF_CONST_DECIMAL(a, b) manager->GlobalConstDecimal(NULL, a, b)
+#define DEF_LINK_DECIMAL(a, b) manager->GlobalLinkDecimal(NULL, a, b)
 #define DEF_ENUM(a) DEF_CONST_INT(#a, a)
 #define DEF_ENUM_CLASS(a, b) DEF_CONST_INT(#a "_" #b, (int)a::b)
 #define DEF_ENUM_NAMED(a, b, c) DEF_CONST_INT(a "_" #c, (int)b::c)
-#define DEF_ENUM_IN_CLASS(a, b) ScriptManager::GlobalConstInteger(klass, a, b)
+#define DEF_ENUM_IN_CLASS(a, b) manager->GlobalConstInteger(klass, a, b)
 
-void StandardLibrary::Link() {
-	ObjClass* klass;
-
-	for (int i = 0; i < 0x100; i++) {
-		String_ToUpperCase_Map_ExtendedASCII[i] = (Uint8)i;
-		String_ToLowerCase_Map_ExtendedASCII[i] = (Uint8)i;
-	}
-	for (int i = 'a'; i <= 'z'; i++) {
-		int upperCase = i + ('A' - 'a');
-		String_ToUpperCase_Map_ExtendedASCII[i] = (Uint8)upperCase;
-		String_ToLowerCase_Map_ExtendedASCII[upperCase] = (Uint8)i;
-	}
-	String_CaseMapBind(L'ç', L'Ç');
-	String_CaseMapBind(L'ü', L'Ü');
-	String_CaseMapBind(L'á', L'Ç');
-	String_CaseMapBind(L'é', L'É');
-	String_CaseMapBind(L'ç', L'Ç');
-	String_CaseMapBind(L'ç', L'Ç');
-	String_CaseMapBind(L'ç', L'Ç');
-	String_CaseMapBind(L'ç', L'Ç');
-	String_CaseMapBind(L'ç', L'Ç');
-
+void StandardLibrary::Init() {
 	textAlign = 0.0f;
 	textBaseline = 0.0f;
 	textAscent = 1.25f;
 	textAdvance = 1.0f;
+}
+void StandardLibrary::Link(ScriptManager* manager) {
+	ObjClass* klass;
 
 #define INIT_CLASS(className) \
-	klass = NewClass(#className); \
-	ScriptManager::Constants->Put(klass->Hash, OBJECT_VAL(klass));
+	klass = manager->NewClass(#className); \
+	manager->Constants->Put(klass->Hash, OBJECT_VAL(klass));
 #define GET_CLASS(className) \
-	klass = AS_CLASS(ScriptManager::Globals->Get(#className))
+	klass = AS_CLASS(manager->Globals->Get(#className))
 #define DEF_NATIVE(className, funcName) \
-	ScriptManager::DefineNative(klass, #funcName, className##_##funcName)
+	manager->DefineNative(klass, #funcName, className##_##funcName)
 
 #define INIT_NAMESPACE(nsName) \
-	ObjNamespace* ns_##nsName = NewNamespace(#nsName); \
-	ScriptManager::Constants->Put(#nsName, OBJECT_VAL(ns_##nsName)); \
-	ScriptManager::AllNamespaces.push_back(ns_##nsName)
+	ObjNamespace* ns_##nsName = manager->NewNamespace(#nsName); \
+	manager->Constants->Put(#nsName, OBJECT_VAL(ns_##nsName)); \
+	manager->AllNamespaces.push_back(ns_##nsName)
 #define INIT_NAMESPACED_CLASS(nsName, className) \
-	klass = NewClass(#className); \
+	klass = manager->NewClass(#className); \
 	ns_##nsName->Fields->Put(klass->Hash, OBJECT_VAL(klass))
 #define DEF_NAMESPACED_NATIVE(className, funcName) \
-	ScriptManager::DefineNative(klass, #funcName, className##_##funcName)
+	manager->DefineNative(klass, #funcName, className##_##funcName)
 
 	/***
     * \namespace RSDK
@@ -20747,11 +20608,16 @@ void StandardLibrary::Link() {
     * \class Animator
     * \desc A sprite animation player.
     */
-	INIT_CLASS(Animator);
+	GET_CLASS(Animator);
 	DEF_NATIVE(Animator, Create);
 	DEF_NATIVE(Animator, Remove);
+	DEF_NATIVE(Animator, Copy);
+	DEF_NATIVE(Animator, CopyFrom);
 	DEF_NATIVE(Animator, SetAnimation);
 	DEF_NATIVE(Animator, Animate);
+	DEF_NATIVE(Animator, StartAnimation);
+	DEF_NATIVE(Animator, StopAnimation);
+	DEF_NATIVE(Animator, AnimationEnded);
 	DEF_NATIVE(Animator, GetSprite);
 	DEF_NATIVE(Animator, GetCurrentAnimation);
 	DEF_NATIVE(Animator, GetCurrentFrame);
@@ -20764,6 +20630,7 @@ void StandardLibrary::Link() {
 	DEF_NATIVE(Animator, GetFrameCount);
 	DEF_NATIVE(Animator, GetLoopIndex);
 	DEF_NATIVE(Animator, GetRotationStyle);
+	DEF_NATIVE(Animator, GetAnimationLoop);
 	DEF_NATIVE(Animator, SetSprite);
 	DEF_NATIVE(Animator, SetCurrentAnimation);
 	DEF_NATIVE(Animator, SetCurrentFrame);
@@ -20774,6 +20641,7 @@ void StandardLibrary::Link() {
 	DEF_NATIVE(Animator, SetFrameCount);
 	DEF_NATIVE(Animator, SetLoopIndex);
 	DEF_NATIVE(Animator, SetRotationStyle);
+	DEF_NATIVE(Animator, SetAnimationLoop);
 	DEF_NATIVE(Animator, AdjustCurrentAnimation);
 	DEF_NATIVE(Animator, AdjustCurrentFrame);
 	DEF_NATIVE(Animator, AdjustAnimationSpeed);
@@ -21239,7 +21107,7 @@ They require the Game SDK library to be present.
 		CONST_AXIS(TRIGGERRIGHT, TriggerRight);
 	}
 #undef CONST_AXIS
-#define CONST_CONTROLLER(type) DEF_CONST_INT("Axis_" #type, (int)ControllerType::type)
+#define CONST_CONTROLLER(type) DEF_CONST_INT("Controller_" #type, (int)ControllerType::type)
 	{
 		/***
         * \enum Controller_Xbox360
@@ -21517,9 +21385,11 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	DEF_NATIVE(Draw, TextArray);
 	DEF_NATIVE(Draw, SetBlendColor);
 	DEF_NATIVE(Draw, SetTextureBlend);
+	DEF_NATIVE(Draw, SetLineWidth);
 	DEF_NATIVE(Draw, SetBlendMode);
 	DEF_NATIVE(Draw, SetBlendFactor);
 	DEF_NATIVE(Draw, SetBlendFactorExtended);
+	DEF_NATIVE(Draw, SetBlendEquation);
 	DEF_NATIVE(Draw, SetCompareColor);
 	DEF_NATIVE(Draw, SetTintColor);
 	DEF_NATIVE(Draw, SetTintMode);
@@ -21607,7 +21477,7 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	*/
 	DEF_CONST_INT("TEXTUREFORMAT_ARGB8888", TextureFormat_ARGB8888);
 	/***
-	* \enum TEXTUREFORMAT_RGA888
+	* \enum TEXTUREFORMAT_RGB888
 	* \desc RGB888 texture format.
 	*/
 	DEF_CONST_INT("TEXTUREFORMAT_RGB888", TextureFormat_RGB888);
@@ -21674,7 +21544,7 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
 	DEF_ENUM(DrawMode_FOG);
 	/***
     * \enum DrawMode_ORTHOGRAPHIC
-    * \desc (software-renderer only) Uses orthographic perspective projection.
+    * \desc Uses orthographic perspective projection.
     */
 	DEF_ENUM(DrawMode_ORTHOGRAPHIC);
 	/***
@@ -21934,6 +21804,36 @@ Draw provides functions to draw images, sprites, and textures; as well as primit
     * \desc Blend factor: (1-Ad, 1-Ad, 1-Ad, 1-Ad)
     */
 	DEF_ENUM(BlendFactor_INV_DST_ALPHA);
+
+	/***
+	* \enum BlendEquation_ADD
+	* \desc Blend equation: Add
+	*/
+	DEF_ENUM(BlendEquation_ADD);
+
+	/***
+	* \enum BlendEquation_SUBTRACT
+	* \desc Blend equation: Subtract
+	*/
+	DEF_ENUM(BlendEquation_SUBTRACT);
+
+	/***
+	* \enum BlendEquation_REVERSE_SUBTRACT
+	* \desc Blend equation: Reversed Subtract
+	*/
+	DEF_ENUM(BlendEquation_REVERSE_SUBTRACT);
+
+	/***
+	* \enum BlendEquation_MIN
+	* \desc Blend equation: Min
+	*/
+	DEF_ENUM(BlendEquation_MIN);
+
+	/***
+	* \enum BlendEquation_MAX
+	* \desc Blend equation: Max
+	*/
+	DEF_ENUM(BlendEquation_MAX);
 
 	/***
 	* \enum ROTSTYLE_NONE
@@ -22521,9 +22421,11 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, LoadTileCollisions);
 	DEF_NATIVE(Scene, AreTileCollisionsLoaded);
 	DEF_NATIVE(Scene, AddTileset);
+	DEF_NATIVE(Scene, SetTileGraphics);
 	DEF_NATIVE(Scene, Restart);
 	DEF_NATIVE(Scene, PropertyExists);
 	DEF_NATIVE(Scene, GetProperty);
+	DEF_NATIVE(Scene, GetPropertyNames);
 	DEF_NATIVE(Scene, GetLayerCount);
 	DEF_NATIVE(Scene, GetLayerIndex);
 	DEF_NATIVE(Scene, GetLayerName);
@@ -22532,6 +22434,7 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, GetLayerShader);
 	DEF_NATIVE(Scene, GetLayerUsePaletteIndexLines);
 	DEF_NATIVE(Scene, GetLayerProperty);
+	DEF_NATIVE(Scene, GetLayerPropertyNames);
 	DEF_NATIVE(Scene, GetLayerExists); // deprecated
 	DEF_NATIVE(Scene, GetLayerDeformSplitLine);
 	DEF_NATIVE(Scene, GetLayerDeformOffsetA);
@@ -22967,6 +22870,9 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Sprite, GetFrameWidth);
 	DEF_NATIVE(Sprite, GetFrameHeight);
 	DEF_NATIVE(Sprite, GetFrameID);
+	DEF_NATIVE(Sprite, GetFrameSheetTexture);
+	DEF_NATIVE(Sprite, GetFrameSheetX);
+	DEF_NATIVE(Sprite, GetFrameSheetY);
 	DEF_NATIVE(Sprite, GetFrameOffsetX);
 	DEF_NATIVE(Sprite, GetFrameOffsetY);
 	DEF_NATIVE(Sprite, GetHitboxName);
@@ -23544,6 +23450,42 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
     * \desc Whether Debug Mode has been turned on in the current scene.
     */
 	DEF_LINK_INT("Scene_DebugMode", &Scene::DebugMode);
+	/***
+    * \global Scene_CollisionMinimumDistance
+    * \type decimal
+    * \desc Minimum distance a sensor must move before it's allowed to snap past its previous position. (Default: 14.0)
+    */
+	DEF_LINK_DECIMAL("Scene_CollisionMinimumDistance", &Scene::CollisionMinimumDistance);
+	/***
+    * \global Scene_LowCollisionTolerance
+    * \type integer
+    * \desc Collision tolerance when moving slowly on flat ground. (Default: 8)
+    */
+	DEF_LINK_INT("Scene_LowCollisionTolerance", &Scene::LowCollisionTolerance);
+	/***
+    * \global Scene_HighCollisionTolerance
+    * \type integer
+    * \desc Collision tolerance when moving quickly or not on flat ground. (Default: 15)
+    */
+	DEF_LINK_INT("Scene_HighCollisionTolerance", &Scene::HighCollisionTolerance);
+	/***
+    * \global Scene_FloorAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on floors. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_FloorAngleTolerance", &Scene::FloorAngleTolerance);
+	/***
+    * \global Scene_WallAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on walls. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_WallAngleTolerance", &Scene::WallAngleTolerance);
+	/***
+    * \global Scene_RoofAngleTolerance
+    * \type integer
+    * \desc Maximum angle difference allowed when staying on roofs. (Default: 0x20)
+    */
+	DEF_LINK_INT("Scene_RoofAngleTolerance", &Scene::RoofAngleTolerance);
 	/***
     * \constant MAX_SCENE_VIEWS
     * \type integer

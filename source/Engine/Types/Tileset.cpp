@@ -85,7 +85,7 @@ void Tileset::AddTileAnimSequence(int tileID,
 		int otherTileID = tileIDs[i];
 		size_t sheetID = 0;
 
-		if (otherTileID >= StartTile + TileCount) {
+		if (otherTileID > 0 && (size_t)otherTileID >= StartTile + TileCount) {
 			Tileset* otherTileset = Scene::GetTileset(otherTileID);
 			ISprite* otherTileSprite = otherTileset->Sprite;
 			if (otherTileSprite && otherTileSprite->Spritesheets.size() > 0) {
@@ -159,12 +159,6 @@ void Tileset::Dispose() {
 	}
 
 	for (size_t i = 0; i < TileCount; i++) {
-		HashMap<Property>* properties = PropertiesPerTile[i];
-		if (properties) {
-			properties->ForAll([](Uint32, Property property) -> void {
-				Property::Delete(property);
-			});
-			delete properties;
-		}
+		delete PropertiesPerTile[i];
 	}
 }

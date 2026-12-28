@@ -2,7 +2,6 @@
 
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/Diagnostics/Memory.h>
-#include <Engine/IO/Compression/ZLibStream.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
 #include <Engine/Scene.h>
 #include <Engine/Scene/SceneLayer.h>
@@ -10,6 +9,10 @@
 #include <Engine/TextFormats/XML/XMLParser.h>
 #include <Engine/Types/Entity.h>
 #include <Engine/Utilities/StringUtils.h>
+
+#ifdef USE_ZLIB
+#include <Engine/IO/Compression/ZLibStream.h>
+#endif
 
 #define TILE_FLIPX_MASK 0x80000000U
 #define TILE_FLIPY_MASK 0x40000000U
@@ -127,7 +130,7 @@ size_t base64_decode_block(const char* code_in, const int length_in, char* plain
 				fragment = (char)base64_decode_value(*codechar++);
 			} while (fragment < 0);
 			*plainchar = (fragment & 0x03f) << 2;
-
+			[[fallthrough]];
 		case 1:
 			do {
 				if (codechar >= code_in + length_in) {
@@ -139,7 +142,7 @@ size_t base64_decode_block(const char* code_in, const int length_in, char* plain
 			} while (fragment < 0);
 			*plainchar++ |= (fragment & 0x030) >> 4;
 			*plainchar = (fragment & 0x00f) << 4;
-
+			[[fallthrough]];
 		case 2:
 			do {
 				if (codechar >= code_in + length_in) {
@@ -151,7 +154,7 @@ size_t base64_decode_block(const char* code_in, const int length_in, char* plain
 			} while (fragment < 0);
 			*plainchar++ |= (fragment & 0x03c) >> 2;
 			*plainchar = (fragment & 0x003) << 6;
-
+			[[fallthrough]];
 		case 3:
 			do {
 				if (codechar >= code_in + length_in) {
@@ -257,7 +260,7 @@ Property TiledMapReader::ParseProperty(XMLNode* property) {
 	return val;
 }
 
-void TiledMapReader::ParsePropertyNode(XMLNode* node, HashMap<Property>* properties) {
+void TiledMapReader::ParsePropertyNode(XMLNode* node, PropertyMap* properties) {
 	if (!node->attributes.Exists("name")) {
 		return;
 	}
@@ -322,7 +325,11 @@ bool TiledMapReader::GetRelativeResourcePath(Token source, const char* parentFol
 	return true;
 }
 
-Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, const char* parentFolder) {
+Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, int tileCount, const char* parentFolder) {
+	if (tileCount == 0) {
+		return nullptr;
+	}
+
 	char resourcePath[MAX_RESOURCE_PATH_LENGTH];
 
 	Token image_source = node->attributes.Get("source");
@@ -345,15 +352,16 @@ Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, const ch
 	tileSprite->AddAnimation("TileSprite", 0, 0, cols * rows);
 
 	size_t curTileCount = Scene::TileSpriteInfos.size();
-	size_t numEmptyTiles = firstgid - curTileCount;
+	int numEmptyTiles = std::max((int)(firstgid - curTileCount), 0);
 
-	if (firstgid == 1) {
-		numEmptyTiles = 0;
+	int realTileCount = cols * rows;
+	if (realTileCount > tileCount) {
+		tileCount = realTileCount;
 	}
 
-	// Add empty tile
+	// Add empty tiles
 	TileSpriteInfo info;
-	for (int i = (int)curTileCount; i < firstgid; i++) {
+	for (int i = 0; i < numEmptyTiles; i++) {
 		info.Sprite = tileSprite;
 		info.AnimationIndex = 0;
 		info.FrameIndex = (int)tileSprite->Animations[0].Frames.size();
@@ -364,7 +372,7 @@ Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, const ch
 	}
 
 	// Add tiles
-	for (int i = 0; i < cols * rows; i++) {
+	for (int i = 0; i < tileCount; i++) {
 		info.Sprite = tileSprite;
 		info.AnimationIndex = 0;
 		info.FrameIndex = (int)tileSprite->Animations[0].Frames.size();
@@ -387,7 +395,7 @@ Tileset* TiledMapReader::ParseTilesetImage(XMLNode* node, int firstgid, const ch
 		Scene::TileHeight,
 		firstgid,
 		curTileCount + numEmptyTiles,
-		(cols * rows) + 1,
+		tileCount,
 		resourcePath);
 	Scene::Tilesets.push_back(sceneTileset);
 
@@ -457,7 +465,7 @@ void TiledMapReader::ParseTile(Tileset* tilesetPtr, XMLNode* node) {
 				}
 
 				if (tilesetPtr->PropertiesPerTile[tileID] == nullptr) {
-					tilesetPtr->PropertiesPerTile[tileID] = new HashMap<Property>(NULL, 4);
+					tilesetPtr->PropertiesPerTile[tileID] = new PropertyMap();
 				}
 
 				TiledMapReader::ParsePropertyNode(
@@ -472,7 +480,7 @@ void TiledMapReader::ParseTile(Tileset* tilesetPtr, XMLNode* node) {
 
 void TiledMapReader::SetTileProperty(Tileset* tileset, int tileID, const char* name, Property value) {
 	if (tileset->PropertiesPerTile[tileID] == nullptr) {
-		tileset->PropertiesPerTile[tileID] = new HashMap<Property>(NULL, 4);
+		tileset->PropertiesPerTile[tileID] = new PropertyMap();
 	}
 
 	tileset->PropertiesPerTile[tileID]->Put(name, value);
@@ -514,10 +522,12 @@ void TiledMapReader::LoadTileset(XMLNode* tileset, const char* parentFolder) {
 
 	Tileset* tilesetPtr = nullptr;
 
+	int tileCount = (int)XMLParser::TokenToNumber(tilesetNode->attributes.Get("tilecount"));
+
 	for (size_t e = 0; e < tilesetNode->children.size(); e++) {
 		if (XMLParser::MatchToken(tilesetNode->children[e]->name, "image")) {
 			tilesetPtr =
-				ParseTilesetImage(tilesetNode->children[e], firstgid, tilesetParentFolder);
+				ParseTilesetImage(tilesetNode->children[e], firstgid, tileCount, tilesetParentFolder);
 		}
 		else if (XMLParser::MatchToken(tilesetNode->children[e]->name, "tile")) {
 			ParseTile(tilesetPtr, tilesetNode->children[e]);
@@ -540,7 +550,7 @@ void TiledMapReader::ParseSharedLayerFields(TiledLayer* layer, XMLNode* node) {
 				}
 
 				if (layer->Properties == NULL) {
-					layer->Properties = new HashMap<Property>(NULL, 4);
+					layer->Properties = new PropertyMap();
 				}
 
 				TiledMapReader::ParsePropertyNode(
@@ -603,13 +613,13 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 				if (XMLParser::MatchToken(
 					    data->attributes.Get("encoding"), "base64")) {
 					size_t decoded_buffer_size = ((data_text->name.Length * 3) / 4) + 1;
-					char* decoded_buffer = (char*)Memory::Calloc(decoded_buffer_size, sizeof(char));
+					char* decoded_buffer = (char*)Memory::TrackedCalloc("TiledMapReader::ParseTileLayer.decoded_buffer", decoded_buffer_size, sizeof(char));
 
 					tile_buffer_len = base64_decode_block(data_text->name.Start,
 						(int)data_text->name.Length,
 						decoded_buffer);
 
-					tile_buffer = (int*)Memory::Calloc(layer_size_in_bytes, sizeof(Uint8));
+					tile_buffer = (int*)Memory::TrackedCalloc("TiledMapReader::ParseTileLayer.tile_buffer", layer_size_in_bytes, sizeof(Uint8));
 					if (tile_buffer_len > layer_size_in_bytes) {
 						tile_buffer_len = layer_size_in_bytes;
 					}
@@ -636,10 +646,11 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 			}
 
 			if (data->attributes.Exists("compression")) {
+#ifdef USE_ZLIB
 				if (XMLParser::MatchToken(
 					    data->attributes.Get("compression"), "zlib")) {
 					int* decomp_tile_buffer =
-						(int*)Memory::Malloc(layer_size_in_bytes);
+						(int*)Memory::TrackedMalloc("TiledMapReader::ParseLayer.decomp_tile_buffer", layer_size_in_bytes);
 					ZLibStream::Decompress(decomp_tile_buffer,
 						layer_size_in_bytes,
 						tile_buffer,
@@ -648,7 +659,9 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 
 					tile_buffer = decomp_tile_buffer;
 				}
-				else {
+				else
+#endif
+				{
 					Log::Print(Log::LOG_ERROR,
 						"Unsupported tile layer compression format!");
 					return false;
@@ -828,8 +841,8 @@ bool TiledMapReader::ParseObjectGroup(XMLNode* objectgroup, LayerGroup* group) {
 		object_x += offsetX;
 		object_y += offsetY;
 
-		int filter = object->attributes.Exists("filter")
-			? (int)XMLParser::TokenToNumber(object->attributes.Get("filter"))
+		int filter = object->attributes.Exists(ENTITY_FILTER_PROPERTY_NAME)
+			? (int)XMLParser::TokenToNumber(object->attributes.Get(ENTITY_FILTER_PROPERTY_NAME))
 			: 0xFF;
 
 		if (!filter) {
@@ -876,8 +889,8 @@ bool TiledMapReader::ParseObjectGroup(XMLNode* objectgroup, LayerGroup* group) {
 		}
 		obj->Filter = filter;
 
-		if (!object->attributes.Exists("filter")) {
-			obj->Properties->Put("filter", Property::MakeInteger(filter));
+		if (!object->attributes.Exists(ENTITY_FILTER_PROPERTY_NAME)) {
+			obj->Properties->Put(ENTITY_FILTER_PROPERTY_NAME, Property::MakeInteger(filter));
 		}
 
 		if (object->attributes.Exists("width") && object->attributes.Exists("height")) {
@@ -1015,10 +1028,27 @@ void TiledMapReader::Read(const char* sourceF, const char* parentFolder) {
 	}
 
 	Scene::SceneType = SCENETYPE_TILED;
-
 	Scene::EmptyTile = 0;
-	Scene::TileWidth = (int)XMLParser::TokenToNumber(map->attributes.Get("tilewidth"));
-	Scene::TileHeight = (int)XMLParser::TokenToNumber(map->attributes.Get("tileheight"));
+
+	int tileWidth = (int)XMLParser::TokenToNumber(map->attributes.Get("tilewidth"));
+	int tileHeight = (int)XMLParser::TokenToNumber(map->attributes.Get("tileheight"));
+
+	if (tileWidth < TILE_SIZE_MIN || tileWidth > TILE_SIZE_MAX || tileHeight < TILE_SIZE_MIN ||
+		tileHeight > TILE_SIZE_MAX) {
+		Log::Print(Log::LOG_ERROR,
+			"Unsupported tile size %dx%d! (Minimum is %dx%d, maximum is %dx%d)",
+			tileWidth,
+			tileHeight,
+			TILE_SIZE_MIN,
+			TILE_SIZE_MIN,
+			TILE_SIZE_MAX,
+			TILE_SIZE_MAX);
+		XMLParser::Free(tileMapXML);
+		return;
+	}
+
+	Scene::TileWidth = tileWidth;
+	Scene::TileHeight = tileHeight;
 
 	Scene::FreePriorityLists();
 	Scene::PriorityPerLayer = BASE_PRIORITY_PER_LAYER;
@@ -1043,7 +1073,7 @@ void TiledMapReader::Read(const char* sourceF, const char* parentFolder) {
 				}
 
 				if (Scene::Properties == NULL) {
-					Scene::Properties = new HashMap<Property>(NULL, 4);
+					Scene::Properties = new PropertyMap();
 				}
 
 				TiledMapReader::ParsePropertyNode(

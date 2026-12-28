@@ -12,6 +12,7 @@ class ObjectList;
 #include <Engine/Scene/SceneEnums.h>
 #include <Engine/Types/EntityTypes.h>
 #include <Engine/Types/Property.h>
+#include <Engine/Types/PropertyMap.h>
 
 #ifdef SCRIPTABLE_ENTITY
 #define ENTITY_PARENT_CLASS ScriptEntity
@@ -19,21 +20,23 @@ class ObjectList;
 #define ENTITY_PARENT_CLASS Entity
 #endif
 
-typedef Entity* (*EntitySpawnFunction)();
-typedef Entity* (*NamedEntitySpawnFunction)(const char*);
+#define ENTITY_FILTER_PROPERTY_NAME "filter"
 
-#define ENTITY_INIT(name) name::ClassLoad()
-#define ENTITY_DEINIT(name) name::ClassUnload()
+typedef Entity* (*EntitySpawnFunction)(void* manager);
+typedef Entity* (*NamedEntitySpawnFunction)(void* manager, const char*);
+
+#define ENTITY_INIT(name) name::ClassLoad(manager)
+#define ENTITY_DEINIT(name) name::ClassUnload(manager)
 
 #ifdef SCRIPTABLE_ENTITY
-#define REGISTER_ENTITY(name) \
+#define REGISTER_ENTITY(name, manager) \
 	{ \
 		SpawnFunctions->Put(#name, name::Spawn); \
-		name##_Class = NewClass(#name); \
-		ScriptManager::Globals->Put(#name, OBJECT_VAL(name##_Class)); \
+		name##_Class = ((ScriptManager*)manager)->NewClass(#name); \
+		((ScriptManager*)manager)->Globals->Put(#name, OBJECT_VAL(name##_Class)); \
 	}
-#define UNREGISTER_ENTITY(name) name##_Class = nullptr
-#define ENTITY_SPAWN(entity, name) ScriptEntity::SpawnForClass(entity, #name)
+#define UNREGISTER_ENTITY(name, manager) name##_Class = nullptr
+#define ENTITY_SPAWN(entity, name) ScriptEntity::SpawnForClass(manager, entity, #name)
 #define DECLARE_ENTITY_FIELD(name, field) Uint32 name##_Hash_##field = 0
 #define REGISTER_ENTITY_FIELD(name, field) name##_Hash_##field = Murmur::EncryptString(#field)
 #define REGISTER_ENTITY_GETTER(name, entity) entity->Instance->InstanceObj.PropertyGet = name##_VM_PropertyGet
@@ -42,7 +45,7 @@ typedef Entity* (*NamedEntitySpawnFunction)(const char*);
 	{ \
 		if (name##_Hash_##field == hash) { \
 			if (result) { \
-				*result = name##_FieldGet_##field(entity, threadID); \
+				*result = name##_FieldGet_##field(entity, thread); \
 			} \
 			return true; \
 		} \
@@ -50,13 +53,13 @@ typedef Entity* (*NamedEntitySpawnFunction)(const char*);
 #define ENTITY_SET_FIELD(name, field) \
 	{ \
 		if (name##_Hash_##field == hash) { \
-			name##_FieldSet_##field(entity, value, threadID); \
+			name##_FieldSet_##field(entity, value, thread); \
 			return true; \
 		} \
 	}
 #else
-#define REGISTER_ENTITY(name) SpawnFunctions->Put(#name, name::Spawn)
-#define UNREGISTER_ENTITY(name)
+#define REGISTER_ENTITY(name, manager) SpawnFunctions->Put(#name, name::Spawn)
+#define UNREGISTER_ENTITY(name, manager)
 #define DECLARE_ENTITY_FIELD(name, field)
 #define REGISTER_ENTITY_FIELD(name, field)
 #define REGISTER_ENTITY_GETTER(name, entity)
@@ -153,17 +156,17 @@ public:
 	Entity* PrevSceneEntity = NULL;
 	Entity* NextSceneEntity = NULL;
 
-	HashMap<Property>* Properties = NULL;
+	PropertyMap* Properties = NULL;
 
 	static HashMap<EntitySpawnFunction>* SpawnFunctions;
 	static bool DisableAutoAnimate;
 	static bool UseAnimationFrameSkip;
 
-	static void InitAll();
-	static void UnloadAll();
+	static void InitAll(void* manager);
+	static void UnloadAll(void* manager);
 
-	static Entity* Spawn();
-	static Entity* SpawnNamed(const char* objectName);
+	static Entity* Spawn(void* manager);
+	static Entity* SpawnNamed(void* manager, const char* objectName);
 
 	virtual ~Entity() = default;
 	void SetDrawGroup(int index);

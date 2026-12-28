@@ -3,13 +3,30 @@
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/Diagnostics/Memory.h>
 #include <Engine/Error.h>
-#include <Engine/IO/ResourceStream.h>
 #include <Engine/IO/TextStream.h>
 #include <Engine/Includes/Token.h>
 #include <Engine/Utilities/StringUtils.h>
 
-Parser parser;
-Scanner scanner;
+#include <Engine/IO/ResourceStream.h>
+
+struct Parser {
+	Token Current;
+	Token Previous;
+	bool HadError;
+	bool PanicMode;
+};
+
+struct Scanner {
+	int Line;
+	char* Start;
+	char* Current;
+	char* LinePos;
+	char* SourceFilename;
+	char* SourceStart;
+};
+
+static Parser parser;
+static Scanner scanner;
 
 bool IsEOF() {
 	return *scanner.Current == 0;
@@ -312,13 +329,6 @@ void SynchronizeToken() {
 	parser.PanicMode = false;
 
 	while (PeekToken().Type != TOKEN_EOF) {
-		// if (PrevToken().Type == TOKEN_SEMICOLON) return;
-
-		switch (PeekToken().Type) {
-		default:
-			break;
-		}
-
 		AdvanceToken();
 	}
 }

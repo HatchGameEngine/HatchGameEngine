@@ -1,19 +1,27 @@
-#include <Engine/Application.h>
-#include <Engine/Bytecode/Bytecode.h>
-#include <Engine/Bytecode/Compiler.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/SourceFileMap.h>
 #include <Engine/Diagnostics/Log.h>
-#include <Engine/Exceptions/CompilerErrorException.h>
 #include <Engine/Filesystem/Directory.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/Filesystem/Path.h>
+#include <Engine/Hashing/CombinedHash.h>
 #include <Engine/Hashing/FNV1A.h>
 #include <Engine/IO/FileStream.h>
 #include <Engine/IO/ResourceStream.h>
+#include <Engine/Utilities/StringUtils.h>
+
+#include <HSL/Bytecode.h>
+
+#ifdef HSL_COMPILER
+#include <HSL/Compiler.h>
+#include <HSL/Exceptions/CompilerErrorException.h>
+
+using hsl::Compiler;
+#endif
+
+#include <Engine/Application.h>
 #include <Engine/ResourceTypes/ModLoader.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
-#include <Engine/Utilities/StringUtils.h>
 
 #define SOURCEFILEMAP_NAME "cache://SourceFileMap.bin"
 
@@ -67,7 +75,7 @@ void SourceFileMap::Load() {
 		Log::Print(Log::LOG_ERROR, "Could not find ClassMap!");
 	}
 
-#ifndef NO_SCRIPT_COMPILING
+#if defined(HSL_COMPILER) && !defined(NO_SCRIPT_COMPILING)
 	SourceFileMap::AllowCompilation = true;
 	SourceFileMap::ReadFileMap();
 #endif
@@ -211,7 +219,7 @@ bool SourceFileMap::CheckForUpdate() {
 bool SourceFileMap::CheckForBaseUpdate() {
 	SourceFileMap::Load();
 
-#ifndef NO_SCRIPT_COMPILING
+#if defined(HSL_COMPILER) && !defined(NO_SCRIPT_COMPILING)
 	if (!SourceFileMap::AllowCompilation) {
 		return false;
 	}
@@ -329,10 +337,10 @@ bool SourceFileMap::CheckForBaseUpdate() {
 			MemoryStream* memStream = MemoryStream::New(0x100);
 			if (memStream) {
 				if (SourceFileMap::CompileScript(scriptFilename, source, filenameHash, SourceFileMap::ClassMap, memStream)) {
-					Stream* stream = mainVfs->OpenWriteStream(outFile);
-					if (stream) {
-						stream->WriteBytes(memStream->pointer_start, memStream->Position());
-						mainVfs->CloseStream(stream);
+					Stream* outStream = mainVfs->OpenWriteStream(outFile);
+					if (outStream) {
+						outStream->WriteBytes(memStream->pointer_start, memStream->Position());
+						mainVfs->CloseStream(outStream);
 					}
 					else {
 						Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outFile);
@@ -393,12 +401,13 @@ char* SourceFileMap::ReadSource(const char* filename) {
 
 	return source;
 }
+#ifdef HSL_COMPILER
 bool SourceFileMap::CompileScript(const char* scriptFilename, char* source, Uint32 filenameHash, HashMap<vector<Uint32>*>* classMap, Stream* output) {
 	Compiler::PrepareCompiling();
 
 	bool didCompile = false;
 
-	Compiler* compiler = new Compiler;
+	Compiler* compiler = new Compiler(Application::GlobalScriptManager);
 	compiler->CurrentSettings = Compiler::Settings;
 
 	compiler->Initialize();
@@ -407,7 +416,9 @@ bool SourceFileMap::CompileScript(const char* scriptFilename, char* source, Uint
 	try {
 		didCompile = compiler->Compile(scriptFilename, source, output);
 	}
-	catch (const CompilerErrorException& error) {
+	catch (const hsl::CompilerErrorException& error) {
+		compiler->ShowWarnings();
+
 		HandleCompileError(error.what());
 	}
 
@@ -470,6 +481,7 @@ void SourceFileMap::AddToList(HashMap<vector<Uint32>*>* classMap, Compiler* comp
 		}
 	}
 }
+#endif
 
 #ifdef ENABLE_MODS
 int SourceFileMap::GetModBytecodeVersion(ModInfo* mod, Uint32 filenameHash) {
@@ -482,7 +494,7 @@ int SourceFileMap::GetModBytecodeVersion(ModInfo* mod, Uint32 filenameHash) {
 	}
 
 	int version = -1;
-	if (size > 4 && memcmp(data, Bytecode::Magic, 4) == 0) {
+	if (size > 4 && memcmp(data, hsl::Bytecode::Magic, 4) == 0) {
 		version = data[4];
 	}
 
@@ -505,11 +517,11 @@ void SourceFileMap::LoadModClassMap(ModInfo* mod, HashMap<vector<Uint32>*>* modC
 
 	Memory::Free(data);
 
-    // Prevent scripts compiled by a newer version of the engine from being loaded
+	// Prevent scripts compiled by a newer version of the engine from being loaded
 	bool isNewer = false;
 	modClassMap->WithAll([mod, &isNewer](Uint32, vector<Uint32>* list) -> void {
 		for (size_t fn = 0; fn < list->size(); fn++) {
-			if (SourceFileMap::GetModBytecodeVersion(mod, (*list)[fn]) > (int)Bytecode::LatestVersion) {
+			if (SourceFileMap::GetModBytecodeVersion(mod, (*list)[fn]) > (int)hsl::Bytecode::LatestVersion) {
 				isNewer = true;
 			}
 		}
@@ -521,7 +533,7 @@ void SourceFileMap::LoadModClassMap(ModInfo* mod, HashMap<vector<Uint32>*>* modC
 	}
 }
 bool SourceFileMap::CheckForModUpdate(ModInfo* mod, HashMap<vector<Uint32>*>* modClassMap) {
-#ifndef NO_SCRIPT_COMPILING
+#if defined(HSL_COMPILER) && !defined(NO_SCRIPT_COMPILING)
 	if (!SourceFileMap::AllowCompilation) {
 		return false;
 	}
@@ -574,7 +586,7 @@ bool SourceFileMap::CheckForModUpdate(ModInfo* mod, HashMap<vector<Uint32>*>* mo
 		}
 
 		// Missing, or compiled by another version of the engine
-		if (SourceFileMap::GetModBytecodeVersion(mod, filenameHash) != (int)Bytecode::LatestVersion) {
+		if (SourceFileMap::GetModBytecodeVersion(mod, filenameHash) != (int)hsl::Bytecode::LatestVersion) {
 			doRecompile = true;
 		}
 
@@ -585,9 +597,9 @@ bool SourceFileMap::CheckForModUpdate(ModInfo* mod, HashMap<vector<Uint32>*>* mo
 	}
 
 	// Check for deleted files
-	modClassMap->WithAll([&filenameHashes, &doRecompile](Uint32, vector<Uint32>* list) -> void {
-		for (size_t fn = 0; fn < list->size(); fn++) {
-			if (std::count(filenameHashes.begin(), filenameHashes.end(), (*list)[fn]) == 0) {
+	modClassMap->WithAll([&filenameHashes, &doRecompile](Uint32, vector<Uint32>* classList) -> void {
+		for (size_t fn = 0; fn < classList->size(); fn++) {
+			if (std::count(filenameHashes.begin(), filenameHashes.end(), (*classList)[fn]) == 0) {
 				doRecompile = true;
 			}
 		}

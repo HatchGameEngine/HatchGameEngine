@@ -117,7 +117,7 @@ bool FileSystemVFS::ReadFile(const char* filename, Uint8** out, size_t* size) {
 
 	size_t length = stream->Length();
 
-	Uint8* memory = (Uint8*)Memory::Malloc(length);
+	Uint8* memory = (Uint8*)Memory::TrackedMalloc("FileSystemVFS::ReadFile.memory", length);
 	if (!memory) {
 		return false;
 	}

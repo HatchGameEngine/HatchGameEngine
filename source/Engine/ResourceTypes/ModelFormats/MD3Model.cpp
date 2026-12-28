@@ -104,7 +104,7 @@ Mesh* MD3Model::ReadSurface(IModel* model, Stream* stream, size_t surfaceDataOff
 	Mesh* mesh = new Mesh;
 
 	// Read name
-	mesh->Name = (char*)Memory::Calloc(1, MAX_QPATH + 1);
+	mesh->Name = (char*)Memory::TrackedCalloc("MD3Model::ReadSurface.mesh.Name", 1, MAX_QPATH + 1);
 
 	stream->ReadBytes(mesh->Name, MAX_QPATH);
 
@@ -128,15 +128,15 @@ Mesh* MD3Model::ReadSurface(IModel* model, Stream* stream, size_t surfaceDataOff
 	mesh->VertexCount = vertexCount;
 	mesh->FrameCount = frameCount;
 
-	mesh->PositionBuffer = (Vector3*)Memory::Malloc(vertexCount * frameCount * sizeof(Vector3));
-	mesh->NormalBuffer = (Vector3*)Memory::Malloc(vertexCount * frameCount * sizeof(Vector3));
-	mesh->UVBuffer = (Vector2*)Memory::Malloc(vertexCount * frameCount * sizeof(Vector2));
+	mesh->PositionBuffer = (Vector3*)Memory::TrackedMalloc("MD3Model::ReadSurface.mesh.PositionBuffer", vertexCount * frameCount * sizeof(Vector3));
+	mesh->NormalBuffer = (Vector3*)Memory::TrackedMalloc("MD3Model::ReadSurface.mesh.NormalBuffer", vertexCount * frameCount * sizeof(Vector3));
+	mesh->UVBuffer = (Vector2*)Memory::TrackedMalloc("MD3Model::ReadSurface.mesh.UVBuffer", vertexCount * frameCount * sizeof(Vector2));
 
 	mesh->VertexIndexCount = triangleCount * 3;
 	model->VertexIndexCount += mesh->VertexIndexCount;
 
 	mesh->VertexIndexBuffer =
-		(Sint32*)Memory::Malloc((mesh->VertexIndexCount + 1) * sizeof(Sint32));
+		(Sint32*)Memory::TrackedMalloc("MD3Model::ReadSurface.mesh.VertexIndexBuffer", (mesh->VertexIndexCount + 1) * sizeof(Sint32));
 
 	const size_t surfaceDataSize = sizeof(Sint16) * 4;
 
@@ -222,9 +222,7 @@ bool MD3Model::Convert(IModel* model, Stream* stream, const char* path) {
 
 	UseUVKeyframes = Version == MD3_EXTRA_VERSION;
 
-	char name[MAX_QPATH + 1];
-	memset(name, '\0', sizeof name);
-	stream->ReadBytes(name, MAX_QPATH);
+	stream->Skip(MAX_QPATH);
 
 	stream->ReadInt32(); // Flags. Purpose seems unknown.
 
@@ -256,13 +254,12 @@ bool MD3Model::Convert(IModel* model, Stream* stream, const char* path) {
 			surfCount);
 	}
 
-	stream->ReadInt32(); // Skin count. Apparently a leftover from
-	// the previous MD2 format.
+	stream->ReadInt32(); // Skin count. Apparently a leftover from the previous MD2 format.
 
-	Sint32 frameDataOffset = stream->ReadInt32();
-	Sint32 tagDataOffset = stream->ReadInt32();
-	Sint32 surfaceDataOffset = stream->ReadInt32();
-	Sint32 dataEndOffset = stream->ReadInt32();
+	stream->ReadInt32(); // Frame data offset
+	stream->ReadInt32(); // Tag data offset
+	Sint32 surfaceDataOffset = stream->ReadInt32(); // Surface end offset
+	stream->ReadInt32(); // Data end offset
 
 	// Create model
 	model->VertexCount = 0;
@@ -277,7 +274,7 @@ bool MD3Model::Convert(IModel* model, Stream* stream, const char* path) {
 
 	size_t offset = surfaceDataOffset;
 
-	Sint32 maxFrameCount = frameCount;
+	Uint32 maxFrameCount = (Uint32)frameCount;
 
 	for (Sint32 i = 0; i < surfCount; i++) {
 		Mesh* mesh = ReadSurface(model, stream, offset);
@@ -294,7 +291,7 @@ bool MD3Model::Convert(IModel* model, Stream* stream, const char* path) {
 		model->Meshes.push_back(mesh);
 		model->VertexCount += mesh->VertexCount;
 
-		if (mesh->FrameCount > maxFrameCount) {
+		if (mesh->FrameCount > (unsigned)maxFrameCount) {
 			maxFrameCount = mesh->FrameCount;
 		}
 

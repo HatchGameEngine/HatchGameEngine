@@ -24,6 +24,7 @@ class DrawGroupList;
 #include <Engine/Types/EntityTypes.h>
 #include <Engine/Types/ObjectList.h>
 #include <Engine/Types/ObjectRegistry.h>
+#include <Engine/Types/PropertyMap.h>
 #include <Engine/Types/Tileset.h>
 
 class Scene {
@@ -57,7 +58,7 @@ public:
 	static int ShowTileCollisionFlag;
 	static int ShowObjectRegions;
 	static bool UseRenderRegions;
-	static HashMap<Property>* Properties;
+	static PropertyMap* Properties;
 	static OrderedHashMap<ObjectList*>* ObjectLists;
 	static HashMap<ObjectRegistry*>* ObjectRegistries;
 	static ObjectRegistry* AllObjects;
@@ -80,11 +81,11 @@ public:
 	static Uint16 EmptyTile;
 	static vector<SceneLayer*> Layers;
 	static bool AnyLayerTileChange;
-	static int TileCount;
+	static size_t TileCount;
 	static int TileWidth;
 	static int TileHeight;
-	static int BaseTileCount;
-	static int BaseTilesetCount;
+	static size_t BaseTileCount;
+	static size_t BaseTilesetCount;
 	static bool TileCfgLoaded;
 	static vector<TileConfig*> TileCfg;
 	static vector<ResourceType*> SpriteList;
@@ -101,6 +102,7 @@ public:
 	static bool NeedEntitySort;
 	static int TileAnimationEnabled;
 	static bool RefreshTileAnimations;
+	static bool RefreshTileSprites;
 	static View Views[MAX_SCENE_VIEWS];
 	static int ViewCurrent;
 	static int ViewsActive;
@@ -171,6 +173,7 @@ public:
 	static bool DetermineEntityIsOnScreen(Entity* ent);
 	static bool CheckPosOnScreen(float posX, float posY, float rangeX, float rangeY);
 	static void SetupViewMatrices(View* currentView, float viewX, float viewY, float viewZ);
+	static void SetupViewProjection(View* currentView);
 	static void RenderView(int viewIndex, bool doPerf);
 	static void Render();
 	static void AfterScene();
@@ -201,6 +204,8 @@ public:
 	static DrawGroupList* GetDrawGroup(int index);
 	static DrawGroupList* GetDrawGroupNoCheck(int index);
 	static bool AddTileset(char* path);
+	static void SetTileGraphics(ISprite* sprite, int animation, int frame, int tileID);
+	static void SetTileGraphics(const char* sheetFilename, int tileID, int srcX, int srcY, int width, int height);
 	static void LoadTileCollisions(const char* filename, size_t tilesetID);
 	static void UnloadTileCollisions();
 	static bool GetResourceListSpace(vector<ResourceType*>* list,
@@ -222,7 +227,7 @@ public:
 	static void UnloadTilesets();
 	static void
 	SetTile(int layerIndex, int x, int y, int tileID, int flip_x, int flip_y, int collA, int collB);
-	static int CollisionAt(int x, int y, int collisionField, int collideSide, int* angle);
+	static int CollisionAt(int x, int y, int collisionField, int collideSide);
 	static int CollisionInLine(int x,
 		int y,
 		int angleMode,

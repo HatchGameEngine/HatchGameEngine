@@ -27,6 +27,8 @@
 
 #define DEFAULT_SAVES_DIR "saves"
 
+class ScriptManager;
+
 class Application {
 private:
 	static char GameIdentifier[256];
@@ -159,6 +161,7 @@ public:
 	static int MasterVolume;
 	static int MusicVolume;
 	static int SoundVolume;
+	static ScriptManager* GlobalScriptManager;
 	static bool DevMode;
 	static bool DevConvertModels;
 	static bool AllowCmdLineSceneLoad;
@@ -178,6 +181,9 @@ public:
 	static std::string GetCmdLineOption(size_t index);
 	static void ParseCommandLineArgs();
 	static size_t ProcessCommandLineOption(std::string arg, size_t i);
+#ifdef HSL_COMPILER
+	static void InitScriptCompiler();
+#endif
 	static void InitScripting();
 	static void SetTargetFrameRate(int targetFPS);
 	static bool IsPC();

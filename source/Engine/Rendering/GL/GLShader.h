@@ -112,8 +112,10 @@ public:
 	GLint LocNumTexturePaletteIndices;
 	GLint LocScreenTexture;
 	GLint LocScreenTextureSize;
+	GLint LocCompareColor;
 	GLint LocColor;
 	GLint LocTintColor;
+	GLint LocTintMode;
 	GLint LocDiffuseColor;
 	GLint LocSpecularColor;
 	GLint LocAmbientColor;
