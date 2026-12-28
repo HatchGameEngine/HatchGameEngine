@@ -3874,6 +3874,8 @@ void Scene::Dispose() {
 	if (StaticObject) {
 		StaticObject->Active = false;
 		StaticObject->Removed = true;
+		StaticObject->Dispose();
+		delete StaticObject;
 		StaticObject = NULL;
 	}
 
