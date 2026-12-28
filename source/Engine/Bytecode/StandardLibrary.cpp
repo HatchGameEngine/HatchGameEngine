@@ -3710,8 +3710,8 @@ VMValue Draw_Sprite(int argCount, VMValue* args, Uint32 threadID) {
 	ISprite* sprite = (GET_ARG(0, GetInteger) > -1) ? GET_ARG(0, GetSprite) : NULL;
 	int animation = GET_ARG(1, GetInteger);
 	int frame = GET_ARG(2, GetInteger);
-	int x = (int)GET_ARG(3, GetDecimal);
-	int y = (int)GET_ARG(4, GetDecimal);
+	float x = GET_ARG(3, GetDecimal);
+	float y = GET_ARG(4, GetDecimal);
 	bool flipX = GET_ARG_OPT(5, GetInteger, false);
 	bool flipY = GET_ARG_OPT(6, GetInteger, false);
 	float scaleX = GET_ARG_OPT(7, GetDecimal, 1.0f);
@@ -3778,8 +3778,8 @@ VMValue Draw_SpriteBasic(int argCount, VMValue* args, Uint32 threadID) {
 	Entity* entity = instance ? (Entity*)instance->EntityPtr : nullptr;
 	if (!entity)
 		return NULL_VAL;
-	int x = (int)GET_ARG_OPT(1, GetDecimal, entity->X);
-	int y = (int)GET_ARG_OPT(2, GetDecimal, entity->Y);
+	float x = GET_ARG_OPT(1, GetDecimal, entity->X);
+	float y = GET_ARG_OPT(2, GetDecimal, entity->Y);
 	int paletteID = GET_ARG_OPT(3, GetInteger, 0);
 
 	CHECK_PALETTE_INDEX(paletteID);
@@ -3927,8 +3927,8 @@ VMValue Draw_Animator(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Animator* animator = GET_ARG(0, GetAnimator);
-	int x = (int)GET_ARG(1, GetDecimal);
-	int y = (int)GET_ARG(2, GetDecimal);
+	float x = GET_ARG(1, GetDecimal);
+	float y = GET_ARG(2, GetDecimal);
 	bool flipX = GET_ARG_OPT(3, GetInteger, false);
 	bool flipY = GET_ARG_OPT(4, GetInteger, false);
 	float scaleX = GET_ARG_OPT(5, GetDecimal, 1.0f);
@@ -4007,8 +4007,8 @@ VMValue Draw_AnimatorBasic(int argCount, VMValue* args, Uint32 threadID) {
 	Entity* entity = instance ? (Entity*)instance->EntityPtr : nullptr;
 	if (!entity)
 		return NULL_VAL;
-	int x = (int)GET_ARG_OPT(2, GetDecimal, entity->X);
-	int y = (int)GET_ARG_OPT(3, GetDecimal, entity->Y);
+	float x = GET_ARG_OPT(2, GetDecimal, entity->X);
+	float y = GET_ARG_OPT(3, GetDecimal, entity->Y);
 	int paletteID = GET_ARG_OPT(4, GetInteger, 0);
 
 	CHECK_PALETTE_INDEX(paletteID);
@@ -4176,8 +4176,8 @@ VMValue Draw_SpritePart(int argCount, VMValue* args, Uint32 threadID) {
 	ISprite* sprite = (GET_ARG(0, GetInteger) > -1) ? GET_ARG(0, GetSprite) : NULL;
 	int animation = GET_ARG(1, GetInteger);
 	int frame = GET_ARG(2, GetInteger);
-	int x = (int)GET_ARG(3, GetDecimal);
-	int y = (int)GET_ARG(4, GetDecimal);
+	float x = GET_ARG(3, GetDecimal);
+	float y = GET_ARG(4, GetDecimal);
 	int sx = (int)GET_ARG(5, GetDecimal);
 	int sy = (int)GET_ARG(6, GetDecimal);
 	int sw = (int)GET_ARG(7, GetDecimal);
@@ -4646,8 +4646,8 @@ VMValue Draw_Tile(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Uint32 id = GET_ARG(0, GetInteger);
-	int x = (int)GET_ARG(1, GetDecimal) + 8;
-	int y = (int)GET_ARG(2, GetDecimal) + 8;
+	float x = GET_ARG(1, GetDecimal) + 8;
+	float y = GET_ARG(2, GetDecimal) + 8;
 	bool flipX = GET_ARG_OPT(3, GetInteger, false);
 	bool flipY = GET_ARG_OPT(4, GetInteger, false);
 	float scaleX = GET_ARG_OPT(5, GetDecimal, 1.0f);
