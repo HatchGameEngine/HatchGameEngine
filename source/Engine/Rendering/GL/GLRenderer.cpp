@@ -1527,6 +1527,9 @@ void GLRenderer::Init() {
 	glewExperimental = GL_TRUE;
 	GLenum res = glewInit();
 	if (res != GLEW_OK && res != GLEW_ERROR_NO_GLX_DISPLAY) {
+		SDL_GL_DeleteContext(Context);
+		Context = NULL;
+
 		Error::Fatal("Could not create GLEW context: %s", glewGetErrorString(res));
 	}
 #endif
@@ -1787,6 +1790,10 @@ void GLRenderer::SetGraphicsFunctions() {
 	Graphics::Internal.SetDepthTesting = GLRenderer::SetDepthTesting;
 }
 void GLRenderer::Dispose() {
+	if (!Context) {
+		return;
+	}
+
 	glDeleteBuffers(1, &BufferCircleFill);
 	glDeleteBuffers(1, &BufferCircleStroke);
 	glDeleteBuffers(1, &BufferSquareFill);
@@ -1799,6 +1806,7 @@ void GLRenderer::Dispose() {
 #endif
 
 	SDL_GL_DeleteContext(Context);
+	Context = NULL;
 }
 
 #ifdef GL_SUPPORTS_RENDERBUFFER
