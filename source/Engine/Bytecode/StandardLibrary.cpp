@@ -21549,6 +21549,9 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	GET_CLASS(Stream);
 	DEF_NATIVE(Stream, FromResource);
 	DEF_NATIVE(Stream, FromFile);
+	klass->NewFn = [](VMThread*) -> Obj* {
+		throw ScriptException("Cannot directly construct Stream! Use Stream.FromResource or Stream.FromFile.");
+	};
 	/***
     * \enum FileStream_READ_ACCESS
     * \desc Read file access mode. (`rb`)
