@@ -2746,37 +2746,23 @@ void Application::LoadGameInfo() {
 	}
 }
 
-static XMLNode* ReadSceneConfig(ModInfo* mod) {
-	const char* filenames[] = {"Game/SceneConfig.xml", "SceneConfig.xml"};
-	for (size_t i = 0; i < std::size(filenames); i++) {
-		Uint8* data = nullptr;
-		size_t size = 0;
-#ifdef ENABLE_MODS
-		bool found = false;
-		if (mod) {
-			found = ModLoader::LoadModFile(mod, filenames[i], &data, &size);
-		}
-		else {
-			found = ModLoader::LoadGameFile(filenames[i], &data, &size);
-		}
-#else
-		bool found = ResourceManager::LoadResource(filenames[i], &data, &size);
-#endif
-		if (!found) {
-			continue;
-		}
+static XMLNode* ReadSceneConfig(VFSFile& file) {
+	XMLNode* xml = nullptr;
 
-		XMLNode* xml = nullptr;
-		MemoryStream* stream = MemoryStream::New(data, size);
-		if (stream) {
-			xml = XMLParser::ParseFromStream(stream);
-			stream->Close();
-		}
-		Memory::Free(data);
-		return xml;
+	MemoryStream* stream = MemoryStream::New(file.Data, file.Size);
+	if (stream) {
+		xml = XMLParser::ParseFromStream(stream);
+		stream->Close();
 	}
 
-	return nullptr;
+	return xml;
+}
+static bool IsModSceneConfig(VFSFile& file) {
+#ifdef ENABLE_MODS
+	return StringUtils::StartsWith(file.MountName.c_str(), MODLOADER_MOUNT_PREFIX);
+#else
+	return false;
+#endif
 }
 
 void Application::LoadSceneInfo(int activeCategory, int currentSceneNum, bool keepScene) {
@@ -2787,22 +2773,30 @@ void Application::LoadSceneInfo(int activeCategory, int currentSceneNum, bool ke
 	Scene::CurrentSceneInList = 0;
 
 	// Open and read SceneConfig
-	sceneConfig = ReadSceneConfig(nullptr);
+	std::vector<VFSFile> files = ResourceManager::GetVFS()->LoadAllFiles({"Game/SceneConfig.xml", "SceneConfig.xml"});
+	for (size_t i = 0; i < files.size(); i++) {
+		if (!IsModSceneConfig(files[i])) {
+			sceneConfig = ReadSceneConfig(files[i]);
+			break;
+		}
+	}
 
 	// Parse Scene List
 	if (sceneConfig) {
 		SceneInfo::Load(sceneConfig->children[0]);
 
 #ifdef ENABLE_MODS
-		for (int m = (int)ModLoader::Mods.size() - 1; m >= 0; m--) {
-			if (!ModLoader::Mods[m].Active) {
+		// Mods with a higher priority are applied last
+		for (size_t i = files.size(); i > 0; i--) {
+			VFSFile& file = files[i - 1];
+			if (!IsModSceneConfig(file)) {
 				continue;
 			}
 
-			XMLNode* modConfig = ReadSceneConfig(&ModLoader::Mods[m]);
+			XMLNode* modConfig = ReadSceneConfig(file);
 			if (modConfig) {
 				if (modConfig->children.size() > 0) {
-					SceneInfo::LoadMod(modConfig->children[0], ModLoader::Mods[m].Name.c_str());
+					SceneInfo::LoadMod(modConfig->children[0], file.MountName.c_str() + strlen(MODLOADER_MOUNT_PREFIX));
 				}
 				XMLParser::Free(modConfig);
 			}
@@ -2873,6 +2867,10 @@ void Application::LoadSceneInfo(int activeCategory, int currentSceneNum, bool ke
 		}
 
 		XMLParser::Free(sceneConfig);
+	}
+
+	for (size_t i = 0; i < files.size(); i++) {
+		Memory::Free(files[i].Data);
 	}
 }
 
