@@ -494,7 +494,7 @@ int SourceFileMap::GetModBytecodeVersion(ModInfo* mod, Uint32 filenameHash) {
 	}
 
 	int version = -1;
-	if (size > 4 && memcmp(data, hsl::Bytecode::Magic, 4) == 0) {
+	if (size > 4 && memcmp(data, BYTECODE_MAGIC, 4) == 0) {
 		version = data[4];
 	}
 
