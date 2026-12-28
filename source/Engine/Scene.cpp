@@ -4641,15 +4641,16 @@ int Scene::CheckEntityBox(Entity* thisEntity, CollisionBox* thisHitbox, Entity* 
 	otherBox.Top++;
 	otherBox.Bottom--;
 
+	// These have to match how the entity is positioned or else it may stop colliding while standing still
 	if (otherEntity->X <= (thisBox.Right + thisBox.Left + 2 * thisEntity->X) / 2.0) {
-		if (otherEntity->X + otherBox.Right >= thisEntity->X + thisBox.Left &&
+		if (otherEntity->X >= thisEntity->X + (thisBox.Left - otherBox.Right) &&
 			thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
 			thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top) {
 			collisionSideH = C_LEFT;
 			collideX = thisEntity->X + (thisBox.Left - otherBox.Right);
 		}
 	}
-	else if (otherEntity->X + otherBox.Left <= thisEntity->X + thisBox.Right &&
+	else if (otherEntity->X <= thisEntity->X + (thisBox.Right - otherBox.Left) &&
 		thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
 		thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top) {
 		collisionSideH = C_RIGHT;
@@ -4662,14 +4663,14 @@ int Scene::CheckEntityBox(Entity* thisEntity, CollisionBox* thisHitbox, Entity* 
 	otherBox.Right--;
 
 	if (otherEntity->Y < (thisBox.Top + thisBox.Bottom + 2 * thisEntity->Y) / 2.0) {
-		if (otherEntity->Y + otherBox.Bottom >= thisEntity->Y + thisBox.Top &&
+		if (otherEntity->Y >= thisEntity->Y + (thisBox.Top - otherBox.Bottom) &&
 			thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
 			thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left) {
 			collisionSideV = C_TOP;
 			collideY = thisEntity->Y + (thisBox.Top - otherBox.Bottom);
 		}
 	}
-	else if (otherEntity->Y + otherBox.Top < thisEntity->Y + thisBox.Bottom &&
+	else if (otherEntity->Y < thisEntity->Y + (thisBox.Bottom - otherBox.Top) &&
 		thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
 		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left) {
 		collisionSideV = C_BOTTOM;
@@ -4776,7 +4777,7 @@ bool Scene::CheckEntityPlatform(Entity* thisEntity,
 	bool inRangeX = thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
 		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left;
 
-	// This has to match how the entity is positioned below, or it may stop colliding while standing still
+	// This has to match how the entity is positioned below or else it may stop colliding while standing still
 	bool isColliding;
 	if (isUp) {
 		isColliding = otherEntity->Y <= thisEntity->Y + (thisBox.Bottom - otherBox.Top) &&
