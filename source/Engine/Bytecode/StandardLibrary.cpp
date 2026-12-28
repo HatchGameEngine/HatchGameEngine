@@ -7,7 +7,6 @@
 #include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
-#include <HSL/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/TextureImpl.h>
 #include <Engine/Diagnostics/Clock.h>
 #include <Engine/Error.h>
@@ -43,6 +42,9 @@
 #include <Engine/Scene/SceneInfo.h>
 #include <Engine/Utilities/ColorUtils.h>
 #include <Engine/Utilities/StringUtils.h>
+
+#include <HSL/HSL.h>
+#include <HSL/TypeImpl/StreamImpl.h>
 
 #include <Libraries/jsmn.h>
 
@@ -18196,10 +18198,10 @@ struct _Thread_Bundle {
 
 static SDL_mutex* ScriptLock = NULL;
 
-static int _Thread_Lock(hsl_Context* context) {
+static int _Thread_Lock(ScriptManager* manager) {
 	return SDL_LockMutex(ScriptLock) == 0;
 }
-static int _Thread_Unlock(hsl_Context* context) {
+static int _Thread_Unlock(ScriptManager* manager) {
 	return SDL_UnlockMutex(ScriptLock) == 0;
 }
 
@@ -18262,8 +18264,8 @@ VMValue Thread_RunEvent(int argCount, VMValue* args, VMThread* thread) {
 	// Locking is only needed once a script starts another thread
 	if (!ScriptLock) {
 		ScriptLock = SDL_CreateMutex();
-		hsl_set_lock_function(_Thread_Lock);
-		hsl_set_unlock_function(_Thread_Unlock);
+		hsl::SetScriptManagerLockFunction((hsl::LockFunction)_Thread_Lock);
+		hsl::SetScriptManagerUnlockFunction((hsl::UnlockFunction)_Thread_Unlock);
 
 		// The VM unlocks after calling this function
 		SDL_LockMutex(ScriptLock);

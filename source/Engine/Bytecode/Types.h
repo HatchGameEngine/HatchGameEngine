@@ -3,7 +3,6 @@
 
 #include <Engine/Includes/Standard.h>
 
-#include <HSL/API.h>
 #include <HSL/Exceptions/ScriptException.h>
 #include <HSL/TypeImpl/InstanceImpl.h>
 #include <HSL/TypeImpl/TypeImpl.h>

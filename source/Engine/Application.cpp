@@ -30,7 +30,9 @@
 #include <HSL/Compiler.h>
 #endif
 #include <HSL/GarbageCollector.h>
+#include <HSL/HSL.h>
 #include <HSL/VMThreadDebugger.h>
+
 #include <Utilities/Log.h>
 #include <Utilities/Memory.h>
 
@@ -492,9 +494,9 @@ void Application::InitScriptCompiler() {
 void Application::InitScripting() {
 	SourceFileMap::Init();
 
-	hsl_init();
-	hsl_set_scripts_directory(SCRIPTS_DIRECTORY_NAME);
-	hsl_set_log_callback(HandleScriptLog);
+	hsl::Init();
+	hsl::SetScriptsDirectory(SCRIPTS_DIRECTORY_NAME);
+	hsl::Log::SetCallback(HandleScriptLog);
 	hsl::Log::SetSimpleCallback(HandleScriptSimpleLog);
 
 #ifdef HSL_COMPILER
@@ -2375,7 +2377,7 @@ void Application::TerminateScripting() {
 	}
 
 	SourceFileMap::Dispose();
-	hsl_finish();
+	hsl::Dispose();
 
 	ScriptManager::LoadAllClasses = false;
 }
