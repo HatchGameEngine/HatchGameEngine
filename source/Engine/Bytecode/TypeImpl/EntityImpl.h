@@ -23,7 +23,9 @@
 	ENTITY_NATIVE_FN(SolidCollideWithObject) \
 	ENTITY_NATIVE_FN(TopSolidCollideWithObject) \
 	ENTITY_NATIVE_FN(ApplyPhysics) \
+	ENTITY_NATIVE_FN(HasProperty) \
 	ENTITY_NATIVE_FN(PropertyExists) \
+	ENTITY_NATIVE_FN(GetProperty) \
 	ENTITY_NATIVE_FN(PropertyGet) \
 	ENTITY_NATIVE_FN(GetPropertyNames) \
 	ENTITY_NATIVE_FN(SetViewVisibility) \
@@ -66,7 +68,9 @@ public:
 	static VMValue VM_SolidCollideWithObject(int argCount, VMValue* args, Uint32 threadID);
 	static VMValue VM_TopSolidCollideWithObject(int argCount, VMValue* args, Uint32 threadID);
 	static VMValue VM_ApplyPhysics(int argCount, VMValue* args, Uint32 threadID);
+	static VMValue VM_HasProperty(int argCount, VMValue* args, Uint32 threadID);
 	static VMValue VM_PropertyExists(int argCount, VMValue* args, Uint32 threadID);
+	static VMValue VM_GetProperty(int argCount, VMValue* args, Uint32 threadID);
 	static VMValue VM_PropertyGet(int argCount, VMValue* args, Uint32 threadID);
 	static VMValue VM_GetPropertyNames(int argCount, VMValue* args, Uint32 threadID);
 	static VMValue VM_SetViewVisibility(int argCount, VMValue* args, Uint32 threadID);
