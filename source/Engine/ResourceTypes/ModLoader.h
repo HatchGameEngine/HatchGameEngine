@@ -43,7 +43,6 @@ public:
 	static void SaveMods();
 	static void UnloadMods();
 	static bool LoadModFile(ModInfo* mod, const char* filename, Uint8** out, size_t* size);
-	static bool LoadGameFile(const char* filename, Uint8** out, size_t* size);
 	static int GetModCount(bool active);
 	static void Dispose();
 };

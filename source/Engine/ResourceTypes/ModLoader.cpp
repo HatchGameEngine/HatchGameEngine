@@ -308,34 +308,6 @@ bool ModLoader::LoadModFile(ModInfo* mod, const char* filename, Uint8** out, siz
 	return false;
 }
 
-// Loads a file from the main game's own resources when we need to skip the mods' mounts
-bool ModLoader::LoadGameFile(const char* filename, Uint8** out, size_t* size) {
-	VirtualFileSystem* vfs = ResourceManager::GetVFS();
-	if (!vfs || !filename) {
-		return false;
-	}
-
-	for (int i = 0; i < vfs->NumMounted(); i++) {
-		VFSProvider* provider = vfs->Get((size_t)i);
-
-		bool isModMount = false;
-		for (size_t m = 0; m < Mods.size() && !isModMount; m++) {
-			for (size_t n = 0; n < Mods[m].Mounts.size(); n++) {
-				if (vfs->Get(Mods[m].Mounts[n].c_str()) == provider) {
-					isModMount = true;
-					break;
-				}
-			}
-		}
-
-		if (!isModMount && provider->ReadFile(filename, out, size)) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
 int ModLoader::GetModCount(bool active) {
 	int count = 0;
 	for (size_t m = 0; m < Mods.size(); m++) {
