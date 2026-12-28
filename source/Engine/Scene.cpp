@@ -4771,24 +4771,21 @@ bool Scene::CheckEntityPlatform(Entity* thisEntity,
 
 	bool isUp = (otherEntity->TileCollisions == TILECOLLISION_UP);
 
-	int thisIX = ENTITY_PIXEL_POS(thisEntity->X);
-	int thisIY = ENTITY_PIXEL_POS(thisEntity->Y);
-	int otherIX = ENTITY_PIXEL_POS(otherEntity->X);
-	int otherIY = ENTITY_PIXEL_POS(otherEntity->Y);
-	int otherMoveY = ENTITY_PIXEL_POS(otherEntity->Y - otherEntity->SpeedY);
+	float otherMoveY = otherEntity->Y - otherEntity->SpeedY;
 
-	bool inRangeX = thisIX + thisBox.Left < otherIX + otherBox.Right &&
-		thisIX + thisBox.Right > otherIX + otherBox.Left;
+	bool inRangeX = thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
+		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left;
 
+	// This has to match how the entity is positioned below, or it may stop colliding while standing still
 	bool isColliding;
 	if (isUp) {
-		isColliding = otherIY + otherBox.Top <= thisIY + thisBox.Bottom &&
-			otherMoveY + otherBox.Top >= thisIY + thisBox.Top && inRangeX &&
+		isColliding = otherEntity->Y <= thisEntity->Y + (thisBox.Bottom - otherBox.Top) &&
+			otherMoveY + otherBox.Top >= thisEntity->Y + thisBox.Top && inRangeX &&
 			otherEntity->SpeedY <= 0.0f;
 	}
 	else {
-		isColliding = otherIY + otherBox.Bottom >= thisIY + thisBox.Top &&
-			otherMoveY + otherBox.Bottom <= thisIY + thisBox.Bottom && inRangeX &&
+		isColliding = otherEntity->Y >= thisEntity->Y + (thisBox.Top - otherBox.Bottom) &&
+			otherMoveY + otherBox.Bottom <= thisEntity->Y + thisBox.Bottom && inRangeX &&
 			otherEntity->SpeedY >= 0.0f;
 	}
 
