@@ -10,7 +10,6 @@
 #include <Engine/IO/ResourceStream.h>
 #include <Engine/Includes/HashMap.h>
 #include <Engine/ResourceTypes/ImageFormats/GIF.h>
-#include <Engine/ResourceTypes/ModLoader.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
 #include <Engine/Scene.h>
 #include <Engine/Scene/SceneLayer.h>
@@ -144,43 +143,25 @@ void RSDKSceneReader::GameConfig_GetColors(const char* filename) {
 		gameConfigReader->Close();
 	}
 }
-// Reads a name list into a null-terminated buffer, from the game's own resources (mod is null) or from one mod
-static char* ReadNameList(ModInfo* mod, const char* filename) {
-	Uint8* data = NULL;
-	size_t size = 0;
-	if (mod) {
-#ifdef ENABLE_MODS
-		if (!ModLoader::LoadModFile(mod, filename, &data, &size)) {
-			return NULL;
+// Reads a name list from every mount that has it, so mods can add their own names
+static std::vector<char*> ReadNameLists(const char* filename) {
+	std::vector<char*> nameLists;
+
+	std::vector<VFSFile> files = ResourceManager::GetVFS()->LoadAllFiles({filename});
+	for (size_t i = 0; i < files.size(); i++) {
+		if (files[i].Size > 0) {
+			char* names = (char*)malloc(files[i].Size + 1);
+			memcpy(names, files[i].Data, files[i].Size);
+			names[files[i].Size] = 0;
+
+			nameLists.push_back(names);
+			NameBuffers.push_back(names);
 		}
-#else
-		return NULL;
-#endif
-	}
-	else {
-#ifdef ENABLE_MODS
-		if (!ModLoader::LoadGameFile(filename, &data, &size)) {
-			return NULL;
-		}
-#else
-		if (!ResourceManager::LoadResource(filename, &data, &size)) {
-			return NULL;
-		}
-#endif
+
+		Memory::Free(files[i].Data);
 	}
 
-	if (size == 0) {
-		Memory::Free(data);
-		return NULL;
-	}
-
-	char* names = (char*)malloc(size + 1);
-	memcpy(names, data, size);
-	names[size] = 0;
-	Memory::Free(data);
-
-	NameBuffers.push_back(names);
-	return names;
+	return nameLists;
 }
 static void AddObjectNames(char* names) {
 	char* nameHead = names;
@@ -230,57 +211,31 @@ static void AddPropertyNames(char* names) {
 	}
 	PropertyHashes->Put(nameStart, nameStart);
 }
-// The game's ObjectList.txt, plus the ObjectList.txt of every active mod, so mods can add their own objects
 void RSDKSceneReader::LoadObjectList() {
 	ObjectHashes = new HashMap<const char*>(CombinedHash::EncryptData, 1024);
 
-	ObjectNames = ReadNameList(NULL, "ObjectList.txt");
-	if (ObjectNames) {
-		AddObjectNames(ObjectNames);
+	std::vector<char*> nameLists = ReadNameLists("ObjectList.txt");
+	for (size_t i = 0; i < nameLists.size(); i++) {
+		AddObjectNames(nameLists[i]);
 	}
 
-#ifdef ENABLE_MODS
-	for (size_t m = 0; m < ModLoader::Mods.size(); m++) {
-		if (!ModLoader::Mods[m].Active) {
-			continue;
-		}
-
-		char* modNames = ReadNameList(&ModLoader::Mods[m], "ObjectList.txt");
-		if (modNames) {
-			AddObjectNames(modNames);
-			if (!ObjectNames) {
-				ObjectNames = modNames;
-			}
-		}
+	if (nameLists.size() > 0) {
+		ObjectNames = nameLists[0];
 	}
-#endif
 
 	HACK_PlayerNameHash = ObjectHashes->HashFunction("Player", 6);
 }
-// The game's PropertyList.txt, plus the PropertyList.txt of every active mod, so mods can add their own properties
 void RSDKSceneReader::LoadPropertyList() {
 	PropertyHashes = new HashMap<const char*>(CombinedHash::EncryptData, 512);
 
-	PropertyNames = ReadNameList(NULL, "PropertyList.txt");
-	if (PropertyNames) {
-		AddPropertyNames(PropertyNames);
+	std::vector<char*> nameLists = ReadNameLists("PropertyList.txt");
+	for (size_t i = 0; i < nameLists.size(); i++) {
+		AddPropertyNames(nameLists[i]);
 	}
 
-#ifdef ENABLE_MODS
-	for (size_t m = 0; m < ModLoader::Mods.size(); m++) {
-		if (!ModLoader::Mods[m].Active) {
-			continue;
-		}
-
-		char* modNames = ReadNameList(&ModLoader::Mods[m], "PropertyList.txt");
-		if (modNames) {
-			AddPropertyNames(modNames);
-			if (!PropertyNames) {
-				PropertyNames = modNames;
-			}
-		}
+	if (nameLists.size() > 0) {
+		PropertyNames = nameLists[0];
 	}
-#endif
 
 	FilterHash = PropertyHashes->HashFunction(ENTITY_FILTER_PROPERTY_NAME, strlen(ENTITY_FILTER_PROPERTY_NAME));
 }
