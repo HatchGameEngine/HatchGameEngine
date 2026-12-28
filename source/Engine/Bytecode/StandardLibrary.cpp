@@ -21079,8 +21079,10 @@ VMValue XML_Parse(int argCount, VMValue* args, Uint32 threadID) {
 				// XMLParser will realloc text, so the stream needs to free it.
 				stream->owns_memory = true;
 				XMLParser::Free(xmlRoot);
+				stream->Close();
 			}
 			else {
+				stream->owns_memory = true;
 				stream->Close();
 			}
 		}

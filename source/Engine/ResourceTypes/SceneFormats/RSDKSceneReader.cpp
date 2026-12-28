@@ -739,6 +739,7 @@ bool RSDKSceneReader::LoadTileset(const char* parentFolder) {
 				}
 				Graphics::PaletteUpdated = true;
 			}
+			Memory::Free(gif->Data);
 			delete gif;
 		}
 
