@@ -4573,15 +4573,10 @@ bool Scene::CheckEntityTouch(Entity* thisEntity,
 		thisEntity->Direction,
 		&otherBox); // NOTE: This is intentionally using thisEntity's direction
 
-	int thisIX = ENTITY_PIXEL_POS(thisEntity->X);
-	int thisIY = ENTITY_PIXEL_POS(thisEntity->Y);
-	int otherIX = ENTITY_PIXEL_POS(otherEntity->X);
-	int otherIY = ENTITY_PIXEL_POS(otherEntity->Y);
-
-	bool collided = thisIX + thisBox.Left < otherIX + otherBox.Right &&
-		thisIX + thisBox.Right > otherIX + otherBox.Left &&
-		thisIY + thisBox.Top < otherIY + otherBox.Bottom &&
-		thisIY + thisBox.Bottom > otherIY + otherBox.Top;
+	bool collided = thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
+		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left &&
+		thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
+		thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top;
 
 	if (ShowHitboxes) {
 		int thisHitboxID =
@@ -4606,9 +4601,9 @@ bool Scene::CheckEntityCircle(Entity* thisEntity,
 		return false;
 	}
 
-	int x = ENTITY_PIXEL_POS(thisEntity->X - otherEntity->X);
-	int y = ENTITY_PIXEL_POS(thisEntity->Y - otherEntity->Y);
-	int r = ENTITY_PIXEL_POS(thisRadius + otherRadius);
+	float x = thisEntity->X - otherEntity->X;
+	float y = thisEntity->Y - otherEntity->Y;
+	float r = thisRadius + otherRadius;
 	bool collided = (x * x + y * y) < (r * r);
 
 	if (ShowHitboxes) {
@@ -4630,20 +4625,14 @@ bool Scene::CheckEntityCircle(Entity* thisEntity,
 	return collided;
 }
 
-int Scene::CheckEntityBox(Entity* thisEntity,
-	CollisionBox* thisHitbox,
-	Entity* otherEntity,
-	CollisionBox* otherHitbox,
-	bool setValues) {
+int Scene::CheckEntityBox(Entity* thisEntity, CollisionBox* thisHitbox, Entity* otherEntity, CollisionBox* otherHitbox, bool setValues) {
 	if (!thisEntity || !otherEntity || !thisHitbox || !otherHitbox) {
 		return C_NONE;
 	}
 
 	CollisionBox thisBox, otherBox;
 	OrientHitbox(thisHitbox, thisEntity->Direction, &thisBox);
-	OrientHitbox(otherHitbox,
-		thisEntity->Direction,
-		&otherBox); // NOTE: This is intentionally using thisEntity's direction
+	OrientHitbox(otherHitbox, thisEntity->Direction, &otherBox); // NOTE: This is intentionally using thisEntity's direction
 
 	int collisionSideH = C_NONE;
 	int collisionSideV = C_NONE;
@@ -4651,25 +4640,21 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 	float collideX = otherEntity->X;
 	float collideY = otherEntity->Y;
 
-	int thisIX = ENTITY_PIXEL_POS(thisEntity->X);
-	int thisIY = ENTITY_PIXEL_POS(thisEntity->Y);
-	int otherIX = ENTITY_PIXEL_POS(otherEntity->X);
-	int otherIY = ENTITY_PIXEL_POS(otherEntity->Y);
-
 	otherBox.Top++;
 	otherBox.Bottom--;
 
-	if (otherIX <= (thisBox.Right + thisBox.Left + 2 * thisIX) >> 1) {
-		if (otherIX + otherBox.Right >= thisIX + thisBox.Left &&
-			thisIY + thisBox.Top < otherIY + otherBox.Bottom &&
-			thisIY + thisBox.Bottom > otherIY + otherBox.Top) {
+	// These have to match how the entity is positioned or else it may stop colliding while standing still
+	if (otherEntity->X <= (thisBox.Right + thisBox.Left + 2 * thisEntity->X) / 2.0) {
+		if (otherEntity->X >= thisEntity->X + (thisBox.Left - otherBox.Right) &&
+			thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
+			thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top) {
 			collisionSideH = C_LEFT;
 			collideX = thisEntity->X + (thisBox.Left - otherBox.Right);
 		}
 	}
-	else if (otherIX + otherBox.Left < thisIX + thisBox.Right &&
-		thisIY + thisBox.Top < otherIY + otherBox.Bottom &&
-		thisIY + thisBox.Bottom > otherIY + otherBox.Top) {
+	else if (otherEntity->X <= thisEntity->X + (thisBox.Right - otherBox.Left) &&
+		thisEntity->Y + thisBox.Top < otherEntity->Y + otherBox.Bottom &&
+		thisEntity->Y + thisBox.Bottom > otherEntity->Y + otherBox.Top) {
 		collisionSideH = C_RIGHT;
 		collideX = thisEntity->X + (thisBox.Right - otherBox.Left);
 	}
@@ -4679,17 +4664,17 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 	otherBox.Left++;
 	otherBox.Right--;
 
-	if (otherIY < (thisBox.Top + thisBox.Bottom + 2 * thisIY) >> 1) {
-		if (otherIY + otherBox.Bottom >= thisIY + thisBox.Top &&
-			thisIX + thisBox.Left < otherIX + otherBox.Right &&
-			thisIX + thisBox.Right > otherIX + otherBox.Left) {
+	if (otherEntity->Y < (thisBox.Top + thisBox.Bottom + 2 * thisEntity->Y) / 2.0) {
+		if (otherEntity->Y >= thisEntity->Y + (thisBox.Top - otherBox.Bottom) &&
+			thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
+			thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left) {
 			collisionSideV = C_TOP;
 			collideY = thisEntity->Y + (thisBox.Top - otherBox.Bottom);
 		}
 	}
-	else if (otherIY + otherBox.Top < thisIY + thisBox.Bottom &&
-		thisIX + thisBox.Left < otherIX + otherBox.Right &&
-		thisIX + thisBox.Right > otherIX + otherBox.Left) {
+	else if (otherEntity->Y < thisEntity->Y + (thisBox.Bottom - otherBox.Top) &&
+		thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
+		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left) {
 		collisionSideV = C_BOTTOM;
 		collideY = thisEntity->Y + (thisBox.Bottom - otherBox.Top);
 	}
@@ -4698,7 +4683,6 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 	otherBox.Right++;
 
 	int side = C_NONE;
-
 	int deltaX = ENTITY_PIXEL_POS(collideX - otherEntity->X);
 	int deltaY = ENTITY_PIXEL_POS(collideY - otherEntity->Y);
 
@@ -4749,15 +4733,9 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 		}
 		else {
 			otherEntity->X = collideX;
+			float entityVelX = otherEntity->OnGround ? (otherEntity->CollisionMode == CMODE_ROOF ? -otherEntity->GroundSpeed : otherEntity->GroundSpeed) : otherEntity->SpeedX;
 
-			float entityVelX = otherEntity->OnGround
-				? (otherEntity->CollisionMode == CMODE_ROOF
-						  ? -otherEntity->GroundSpeed
-						  : otherEntity->GroundSpeed)
-				: otherEntity->SpeedX;
-
-			if ((side == C_LEFT && entityVelX > 0.0f) ||
-				(side == C_RIGHT && entityVelX < 0.0f)) {
+			if ((side == C_LEFT && entityVelX > 0.0f) || (side == C_RIGHT && entityVelX < 0.0f)) {
 				otherEntity->SpeedX = 0.0f;
 				otherEntity->GroundSpeed = 0.0f;
 			}
@@ -4765,10 +4743,8 @@ int Scene::CheckEntityBox(Entity* thisEntity,
 	}
 
 	if (ShowHitboxes) {
-		int thisID =
-			RegisterHitbox(H_TYPE_BOX, thisEntity->Direction, thisEntity, thisHitbox);
-		int otherID = RegisterHitbox(
-			H_TYPE_BOX, otherEntity->Direction, otherEntity, otherHitbox);
+		int thisID = RegisterHitbox(H_TYPE_BOX, thisEntity->Direction, thisEntity, thisHitbox);
+		int otherID = RegisterHitbox(H_TYPE_BOX, otherEntity->Direction, otherEntity, otherHitbox);
 
 		if (thisID >= 0 && side) {
 			ViewableHitboxList[thisID].Collision |= 1 << (side - 1);
@@ -4798,24 +4774,21 @@ bool Scene::CheckEntityPlatform(Entity* thisEntity,
 
 	bool isUp = (otherEntity->TileCollisions == TILECOLLISION_UP);
 
-	int thisIX = ENTITY_PIXEL_POS(thisEntity->X);
-	int thisIY = ENTITY_PIXEL_POS(thisEntity->Y);
-	int otherIX = ENTITY_PIXEL_POS(otherEntity->X);
-	int otherIY = ENTITY_PIXEL_POS(otherEntity->Y);
-	int otherMoveY = ENTITY_PIXEL_POS(otherEntity->Y - otherEntity->SpeedY);
+	float otherMoveY = otherEntity->Y - otherEntity->SpeedY;
 
-	bool inRangeX = thisIX + thisBox.Left < otherIX + otherBox.Right &&
-		thisIX + thisBox.Right > otherIX + otherBox.Left;
+	bool inRangeX = thisEntity->X + thisBox.Left < otherEntity->X + otherBox.Right &&
+		thisEntity->X + thisBox.Right > otherEntity->X + otherBox.Left;
 
+	// This has to match how the entity is positioned below or else it may stop colliding while standing still
 	bool isColliding;
 	if (isUp) {
-		isColliding = otherIY + otherBox.Top <= thisIY + thisBox.Bottom &&
-			otherMoveY + otherBox.Top >= thisIY + thisBox.Top && inRangeX &&
+		isColliding = otherEntity->Y <= thisEntity->Y + (thisBox.Bottom - otherBox.Top) &&
+			otherMoveY + otherBox.Top >= thisEntity->Y + thisBox.Top && inRangeX &&
 			otherEntity->SpeedY <= 0.0f;
 	}
 	else {
-		isColliding = otherIY + otherBox.Bottom >= thisIY + thisBox.Top &&
-			otherMoveY + otherBox.Bottom <= thisIY + thisBox.Bottom && inRangeX &&
+		isColliding = otherEntity->Y >= thisEntity->Y + (thisBox.Top - otherBox.Bottom) &&
+			otherMoveY + otherBox.Bottom <= thisEntity->Y + thisBox.Bottom && inRangeX &&
 			otherEntity->SpeedY >= 0.0f;
 	}
 
