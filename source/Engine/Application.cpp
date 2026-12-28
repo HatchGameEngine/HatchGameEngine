@@ -137,7 +137,7 @@ ScriptManager* Application::GlobalScriptManager = nullptr;
 bool HitScreenshotKey = false;
 
 bool Application::DisableDefaultActions = false;
-bool Application::GameMenuEnabled = false;
+bool Application::EngineMenuEnabled = false;
 bool Application::DevMenuActivated = false;
 DeveloperMenu Application::DevMenu;
 
@@ -1144,7 +1144,7 @@ void Application::EndGame() {
 	Entity::DisableAutoAnimate = false;
 	Entity::UseAnimationFrameSkip = true;
 
-	Application::GameMenuEnabled = false;
+	Application::EngineMenuEnabled = false;
 
 	Discord::Dispose();
 }
@@ -1681,9 +1681,9 @@ void Application::PollEvents() {
 				break;
 			}
 #ifndef DEVELOPER_MODE
-			// Open game menu (non-dev)
+			// Open engine menu (non-dev)
 			else if (key == KeyBindsSDL[(int)KeyBind::DevMenuToggle] && !Application::DisableDefaultActions) {
-				if (Application::GameMenuEnabled) {
+				if (Application::EngineMenuEnabled) {
 					Application::DevMenuActivated ? Application::CloseDevMenu() : Application::OpenDevMenu();
 				}
 				else {
@@ -3334,7 +3334,7 @@ void Application::CloseDevMenu() {
 static const char* DevMenuOptionNames[] = {"Resume", "Restart", "Scene Select", "Settings", "Mods", "Exit"};
 static const char* DevMenuOptionTooltips[] = {"Resume the game.", "Restart the current scene.", "Navigate to a certain scene.", "Adjust the application's settings.", "Enable, disable, and reorder mods.", "Close the application."};
 
-// Without DEVELOPER_MODE, the dev menu becomes the game menu with limited options
+// Without DEVELOPER_MODE, the dev menu becomes the engine menu with limited options
 #ifdef DEVELOPER_MODE
 #define DEVMENU_TITLE "Hatch Engine Developer Menu"
 #ifdef ENABLE_MODS
@@ -3343,7 +3343,7 @@ static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_RESTART, DEVMENU_SC
 static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_RESTART, DEVMENU_SCENESELECT, DEVMENU_SETTINGS, DEVMENU_EXIT};
 #endif
 #else
-#define DEVMENU_TITLE "Hatch Engine Game Menu"
+#define DEVMENU_TITLE "Hatch Engine Menu"
 #ifdef ENABLE_MODS
 static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_SETTINGS, DEVMENU_MODS, DEVMENU_EXIT};
 #else
@@ -3831,7 +3831,7 @@ void Application::DevMenu_SettingsMenu() {
 #ifdef DEVELOPER_MODE
 	size_t labelCount = std::size(labels);
 #else
-	// The game menu only has video and audio settings
+	// The engine menu only has video and audio settings
 	size_t labelCount = 2;
 #endif
 

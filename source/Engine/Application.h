@@ -166,7 +166,7 @@ public:
 	static bool DevConvertModels;
 	static bool AllowCmdLineSceneLoad;
 	static bool DisableDefaultActions;
-	static bool GameMenuEnabled;
+	static bool EngineMenuEnabled;
 
 	static bool DevMenuActivated;
 	static DeveloperMenu DevMenu;
