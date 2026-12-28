@@ -73,7 +73,7 @@ public:
 	bool IterateWith(VMThread* thread, int state, VMValue receiver, WithIter* it, VMValue* newReceiver) override;
 
 	ObjClass* GetClassParent(Obj* object, ObjClass* klass) override;
-	void LinkStandardLibrary() override;
+	void LinkHatchStandardLibrary();
 
 	using hsl::ScriptManager::RunBytecode;
 	using hsl::ScriptManager::IsScriptLoaded;

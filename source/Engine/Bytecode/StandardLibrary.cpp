@@ -11169,78 +11169,6 @@ VMValue Music_SetLoopPoint(int argCount, VMValue* args, VMThread* thread) {
 }
 // #endregion
 
-// #region Number
-/***
- * Number.ToString
- * \desc Converts a number to a string.
- * \param n (number): Number value.
- * \paramOpt base (integer): The numerical base, or radix. (default: `10`)
- * \return string Returns a string value.
- * \ns Number
- */
-VMValue Number_ToString(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(1);
-
-	int base = 10;
-	if (argCount == 2) {
-		base = GET_ARG(1, GetInteger);
-	}
-
-	switch (args[0].Type) {
-	case VAL_DECIMAL:
-	case VAL_LINKED_DECIMAL: {
-		float n = GET_ARG(0, GetDecimal);
-		char temp[16];
-		snprintf(temp, sizeof temp, "%f", n);
-
-		return ReturnString(thread, temp);
-	}
-	case VAL_INTEGER:
-	case VAL_LINKED_INTEGER: {
-		int n = GET_ARG(0, GetInteger);
-		char temp[16];
-		if (base == 16) {
-			snprintf(temp, sizeof temp, "0x%X", n);
-		}
-		else {
-			snprintf(temp, sizeof temp, "%d", n);
-		}
-
-		return ReturnString(thread, temp);
-	}
-	default:
-		THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-			0 + 1,
-			"Number",
-			GetValueTypeString(args[0]));
-	}
-
-	return NULL_VAL;
-}
-/***
- * Number.AsInteger
- * \desc Converts a decimal to an integer.
- * \param n (number): Number value.
- * \return integer Returns an integer value.
- * \ns Number
- */
-VMValue Number_AsInteger(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	return INTEGER_VAL((int)GET_ARG(0, GetDecimal));
-}
-/***
- * Number.AsDecimal
- * \desc Converts a integer to a decimal.
- * \param n (number): Number value.
- * \return decimal Returns a decimal value.
- * \ns Number
- */
-VMValue Number_AsDecimal(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	return DECIMAL_VAL(GET_ARG(0, GetDecimal));
-}
-// #endregion
-
 // #region Object
 /***
  * Object.Loaded
@@ -21049,17 +20977,6 @@ This class also houses the input action system.
 	* \desc When used as the `loopPoint` argument in <ref Music.Play> or <ref Sound.Play>, specifies that the audio should use loop point defined in the metadata of the audio file.
 	*/
 	DEF_CONST_INT("AUDIO_LOOP_DEFAULT", AUDIO_LOOP_DEFAULT);
-	// #endregion
-
-	// #region Number
-	/***
-    * \class Number
-    * \desc Number type related functions.
-    */
-	INIT_CLASS(Number);
-	DEF_NATIVE(Number, ToString);
-	DEF_NATIVE(Number, AsInteger);
-	DEF_NATIVE(Number, AsDecimal);
 	// #endregion
 
 	// #region Object

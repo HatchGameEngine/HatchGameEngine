@@ -44,7 +44,6 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # Build options
-option(USING_HSL_STANDARD_LIBRARY "Build with HSL standard library" ON)
 option(ENABLE_SCRIPT_COMPILING "Enable script compiling" ON)
 option(ENABLE_USING_VM_FUNCPTRS "Enable function-pointer based VM" ON)
 
@@ -157,7 +156,11 @@ endif()
 
 set(USING_HSL_VM ON)
 set(USING_HSL_COMPILER ON)
+set(USING_HSL_STANDARD_LIBRARY ON)
 set(USING_CLOCK ON)
+
+# Hatch provides its own File class.
+set(USING_FILE_CLASS OFF)
 
 set(BUILD_LIBHSL ON)
 set(BUILD_STATIC_LIBHSL ON)

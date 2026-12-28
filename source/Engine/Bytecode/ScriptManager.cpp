@@ -68,9 +68,7 @@ void ScriptManager::Init() {
 
 	ScriptEntity::Init();
 
-#ifdef HSL_STDLIB
 	StandardLibrary::Init();
-#endif
 }
 void ScriptManager::Dispose() {
 	hsl::ScriptManager::Dispose();
@@ -404,10 +402,10 @@ ObjClass* ScriptManager::GetClassParent(Obj* object, ObjClass* klass) {
 	}
 	return klass->Parent;
 }
-void ScriptManager::LinkStandardLibrary() {
-#ifdef HSL_STDLIB
+void ScriptManager::LinkHatchStandardLibrary() {
+	LinkStandardLibrary();
+
 	StandardLibrary::Link(this);
-#endif
 }
 // #endregion
 

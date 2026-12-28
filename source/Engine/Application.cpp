@@ -507,7 +507,7 @@ void Application::InitScripting() {
 
 	GlobalScriptManager = new ScriptManager;
 	GlobalScriptManager->NewThread();
-	GlobalScriptManager->LinkStandardLibrary();
+	GlobalScriptManager->LinkHatchStandardLibrary();
 
 #ifdef HSL_COMPILER
 	hsl::Compiler::GetStandardConstants(GlobalScriptManager);
