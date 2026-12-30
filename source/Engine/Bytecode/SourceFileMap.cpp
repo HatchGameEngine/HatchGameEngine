@@ -273,49 +273,46 @@ bool SourceFileMap::CheckForUpdate() {
 				}
 			}
 
-			MemoryStream* memStream = MemoryStream::New(0x100);
-			if (memStream) {
-				bool didCompile = false;
+			bool didCompile = false;
 
-				Compiler* compiler = new Compiler(Application::GlobalScriptManager);
-				compiler->CurrentSettings = Compiler::Settings;
+			Compiler* compiler = new Compiler(Application::GlobalScriptManager);
+			compiler->CurrentSettings = Compiler::Settings;
 
-				compiler->Initialize();
-				compiler->SetupLocals();
+			compiler->Initialize();
+			compiler->SetupLocals();
 
-				try {
-					didCompile = compiler->Compile(scriptFilename, source, memStream);
-				}
-				catch (const hsl::CompilerErrorException& error) {
-					compiler->ShowWarnings();
+			Uint8* output = nullptr;
+			size_t outputLength = 0;
 
-					HandleCompileError(error.what());
-				}
-
-				if (didCompile) {
-					Stream* outStream = mainVfs->OpenWriteStream(outFile);
-					if (outStream) {
-						outStream->WriteBytes(memStream->pointer_start, memStream->Position());
-						mainVfs->CloseStream(outStream);
-					}
-					else {
-						Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outFile);
-					}
-
-					// Add this file to the list
-					AddToList(compiler, filenameHash);
-
-					// Update checksum
-					SourceFileMap::Checksums->Put(filenameHash, newChecksum);
-				}
-
-				memStream->Close();
-
-				delete compiler;
+			try {
+				didCompile = compiler->Compile(scriptFilename, source, &output, &outputLength);
 			}
-			else {
-				Log::Print(Log::LOG_ERROR, "Not enough memory for compiling \"%s\"!", outFile);
+			catch (const hsl::CompilerErrorException& error) {
+				compiler->ShowWarnings();
+
+				HandleCompileError(error.what());
 			}
+
+			if (didCompile) {
+				Stream* outStream = mainVfs->OpenWriteStream(outFile);
+				if (outStream) {
+					outStream->WriteBytes(output, outputLength);
+					mainVfs->CloseStream(outStream);
+				}
+				else {
+					Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outFile);
+				}
+
+				// Add this file to the list
+				AddToList(compiler, filenameHash);
+
+				// Update checksum
+				SourceFileMap::Checksums->Put(filenameHash, newChecksum);
+			}
+
+			Memory::Free(output);
+
+			delete compiler;
 
 			Compiler::FinishCompiling();
 		}

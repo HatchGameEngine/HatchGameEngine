@@ -1,3 +1,4 @@
+#include <Engine/Diagnostics/Memory.h>
 #include <Engine/IO/MemoryStream.h>
 
 #ifdef USE_ZLIB

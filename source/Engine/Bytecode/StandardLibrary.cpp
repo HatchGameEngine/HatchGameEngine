@@ -15410,7 +15410,7 @@ VMValue Serializer_WriteToStream(int argCount, VMValue* args, VMThread* thread) 
 		return NULL_VAL;
 	}
 
-	Serializer serializer((Stream*)stream->StreamPtr, GetScriptManager(thread));
+	Serializer serializer((Stream*)stream->Data, GetScriptManager(thread));
 	serializer.Store(args[1]);
 
 	return NULL_VAL;
@@ -15430,7 +15430,7 @@ VMValue Serializer_ReadFromStream(int argCount, VMValue* args, VMThread* thread)
 		return NULL_VAL;
 	}
 
-	Serializer serializer((Stream*)stream->StreamPtr, GetScriptManager(thread));
+	Serializer serializer((Stream*)stream->Data, GetScriptManager(thread));
 	return serializer.Retrieve();
 }
 // #endregion
@@ -17105,6 +17105,47 @@ VMValue Sprite_MakeNonPalettized(int argCount, VMValue* args, VMThread* thread) 
 // #endregion
 
 // #region Stream
+hsl::StreamInterface* MakeStreamInterface() {
+	hsl::StreamInterface* interface = (hsl::StreamInterface*)Memory::Calloc(1, sizeof(hsl::StreamInterface));
+
+	interface->ReadBytes = [](void* ptr, void* data, size_t n) -> size_t {
+		Stream* stream = (Stream*)ptr;
+		return stream->ReadBytes(data, n);
+	};
+	interface->WriteBytes = [](void* ptr, void* data, size_t n) -> size_t {
+		Stream* stream = (Stream*)ptr;
+		return stream->WriteBytes(data, n);
+	};
+
+	interface->Position = [](void* ptr) -> size_t {
+		Stream* stream = (Stream*)ptr;
+		return stream->Position();
+	};
+	interface->Length = [](void* ptr) -> size_t {
+		Stream* stream = (Stream*)ptr;
+		return stream->Length();
+	};
+
+	interface->Seek = [](void* ptr, Sint64 offset) {
+		Stream* stream = (Stream*)ptr;
+		stream->Seek(offset);
+	};
+	interface->SeekEnd = [](void* ptr, Sint64 offset) {
+		Stream* stream = (Stream*)ptr;
+		stream->SeekEnd(offset);
+	};
+	interface->Skip = [](void* ptr, Sint64 offset) {
+		Stream* stream = (Stream*)ptr;
+		stream->Skip(offset);
+	};
+
+	interface->Close = [](void* ptr) {
+		Stream* stream = (Stream*)ptr;
+		stream->Close();
+	};
+
+	return interface;
+}
 /***
  * Stream.FromResource
  * \desc Opens a stream from a resource.
@@ -17122,7 +17163,7 @@ VMValue Stream_FromResource(int argCount, VMValue* args, VMThread* thread) {
 			THROW_ERROR("Could not open resource stream \"%s\"!", filename);
 			return NULL_VAL;
 		}
-		ObjStream* stream = thread->Manager->ImplStream->New((hsl::Stream*)streamPtr, false);
+		ObjStream* stream = thread->Manager->ImplStream->New(MakeStreamInterface(), (void*)streamPtr, false);
 		thread->Manager->Unlock();
 		return OBJECT_VAL(stream);
 	}
@@ -17147,8 +17188,8 @@ VMValue Stream_FromFile(int argCount, VMValue* args, VMThread* thread) {
 			THROW_ERROR("Could not open file stream \"%s\"!", filename);
 			return NULL_VAL;
 		}
-		ObjStream* stream =
-			thread->Manager->ImplStream->New((hsl::Stream*)streamPtr, access == FileStream::WRITE_ACCESS);
+		bool writable = access == FileStream::WRITE_ACCESS;
+		ObjStream* stream = thread->Manager->ImplStream->New(MakeStreamInterface(), (void*)streamPtr, writable);
 		thread->Manager->Unlock();
 		return OBJECT_VAL(stream);
 	}
