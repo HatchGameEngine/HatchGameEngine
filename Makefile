@@ -80,7 +80,6 @@ CPPFILES := \
 	source/Engine/IO/NetworkStream.cpp \
 	source/Engine/IO/ResourceStream.cpp \
 	source/Engine/IO/SDLStream.cpp \
-	source/Engine/IO/Serializer.cpp \
 	source/Engine/IO/StandardIOStream.cpp \
 	source/Engine/IO/Stream.cpp \
 	source/Engine/IO/TextStream.cpp \
@@ -289,7 +288,6 @@ PRVHFILES := \
 	source/Engine/IO/ResourceStream.h \
 	source/Engine/IO/NetworkStream.h \
 	source/Engine/IO/StandardIOStream.h \
-	source/Engine/IO/Serializer.h \
 	source/Engine/IO/SDLStream.h \
 	source/Engine/IO/VirtualFileStream.h \
 	source/Engine/IO/FileStream.h \
