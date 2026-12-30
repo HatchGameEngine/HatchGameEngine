@@ -91,7 +91,7 @@ void ShaderImpl::Dispose(Obj* object) {
  * \ns Shader
  */
 VMValue ShaderImpl::VM_HasStage(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -114,7 +114,7 @@ VMValue ShaderImpl::VM_HasStage(int argCount, VMValue* args, VMThread* thread) {
  * \ns Shader
  */
 VMValue ShaderImpl::VM_CanCompile(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -135,7 +135,7 @@ VMValue ShaderImpl::VM_CanCompile(int argCount, VMValue* args, VMThread* thread)
  * \ns Shader
  */
 VMValue ShaderImpl::VM_IsValid(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -158,7 +158,7 @@ This should not be called multiple times for the same stage.
  * \ns Shader
  */
 VMValue ShaderImpl::VM_AddStage(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -202,7 +202,7 @@ This is safe to call multiple times for the same uniform name. This cannot be ca
  * \ns Shader
  */
 VMValue ShaderImpl::VM_AssignTextureUnit(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -231,7 +231,7 @@ This can only be called after the shader has been compiled.
  * \ns Shader
  */
 VMValue ShaderImpl::VM_GetTextureUnit(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -268,7 +268,7 @@ VMValue ShaderImpl::VM_GetTextureUnit(int argCount, VMValue* args, VMThread* thr
  * \ns Shader
  */
 VMValue ShaderImpl::VM_Compile(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -299,7 +299,7 @@ This can only be called after the shader has been compiled.
  * \ns Shader
  */
 VMValue ShaderImpl::VM_GetUniformNames(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -334,7 +334,7 @@ This can only be called after the shader has been compiled.
  * \ns Shader
  */
 VMValue ShaderImpl::VM_HasUniform(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -357,7 +357,7 @@ This can only be called after the shader has been compiled.
  * \ns Shader
  */
 VMValue ShaderImpl::VM_GetUniformType(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -397,7 +397,7 @@ This can only be called after the shader has been compiled.
  * \ns Shader
  */
 VMValue ShaderImpl::VM_SetUniform(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckAtLeastArgCount(argCount, 3, thread);
+	VM_CHECK_AT_LEAST_ARGCOUNT(3);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	char* uniformName = GET_ARG(1, GetString);
@@ -869,7 +869,7 @@ The texture unit must have been defined using <ref Shader.AssignTextureUnit> for
  * \ns Shader
  */
 VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -903,7 +903,7 @@ VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, VMThread* thread)
  * \ns Shader
  */
 VMValue ShaderImpl::VM_Delete(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;

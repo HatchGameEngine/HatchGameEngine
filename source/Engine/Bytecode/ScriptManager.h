@@ -111,8 +111,6 @@ public:
 	ObjFont* GetFont(VMValue* args, int index, VMThread* thread);
 	ObjTexture* GetTexture(VMValue* args, int index, VMThread* thread);
 	Texture* GetDrawable(VMValue* args, int index, VMThread* thread);
-	static void CheckArgCount(int argCount, int expects, VMThread* thread);
-	static void CheckAtLeastArgCount(int argCount, int expects, VMThread* thread);
 
 	ObjEntity* NewEntity(ObjClass* klass);
 

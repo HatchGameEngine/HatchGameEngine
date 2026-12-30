@@ -328,7 +328,7 @@ static Uint32* GetPaletteFromArray(ObjArray* paletteArray, unsigned& numPaletteC
 VMValue TextureImpl::VM_Initializer(int argCount, VMValue* args, VMThread* thread) {
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
 
-	ScriptManager::CheckAtLeastArgCount(argCount, 3, thread);
+	VM_CHECK_AT_LEAST_ARGCOUNT(3);
 
 	int width = GET_ARG(1, GetInteger);
 	int height = GET_ARG(2, GetInteger);
@@ -653,7 +653,7 @@ ObjTexture* TextureImpl::GetTextureObject(void* texture, bool isViewTexture) {
  * \ns Texture
  */
 VMValue TextureImpl::VM_SetSize(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
 	int width = GET_ARG(1, GetInteger);
@@ -695,7 +695,7 @@ VMValue TextureImpl::VM_SetSize(int argCount, VMValue* args, VMThread* thread) {
  * \ns Texture
  */
 VMValue TextureImpl::VM_Scale(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
 	int width = GET_ARG(1, GetInteger);
@@ -754,7 +754,7 @@ VMValue TextureImpl::VM_Scale(int argCount, VMValue* args, VMThread* thread) {
  * \ns Texture
  */
 VMValue TextureImpl::VM_GetPixel(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
 	int x = GET_ARG(1, GetInteger);
@@ -800,7 +800,7 @@ VMValue TextureImpl::VM_GetPixel(int argCount, VMValue* args, VMThread* thread) 
  * \ns Texture
  */
 VMValue TextureImpl::VM_GetPixelData(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckAtLeastArgCount(argCount, 1, thread);
+	VM_CHECK_AT_LEAST_ARGCOUNT(1);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
 	int x = GET_ARG_OPT(1, GetInteger, 0);
@@ -885,7 +885,7 @@ VMValue TextureImpl::VM_GetPixelData(int argCount, VMValue* args, VMThread* thre
  * \ns Texture
  */
 VMValue TextureImpl::VM_SetPixel(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 4, thread);
+	VM_CHECK_ARGCOUNT(4);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
 	int x = GET_ARG(1, GetInteger);
@@ -1015,7 +1015,7 @@ VMValue TextureImpl::VM_SetPixel(int argCount, VMValue* args, VMThread* thread) 
  */
 VMValue TextureImpl::VM_CopyPixels(int argCount, VMValue* args, VMThread* thread) {
 	if (argCount < 2) {
-		ScriptManager::CheckArgCount(argCount, 2, thread);
+		VM_CHECK_ARGCOUNT(2);
 		return NULL_VAL;
 	}
 
@@ -1028,13 +1028,13 @@ VMValue TextureImpl::VM_CopyPixels(int argCount, VMValue* args, VMThread* thread
 	if (IS_ARRAY(args[1])) {
 		if (argCount != 2 && argCount != 3 && argCount != 5 && argCount != 7 &&
 			argCount != 11) {
-			ScriptManager::CheckArgCount(argCount, 2, thread);
+			VM_CHECK_ARGCOUNT(2);
 			return NULL_VAL;
 		}
 	}
 	else {
 		if (argCount != 2 && argCount != 4 && argCount != 8) {
-			ScriptManager::CheckArgCount(argCount, 2, thread);
+			VM_CHECK_ARGCOUNT(2);
 			return NULL_VAL;
 		}
 	}
@@ -1397,10 +1397,10 @@ VMValue TextureImpl::VM_CopyPixels(int argCount, VMValue* args, VMThread* thread
  */
 VMValue TextureImpl::VM_Convert(int argCount, VMValue* args, VMThread* thread) {
 	if (argCount > 0 && IS_ARRAY(args[0])) {
-		ScriptManager::CheckAtLeastArgCount(argCount, 4, thread);
+		VM_CHECK_AT_LEAST_ARGCOUNT(4);
 	}
 	else {
-		ScriptManager::CheckAtLeastArgCount(argCount, 3, thread);
+		VM_CHECK_AT_LEAST_ARGCOUNT(3);
 	}
 
 	ObjArray* srcPixelsArray = nullptr;
@@ -1642,7 +1642,7 @@ VMValue TextureImpl::VM_Convert(int argCount, VMValue* args, VMThread* thread) {
  * \ns Texture
  */
 VMValue TextureImpl::VM_Apply(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
 	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
@@ -1660,7 +1660,7 @@ VMValue TextureImpl::VM_Apply(int argCount, VMValue* args, VMThread* thread) {
  * \ns Texture
  */
 VMValue TextureImpl::VM_Delete(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjTexture* objTexture = AS_TEXTURE(args[0]);
 	Texture* texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(objTexture);
@@ -1685,7 +1685,7 @@ VMValue TextureImpl::VM_Delete(int argCount, VMValue* args, VMThread* thread) {
  * \ns Texture
  */
 VMValue TextureImpl::VM_CanConvertBetweenFormats(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	int srcFormat = GET_ARG(0, GetInteger);
 	int targetFormat = GET_ARG(1, GetInteger);
@@ -1703,7 +1703,7 @@ VMValue TextureImpl::VM_CanConvertBetweenFormats(int argCount, VMValue* args, VM
  * \ns Texture
  */
 VMValue TextureImpl::VM_FormatHasAlphaChannel(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	int format = GET_ARG(0, GetInteger);
 

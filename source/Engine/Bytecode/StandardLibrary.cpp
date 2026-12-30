@@ -49,22 +49,8 @@
 #include <Libraries/jsmn.h>
 
 #define THROW_ERROR VM_THROW_ERROR
-
-#define CHECK_ARGCOUNT(expects) \
-	if (argCount != expects) { \
-		if (THROW_ERROR("Expected %d arguments but got %d.", expects, argCount) == \
-			ERROR_RES_CONTINUE) \
-			return NULL_VAL; \
-		return NULL_VAL; \
-	}
-#define CHECK_AT_LEAST_ARGCOUNT(expects) \
-	if (argCount < expects) { \
-		if (THROW_ERROR("Expected at least %d arguments but got %d.", \
-			    expects, \
-			    argCount) == ERROR_RES_CONTINUE) \
-			return NULL_VAL; \
-		return NULL_VAL; \
-	}
+#define CHECK_ARGCOUNT VM_CHECK_ARGCOUNT
+#define CHECK_AT_LEAST_ARGCOUNT VM_CHECK_AT_LEAST_ARGCOUNT
 #define GET_ARG(argIndex, argFunction) (argFunction(args, argIndex, thread))
 #define GET_ARG_OPT(argIndex, argFunction, argDefault) \
 	(argIndex < argCount ? GET_ARG(argIndex, argFunction) : argDefault)
@@ -1730,7 +1716,7 @@ VMValue Application_SetDefaultFont(int argCount, VMValue* args, VMThread* thread
 					fontList.push_back(std::string(filename));
 				}
 				else {
-					thread->ThrowRuntimeError("Expected argument to be of type %s instead of %s.",
+					THROW_ERROR("Expected argument to be of type %s instead of %s.",
 						GetObjectTypeString(OBJ_STRING),
 						GetValueTypeString(value));
 				}
@@ -4596,7 +4582,7 @@ VMValue Draw_SetShader(int argCount, VMValue* args, VMThread* thread) {
 
 		Graphics::SetUserShader(shader);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 	}
 
 	return NULL_VAL;
@@ -5875,7 +5861,7 @@ VMValue Draw3D_Sprite(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -5952,7 +5938,7 @@ VMValue Draw3D_SpritePart(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -6288,7 +6274,7 @@ VMValue Draw3D_SpritePoints(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -8755,7 +8741,7 @@ VMValue Instance_Create(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		obj = (ScriptEntity*)Scene::SpawnObject(objectName, x, y);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -14142,7 +14128,7 @@ VMValue Scene_SetLayerShader(int argCount, VMValue* args, VMThread* thread) {
 
 		Scene::Layers[index]->CurrentShader = shader;
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -19075,7 +19061,7 @@ VMValue Window_SetPostProcessingShader(int argCount, VMValue* args, VMThread* th
 
 		Graphics::SetPostProcessShader(shader);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 	}
 
 	return NULL_VAL;

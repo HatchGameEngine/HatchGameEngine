@@ -152,7 +152,7 @@ void AnimatorImpl::Dispose(Obj* object) {
  * \ns Animator
  */
 VMValue AnimatorImpl::VM_Initializer(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckAtLeastArgCount(argCount, 1, thread);
+	VM_CHECK_AT_LEAST_ARGCOUNT(1);
 
 	ObjAnimator* objAnimator = AS_ANIMATOR(args[0]);
 	int spriteIndex = argCount >= 2 ? GET_ARG(1, GetInteger) : -1;

@@ -993,13 +993,6 @@ Texture* ScriptManager::GetDrawable(VMValue* args, int index, VMThread* thread) 
 	return ScriptTypes::GetDrawable(args, index, thread);
 }
 
-void ScriptManager::CheckArgCount(int argCount, int expects, VMThread* thread) {
-	thread->CheckArgCount(argCount, expects);
-}
-void ScriptManager::CheckAtLeastArgCount(int argCount, int expects, VMThread* thread) {
-	thread->CheckAtLeastArgCount(argCount, expects);
-}
-
 ObjEntity* ScriptManager::NewEntity(ObjClass* klass) {
 	return (ObjEntity*)ImplEntity->New(klass);
 }

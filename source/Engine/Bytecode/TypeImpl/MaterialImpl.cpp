@@ -171,7 +171,7 @@ VMValue MaterialImpl::VM_Initializer(int argCount, VMValue* args, VMThread* thre
 	ObjMaterial* objMaterial = AS_MATERIAL(args[0]);
 	Material* material = objMaterial->MaterialPtr;
 
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	char* name = GET_ARG(1, GetString);
 
