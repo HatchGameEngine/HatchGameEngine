@@ -2769,8 +2769,8 @@ VMValue Draw_Sprite(int argCount, VMValue* args, VMThread* thread) {
 	ISprite* sprite = (GET_ARG(0, GetInteger) > -1) ? GET_ARG(0, GetSprite) : NULL;
 	int animation = GET_ARG(1, GetInteger);
 	int frame = GET_ARG(2, GetInteger);
-	int x = (int)GET_ARG(3, GetDecimal);
-	int y = (int)GET_ARG(4, GetDecimal);
+	float x = GET_ARG(3, GetDecimal);
+	float y = GET_ARG(4, GetDecimal);
 	bool flipX = GET_ARG_OPT(5, GetInteger, false);
 	bool flipY = GET_ARG_OPT(6, GetInteger, false);
 	float scaleX = GET_ARG_OPT(7, GetDecimal, 1.0f);
@@ -2837,8 +2837,8 @@ VMValue Draw_SpriteBasic(int argCount, VMValue* args, VMThread* thread) {
 	Entity* entity = instance ? (Entity*)instance->EntityPtr : nullptr;
 	if (!entity)
 		return NULL_VAL;
-	int x = (int)GET_ARG_OPT(1, GetDecimal, entity->X);
-	int y = (int)GET_ARG_OPT(2, GetDecimal, entity->Y);
+	float x = GET_ARG_OPT(1, GetDecimal, entity->X);
+	float y = GET_ARG_OPT(2, GetDecimal, entity->Y);
 	int paletteID = GET_ARG_OPT(3, GetInteger, 0);
 
 	CHECK_PALETTE_INDEX(paletteID);
@@ -2986,8 +2986,8 @@ VMValue Draw_Animator(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Animator* animator = GET_ARG(0, GetAnimator);
-	int x = (int)GET_ARG(1, GetDecimal);
-	int y = (int)GET_ARG(2, GetDecimal);
+	float x = GET_ARG(1, GetDecimal);
+	float y = GET_ARG(2, GetDecimal);
 	bool flipX = GET_ARG_OPT(3, GetInteger, false);
 	bool flipY = GET_ARG_OPT(4, GetInteger, false);
 	float scaleX = GET_ARG_OPT(5, GetDecimal, 1.0f);
@@ -3066,8 +3066,8 @@ VMValue Draw_AnimatorBasic(int argCount, VMValue* args, VMThread* thread) {
 	Entity* entity = instance ? (Entity*)instance->EntityPtr : nullptr;
 	if (!entity)
 		return NULL_VAL;
-	int x = (int)GET_ARG_OPT(2, GetDecimal, entity->X);
-	int y = (int)GET_ARG_OPT(3, GetDecimal, entity->Y);
+	float x = GET_ARG_OPT(2, GetDecimal, entity->X);
+	float y = GET_ARG_OPT(3, GetDecimal, entity->Y);
 	int paletteID = GET_ARG_OPT(4, GetInteger, 0);
 
 	CHECK_PALETTE_INDEX(paletteID);
@@ -3235,8 +3235,8 @@ VMValue Draw_SpritePart(int argCount, VMValue* args, VMThread* thread) {
 	ISprite* sprite = (GET_ARG(0, GetInteger) > -1) ? GET_ARG(0, GetSprite) : NULL;
 	int animation = GET_ARG(1, GetInteger);
 	int frame = GET_ARG(2, GetInteger);
-	int x = (int)GET_ARG(3, GetDecimal);
-	int y = (int)GET_ARG(4, GetDecimal);
+	float x = GET_ARG(3, GetDecimal);
+	float y = GET_ARG(4, GetDecimal);
 	int sx = (int)GET_ARG(5, GetDecimal);
 	int sy = (int)GET_ARG(6, GetDecimal);
 	int sw = (int)GET_ARG(7, GetDecimal);
@@ -3705,8 +3705,8 @@ VMValue Draw_Tile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Uint32 id = GET_ARG(0, GetInteger);
-	int x = (int)GET_ARG(1, GetDecimal) + 8;
-	int y = (int)GET_ARG(2, GetDecimal) + 8;
+	float x = GET_ARG(1, GetDecimal) + 8;
+	float y = GET_ARG(2, GetDecimal) + 8;
 	bool flipX = GET_ARG_OPT(3, GetInteger, false);
 	bool flipY = GET_ARG_OPT(4, GetInteger, false);
 	float scaleX = GET_ARG_OPT(5, GetDecimal, 1.0f);
@@ -12294,19 +12294,30 @@ VMValue Scene_Restart(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
- * Scene.PropertyExists
+ * Scene.HasProperty
  * \desc Checks if a property exists.
  * \param property (string): Name of property to check.
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue Scene_HasProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* property = GET_ARG(0, GetString);
 	if (!Scene::Properties) {
 		return INTEGER_VAL(0);
 	}
 	return INTEGER_VAL(Scene::Properties->Exists(property));
+}
+/***
+ * Scene.PropertyExists
+ * \desc Checks if a property exists.
+ * \param property (string): Name of property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref Scene.HasProperty> instead.
+ * \ns Scene
+ */
+VMValue Scene_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return Scene_HasProperty(argCount, args, thread);
 }
 /***
  * Scene.GetProperty
@@ -12551,19 +12562,31 @@ VMValue Scene_GetLayerDeformOffsetB(int argCount, VMValue* args, VMThread* threa
 	return INTEGER_VAL(layer->DeformOffsetB);
 }
 /***
- * Scene.LayerPropertyExists
+ * Scene.HasLayerProperty
  * \desc Checks if a property exists in the specified layer.
  * \param layerIndex (integer): Index of layer.
  * \param property (string): Name of property to check.
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue Scene_HasLayerProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
 	CHECK_SCENE_LAYER_INDEX(index);
 	return INTEGER_VAL(!!Scene::Layers[index]->PropertyExists(property));
+}
+/***
+ * Scene.LayerPropertyExists
+ * \desc Checks if a property exists in the specified layer.
+ * \param layerIndex (integer): Index of layer.
+ * \param property (string): Name of property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref Scene.HasLayerProperty> instead.
+ * \ns Scene
+ */
+VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return Scene_HasLayerProperty(argCount, args, thread);
 }
 /***
  * Scene.GetName
@@ -15709,14 +15732,14 @@ VMValue Settings_GetSectionCount(int argCount, VMValue* args, VMThread* thread) 
 	return INTEGER_VAL(Application::Settings->GetSectionCount());
 }
 /***
- * Settings.PropertyExists
+ * Settings.HasProperty
  * \desc Checks if a property exists.
  * \param section (string): The section where the property resides. If this is `null`, the global section is used instead.
  * \param property (string): The property name.
  * \return boolean Returns whether the property exists.
  * \ns Settings
  */
-VMValue Settings_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue Settings_HasProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -15729,6 +15752,18 @@ VMValue Settings_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
 	}
 
 	return INTEGER_VAL(Application::Settings->PropertyExists(section, GET_ARG(1, GetString)));
+}
+/***
+ * Settings.PropertyExists
+ * \desc Checks if a property exists.
+ * \param section (string): The section where the property resides. If this is `null`, the global section is used instead.
+ * \param property (string): The property name.
+ * \return boolean Returns whether the property exists.
+ * \deprecated Use <ref Settings.HasProperty> instead.
+ * \ns Settings
+ */
+VMValue Settings_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return Settings_HasProperty(argCount, args, thread);
 }
 /***
  * Settings.RemoveProperty
@@ -17588,14 +17623,14 @@ VMValue TileInfo_GetProperty(int argCount, VMValue* args, VMThread* thread) {
 	return GetScriptManager(thread)->ValueFromProperty(properties->Get(property));
 }
 /***
- * TileInfo.PropertyExists
+ * TileInfo.HasProperty
  * \desc Checks if a property exists in the desired tile.
  * \param tileID (integer): ID of the tile to check.
  * \param property (string): Name of the property to check.
  * \return boolean Returns a boolean value.
  * \ns TileInfo
  */
-VMValue TileInfo_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue TileInfo_HasProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
@@ -17615,6 +17650,18 @@ VMValue TileInfo_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
 	}
 
 	return INTEGER_VAL(properties->Exists(property));
+}
+/***
+ * TileInfo.PropertyExists
+ * \desc Checks if a property exists in the desired tile.
+ * \param tileID (integer): ID of the tile to check.
+ * \param property (string): Name of the property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref TileInfo.HasProperty> instead.
+ * \ns TileInfo
+ */
+VMValue TileInfo_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return TileInfo_HasProperty(argCount, args, thread);
 }
 // #endregion
 
@@ -19221,8 +19268,10 @@ VMValue XML_Parse(int argCount, VMValue* args, VMThread* thread) {
 				// XMLParser will realloc text, so the stream needs to free it.
 				stream->owns_memory = true;
 				XMLParser::Free(xmlRoot);
+				stream->Close();
 			}
 			else {
+				stream->owns_memory = true;
 				stream->Close();
 			}
 		}
@@ -21075,7 +21124,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, AddTileset);
 	DEF_NATIVE(Scene, SetTileGraphics);
 	DEF_NATIVE(Scene, Restart);
-	DEF_NATIVE(Scene, PropertyExists);
+	DEF_NATIVE(Scene, HasProperty);
+	DEF_NATIVE(Scene, PropertyExists); // deprecated
 	DEF_NATIVE(Scene, GetProperty);
 	DEF_NATIVE(Scene, GetPropertyNames);
 	DEF_NATIVE(Scene, GetLayerCount);
@@ -21091,7 +21141,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, GetLayerDeformSplitLine);
 	DEF_NATIVE(Scene, GetLayerDeformOffsetA);
 	DEF_NATIVE(Scene, GetLayerDeformOffsetB);
-	DEF_NATIVE(Scene, LayerPropertyExists);
+	DEF_NATIVE(Scene, HasLayerProperty);
+	DEF_NATIVE(Scene, LayerPropertyExists); // deprecated
 	DEF_NATIVE(Scene, GetName);
 	DEF_NATIVE(Scene, GetType);
 	DEF_NATIVE(Scene, GetWidth);
@@ -21361,7 +21412,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Settings, RemoveSection);
 	DEF_NATIVE(Settings, SectionExists);
 	DEF_NATIVE(Settings, GetSectionCount);
-	DEF_NATIVE(Settings, PropertyExists);
+	DEF_NATIVE(Settings, HasProperty);
+	DEF_NATIVE(Settings, PropertyExists); // deprecated
 	DEF_NATIVE(Settings, RemoveProperty);
 	DEF_NATIVE(Settings, GetPropertyCount);
 	// #endregion
@@ -21633,7 +21685,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(TileInfo, GetBehaviorFlag);
 	DEF_NATIVE(TileInfo, IsCeiling);
 	DEF_NATIVE(TileInfo, GetProperty);
-	DEF_NATIVE(TileInfo, PropertyExists);
+	DEF_NATIVE(TileInfo, HasProperty);
+	DEF_NATIVE(TileInfo, PropertyExists); // deprecated
 	// #endregion
 
 	// #region Thread

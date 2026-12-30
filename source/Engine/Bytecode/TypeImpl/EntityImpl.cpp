@@ -702,13 +702,13 @@ VMValue EntityImpl::VM_ApplyPhysics(int argCount, VMValue* args, VMThread* threa
 }
 
 /***
- * \method PropertyExists
+ * \method HasProperty
  * \desc Checks if a property exists in the entity.
  * \param property (string): The property name.
  * \return boolean Returns whether the property exists.
  * \ns Entity
  */
-VMValue EntityImpl::VM_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue EntityImpl::VM_HasProperty(int argCount, VMValue* args, VMThread* thread) {
 	ScriptManager::CheckArgCount(argCount, 2, thread);
 	ScriptEntity* self = GET_ENTITY(0);
 	char* property = GET_ARG(1, GetString);
@@ -718,13 +718,24 @@ VMValue EntityImpl::VM_PropertyExists(int argCount, VMValue* args, VMThread* thr
 	return INTEGER_VAL(0);
 }
 /***
- * \method PropertyGet
+ * \method PropertyExists
+ * \desc Checks if a property exists in the entity.
+ * \param property (string): The property name.
+ * \return boolean Returns whether the property exists.
+ * \deprecated Use <ref Entity.HasProperty> instead.
+ * \ns Entity
+ */
+VMValue EntityImpl::VM_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return VM_HasProperty(argCount, args, thread);
+}
+/***
+ * \method GetProperty
  * \desc Gets a property from the entity.
  * \param property (string): The property name.
  * \return value Returns the property, if it exists, or `null` if the property does not exist.
  * \ns Entity
  */
-VMValue EntityImpl::VM_PropertyGet(int argCount, VMValue* args, VMThread* thread) {
+VMValue EntityImpl::VM_GetProperty(int argCount, VMValue* args, VMThread* thread) {
 	ScriptManager::CheckArgCount(argCount, 2, thread);
 	ScriptEntity* self = GET_ENTITY(0);
 	char* property = GET_ARG(1, GetString);
@@ -732,6 +743,17 @@ VMValue EntityImpl::VM_PropertyGet(int argCount, VMValue* args, VMThread* thread
 		return GetScriptManager(thread)->ValueFromProperty(self->Properties->Get(property));
 	}
 	return NULL_VAL;
+}
+/***
+ * \method PropertyGet
+ * \desc Gets a property from the entity.
+ * \param property (string): The property name.
+ * \return value Returns the property, if it exists, or `null` if the property does not exist.
+ * \deprecated Use <ref Entity.GetProperty> instead.
+ * \ns Entity
+ */
+VMValue EntityImpl::VM_PropertyGet(int argCount, VMValue* args, VMThread* thread) {
+	return VM_GetProperty(argCount, args, thread);
 }
 /***
  * \method GetPropertyNames

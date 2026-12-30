@@ -600,7 +600,7 @@ The chick should be visible again.
 
 ## Entity properties
 
-Entities spawned through scene files have **properties** that can be read from a script. The method @ref Entity.PropertyExists checks if a given named property has been set on an entity, and @ref Entity.PropertyGet gets the value of the property. Hatch supports the following property types when loading a Tiled map:
+Entities spawned through scene files have **properties** that can be read from a script. The method @ref Entity.HasProperty checks if a given named property has been set on an entity, and @ref Entity.GetProperty gets the value of the property. Hatch supports the following property types when loading a Tiled map:
 
 | Tiled type      | HSL type |
 | --------------- | -------- |
@@ -626,8 +626,8 @@ this.AlphaColor = 1.0;
 ...with this code:
 
 ```java
-if (this.PropertyExists("blendColor")) {
-    this.Color = this.PropertyGet("blendColor");
+if (this.HasProperty("blendColor")) {
+    this.Color = this.GetProperty("blendColor");
 }
 else {
     this.Color = 0xFFFFFF;
