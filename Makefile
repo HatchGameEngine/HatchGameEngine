@@ -186,11 +186,14 @@ CPPFILES := \
 	source/Libraries/hsl/source/HSL/BytecodeDebugger.cpp \
 	source/Libraries/hsl/source/HSL/Compiler.cpp \
 	source/Libraries/hsl/source/HSL/GarbageCollector.cpp \
+	source/Libraries/hsl/source/HSL/HSL.cpp \
 	source/Libraries/hsl/source/HSL/ScriptHash.cpp \
 	source/Libraries/hsl/source/HSL/ScriptManager.cpp \
 	source/Libraries/hsl/source/HSL/ScriptREPL.cpp \
+	source/Libraries/hsl/source/HSL/Serializer.cpp \
 	source/Libraries/hsl/source/HSL/StandardLibrary/File.cpp \
 	source/Libraries/hsl/source/HSL/StandardLibrary/Number.cpp \
+	source/Libraries/hsl/source/HSL/StandardLibrary/Serializer.cpp \
 	source/Libraries/hsl/source/HSL/StandardLibrary/StandardLibrary.cpp \
 	source/Libraries/hsl/source/HSL/TypeImpl/ArrayImpl.cpp \
 	source/Libraries/hsl/source/HSL/TypeImpl/FunctionImpl.cpp \

@@ -163,8 +163,10 @@
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptHash.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptManager.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptREPL.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\Serializer.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\File.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\Number.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\Serializer.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\StandardLibrary.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\ArrayImpl.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\FunctionImpl.cpp" />

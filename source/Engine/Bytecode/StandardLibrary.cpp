@@ -19,7 +19,6 @@
 #include <Engine/IO/FileStream.h>
 #include <Engine/IO/MemoryStream.h>
 #include <Engine/IO/ResourceStream.h>
-#include <Engine/IO/Serializer.h>
 #include <Engine/Includes/DateTime.h>
 #include <Engine/Input/Controller.h>
 #include <Engine/Input/Input.h>
@@ -15390,51 +15389,6 @@ VMValue Scene3D_Clear(int argCount, VMValue* args, VMThread* thread) {
 #undef GET_SCENE_3D
 // #endregion
 
-// #region Serializer
-/***
- * Serializer.WriteToStream
- * \desc Serializes a value into a stream.
- * \param stream (Stream): The stream.
- * \param value (value): The value to serialize.
- * \ns Serializer
- */
-VMValue Serializer_WriteToStream(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	if (stream->Closed) {
-		THROW_ERROR("Cannot write to closed stream!");
-		return NULL_VAL;
-	}
-	if (!stream->Writable) {
-		THROW_ERROR("Cannot write to read-only stream!");
-		return NULL_VAL;
-	}
-
-	Serializer serializer((Stream*)stream->Data, GetScriptManager(thread));
-	serializer.Store(args[1]);
-
-	return NULL_VAL;
-}
-/***
- * Serializer.ReadFromStream
- * \desc Deserializes a value from a stream.
- * \param stream (Stream): The stream.
- * \return value The deserialized value.
- * \ns Serializer
- */
-VMValue Serializer_ReadFromStream(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	if (stream->Closed) {
-		THROW_ERROR("Cannot read closed stream!");
-		return NULL_VAL;
-	}
-
-	Serializer serializer((Stream*)stream->Data, GetScriptManager(thread));
-	return serializer.Retrieve();
-}
-// #endregion
-
 // #region Settings
 /***
  * Settings.Load
@@ -21398,24 +21352,6 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
     * \desc Exponential fog equation.
     */
 	DEF_ENUM(FogEquation_Exp);
-	// #endregion
-
-	// #region Serializer
-	/***
-    * \class Serializer
-    * \desc Functions for serializing values.<br/>\
-<br/>Supported types:<ul>\
-<li>integer</li>\
-<li>decimal</li>\
-<li>null</li>\
-<li>string</li>\
-<li>array</li>\
-<li>map</li>\
-</ul>
-    */
-	INIT_CLASS(Serializer);
-	DEF_NATIVE(Serializer, WriteToStream);
-	DEF_NATIVE(Serializer, ReadFromStream);
 	// #endregion
 
 	// #region Settings
