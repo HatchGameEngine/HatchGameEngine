@@ -17,6 +17,8 @@
 using hsl::Compiler;
 #endif
 
+#include <HSL/ScriptHash.h>
+
 #include <Engine/Application.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
 
@@ -42,7 +44,7 @@ void SourceFileMap::Init() {
 		SourceFileMap::Checksums = new HashMap<Uint32>(CombinedHash::EncryptData, 16);
 	}
 	if (SourceFileMap::ClassMap == NULL) {
-		SourceFileMap::ClassMap = new HashMap<vector<Uint32>*>(Murmur::EncryptData, 16);
+		SourceFileMap::ClassMap = new HashMap<vector<Uint32>*>(hsl::ScriptHash::EncryptData, 16);
 	}
 
 	#if __APPLE__
