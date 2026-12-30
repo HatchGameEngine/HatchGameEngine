@@ -1,3 +1,4 @@
+#include <Engine/Diagnostics/Memory.h>
 #include <Engine/IO/TextStream.h>
 
 TextStream* TextStream::New(Stream* other) {

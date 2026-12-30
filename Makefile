@@ -80,7 +80,6 @@ CPPFILES := \
 	source/Engine/IO/NetworkStream.cpp \
 	source/Engine/IO/ResourceStream.cpp \
 	source/Engine/IO/SDLStream.cpp \
-	source/Engine/IO/Serializer.cpp \
 	source/Engine/IO/StandardIOStream.cpp \
 	source/Engine/IO/Stream.cpp \
 	source/Engine/IO/TextStream.cpp \
@@ -187,11 +186,14 @@ CPPFILES := \
 	source/Libraries/hsl/source/HSL/BytecodeDebugger.cpp \
 	source/Libraries/hsl/source/HSL/Compiler.cpp \
 	source/Libraries/hsl/source/HSL/GarbageCollector.cpp \
+	source/Libraries/hsl/source/HSL/HSL.cpp \
 	source/Libraries/hsl/source/HSL/ScriptHash.cpp \
 	source/Libraries/hsl/source/HSL/ScriptManager.cpp \
 	source/Libraries/hsl/source/HSL/ScriptREPL.cpp \
+	source/Libraries/hsl/source/HSL/Serializer.cpp \
 	source/Libraries/hsl/source/HSL/StandardLibrary/File.cpp \
 	source/Libraries/hsl/source/HSL/StandardLibrary/Number.cpp \
+	source/Libraries/hsl/source/HSL/StandardLibrary/Serializer.cpp \
 	source/Libraries/hsl/source/HSL/StandardLibrary/StandardLibrary.cpp \
 	source/Libraries/hsl/source/HSL/TypeImpl/ArrayImpl.cpp \
 	source/Libraries/hsl/source/HSL/TypeImpl/FunctionImpl.cpp \
@@ -287,7 +289,6 @@ PRVHFILES := \
 	source/Engine/IO/ResourceStream.h \
 	source/Engine/IO/NetworkStream.h \
 	source/Engine/IO/StandardIOStream.h \
-	source/Engine/IO/Serializer.h \
 	source/Engine/IO/SDLStream.h \
 	source/Engine/IO/VirtualFileStream.h \
 	source/Engine/IO/FileStream.h \

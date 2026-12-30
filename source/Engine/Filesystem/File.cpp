@@ -1,4 +1,4 @@
-#include <Engine/Diagnostics/Log.h>
+#include <Engine/Diagnostics/Memory.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/IO/FileStream.h>
 #include <Engine/IO/StandardIOStream.h>

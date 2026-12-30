@@ -16,29 +16,27 @@ FontImpl::FontImpl(ScriptManager* manager) {
 	Class->NewFn = Constructor;
 	Class->Initializer = OBJECT_VAL(Manager->NewNative(VM_Initializer));
 
-	Manager->DefineNative(Class, "GetPixelsPerUnit", VM_GetPixelsPerUnit);
-	Manager->DefineNative(Class, "GetAscent", VM_GetAscent);
-	Manager->DefineNative(Class, "GetDescent", VM_GetDescent);
-	Manager->DefineNative(Class, "GetLeading", VM_GetLeading);
-	Manager->DefineNative(Class, "GetSpaceWidth", VM_GetSpaceWidth);
-	Manager->DefineNative(Class, "GetOversampling", VM_GetOversampling);
-	Manager->DefineNative(
-		Class, "GetPixelCoverageThreshold", VM_GetPixelCoverageThreshold);
-	Manager->DefineNative(Class, "GetGlyphAdvance", VM_GetGlyphAdvance);
-	Manager->DefineNative(Class, "IsAntialiasingEnabled", VM_IsAntialiasingEnabled);
-	Manager->DefineNative(Class, "HasGlyph", VM_HasGlyph);
-	Manager->DefineNative(Class, "SetPixelsPerUnit", VM_SetPixelsPerUnit);
-	Manager->DefineNative(Class, "SetAscent", VM_SetAscent);
-	Manager->DefineNative(Class, "SetDescent", VM_SetDescent);
-	Manager->DefineNative(Class, "SetLeading", VM_SetLeading);
-	Manager->DefineNative(Class, "SetSpaceWidth", VM_SetSpaceWidth);
-	Manager->DefineNative(Class, "SetOversampling", VM_SetOversampling);
-	Manager->DefineNative(
-		Class, "SetPixelCoverageThreshold", VM_SetPixelCoverageThreshold);
-	Manager->DefineNative(Class, "SetAntialiasing", VM_SetAntialiasing);
+	TYPEIMPL_DEF_NATIVE(GetPixelsPerUnit);
+	TYPEIMPL_DEF_NATIVE(GetAscent);
+	TYPEIMPL_DEF_NATIVE(GetDescent);
+	TYPEIMPL_DEF_NATIVE(GetLeading);
+	TYPEIMPL_DEF_NATIVE(GetSpaceWidth);
+	TYPEIMPL_DEF_NATIVE(GetOversampling);
+	TYPEIMPL_DEF_NATIVE(GetPixelCoverageThreshold);
+	TYPEIMPL_DEF_NATIVE(GetGlyphAdvance);
+	TYPEIMPL_DEF_NATIVE(IsAntialiasingEnabled);
+	TYPEIMPL_DEF_NATIVE(HasGlyph);
+	TYPEIMPL_DEF_NATIVE(SetPixelsPerUnit);
+	TYPEIMPL_DEF_NATIVE(SetAscent);
+	TYPEIMPL_DEF_NATIVE(SetDescent);
+	TYPEIMPL_DEF_NATIVE(SetLeading);
+	TYPEIMPL_DEF_NATIVE(SetSpaceWidth);
+	TYPEIMPL_DEF_NATIVE(SetOversampling);
+	TYPEIMPL_DEF_NATIVE(SetPixelCoverageThreshold);
+	TYPEIMPL_DEF_NATIVE(SetAntialiasing);
 
-	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::ExposeClass(manager, Class);
+	RegisterClass();
+	ExposeClass();
 }
 
 #define GET_ARG(argIndex, argFunction) (ScriptTypes::argFunction(args, argIndex, thread))
@@ -72,7 +70,7 @@ VMValue FontImpl::VM_Initializer(int argCount, VMValue* args, VMThread* thread) 
 	ObjFont* objFont = AS_FONT(args[0]);
 	Font* font = objFont->FontPtr;
 
-	ScriptManager::CheckAtLeastArgCount(argCount, 1, thread);
+	VM_CHECK_AT_LEAST_ARGCOUNT(1);
 
 	std::vector<Stream*> streamList;
 
@@ -188,7 +186,7 @@ void FontImpl::Dispose(Obj* object) {
  * \ns Font
  */
 VMValue FontImpl::VM_GetPixelsPerUnit(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	if (objFont == nullptr) {
@@ -206,7 +204,7 @@ VMValue FontImpl::VM_GetPixelsPerUnit(int argCount, VMValue* args, VMThread* thr
  * \ns Font
  */
 VMValue FontImpl::VM_GetAscent(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	if (objFont == nullptr) {
@@ -224,7 +222,7 @@ VMValue FontImpl::VM_GetAscent(int argCount, VMValue* args, VMThread* thread) {
  * \ns Font
  */
 VMValue FontImpl::VM_GetDescent(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	if (objFont == nullptr) {
@@ -242,7 +240,7 @@ VMValue FontImpl::VM_GetDescent(int argCount, VMValue* args, VMThread* thread) {
  * \ns Font
  */
 VMValue FontImpl::VM_GetLeading(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	if (objFont == nullptr) {
@@ -260,7 +258,7 @@ VMValue FontImpl::VM_GetLeading(int argCount, VMValue* args, VMThread* thread) {
  * \ns Font
  */
 VMValue FontImpl::VM_GetSpaceWidth(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	if (objFont == nullptr) {
@@ -278,7 +276,7 @@ VMValue FontImpl::VM_GetSpaceWidth(int argCount, VMValue* args, VMThread* thread
  * \ns Font
  */
 VMValue FontImpl::VM_GetOversampling(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	if (objFont == nullptr) {
@@ -296,7 +294,7 @@ VMValue FontImpl::VM_GetOversampling(int argCount, VMValue* args, VMThread* thre
  * \ns Font
  */
 VMValue FontImpl::VM_GetPixelCoverageThreshold(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	if (objFont == nullptr) {
@@ -315,7 +313,7 @@ VMValue FontImpl::VM_GetPixelCoverageThreshold(int argCount, VMValue* args, VMTh
  * \ns Font
  */
 VMValue FontImpl::VM_GetGlyphAdvance(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	int codepoint = GET_ARG(1, GetInteger);
@@ -342,7 +340,7 @@ VMValue FontImpl::VM_GetGlyphAdvance(int argCount, VMValue* args, VMThread* thre
  * \ns Font
  */
 VMValue FontImpl::VM_IsAntialiasingEnabled(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	if (objFont == nullptr) {
@@ -361,7 +359,7 @@ VMValue FontImpl::VM_IsAntialiasingEnabled(int argCount, VMValue* args, VMThread
  * \ns Font
  */
 VMValue FontImpl::VM_HasGlyph(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	int codepoint = GET_ARG(1, GetInteger);
@@ -381,7 +379,7 @@ VMValue FontImpl::VM_HasGlyph(int argCount, VMValue* args, VMThread* thread) {
  * \ns Font
  */
 VMValue FontImpl::VM_SetPixelsPerUnit(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	float pixelsPerUnit = GET_ARG(1, GetDecimal);
@@ -403,7 +401,7 @@ VMValue FontImpl::VM_SetPixelsPerUnit(int argCount, VMValue* args, VMThread* thr
  * \ns Font
  */
 VMValue FontImpl::VM_SetAscent(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	float ascent = GET_ARG(1, GetDecimal);
@@ -423,7 +421,7 @@ VMValue FontImpl::VM_SetAscent(int argCount, VMValue* args, VMThread* thread) {
  * \ns Font
  */
 VMValue FontImpl::VM_SetDescent(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	float descent = GET_ARG(1, GetDecimal);
@@ -443,7 +441,7 @@ VMValue FontImpl::VM_SetDescent(int argCount, VMValue* args, VMThread* thread) {
  * \ns Font
  */
 VMValue FontImpl::VM_SetLeading(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	float leading = GET_ARG(1, GetDecimal);
@@ -463,7 +461,7 @@ VMValue FontImpl::VM_SetLeading(int argCount, VMValue* args, VMThread* thread) {
  * \ns Font
  */
 VMValue FontImpl::VM_SetSpaceWidth(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	float spaceWidth = GET_ARG(1, GetDecimal);
@@ -483,7 +481,7 @@ VMValue FontImpl::VM_SetSpaceWidth(int argCount, VMValue* args, VMThread* thread
  * \ns Font
  */
 VMValue FontImpl::VM_SetOversampling(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	int oversampling = GET_ARG(1, GetInteger);
@@ -506,7 +504,7 @@ VMValue FontImpl::VM_SetOversampling(int argCount, VMValue* args, VMThread* thre
  * \ns Font
  */
 VMValue FontImpl::VM_SetPixelCoverageThreshold(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	float threshold = GET_ARG(1, GetDecimal);
@@ -537,7 +535,7 @@ VMValue FontImpl::VM_SetPixelCoverageThreshold(int argCount, VMValue* args, VMTh
  * \ns Font
  */
 VMValue FontImpl::VM_SetAntialiasing(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjFont* objFont = GET_ARG(0, GetFont);
 	bool useAntialiasing = GET_ARG(1, GetInteger);

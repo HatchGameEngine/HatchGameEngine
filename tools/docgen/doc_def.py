@@ -25,9 +25,22 @@ class DocDef:
   def get_href(self):
     return "Reference_" + defTypeNames[self.type][0] + "_" + self.get_name_for_html()
 
+  def get_existing(doc_def):
+    group = doc_globals.lists[doc_def.type.value]
+    for existing_doc_def in group.doc_list:
+      if existing_doc_def.title == doc_def.title and existing_doc_def.type == doc_def.type:
+        return existing_doc_def
+
+    return None
+
   def add(doc_def):
     # Skip anything that was already documented by a previous input
     if doc_def.get_href() in doc_globals.previous_hrefs:
+      # Update description and deprecated text of the existing DocDef
+      existing_doc_def = DocDef.get_existing(doc_def)
+      if existing_doc_def is not None:
+        existing_doc_def.description = doc_def.description
+        existing_doc_def.deprecated = doc_def.deprecated
       return
 
     doc_globals.hrefs.add(doc_def.get_href())

@@ -19,6 +19,8 @@
 using hsl::Compiler;
 #endif
 
+#include <HSL/ScriptHash.h>
+
 #include <Engine/Application.h>
 #include <Engine/ResourceTypes/ModLoader.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
@@ -47,7 +49,7 @@ void SourceFileMap::Init() {
 		SourceFileMap::Checksums = new HashMap<Uint32>(CombinedHash::EncryptData, 16);
 	}
 	if (SourceFileMap::ClassMap == NULL) {
-		SourceFileMap::ClassMap = new HashMap<vector<Uint32>*>(Murmur::EncryptData, 16);
+		SourceFileMap::ClassMap = new HashMap<vector<Uint32>*>(hsl::ScriptHash::EncryptData, 16);
 	}
 
 	#if __APPLE__
@@ -197,7 +199,7 @@ bool SourceFileMap::CheckForUpdate() {
 			continue;
 		}
 
-		HashMap<vector<Uint32>*>* modClassMap = new HashMap<vector<Uint32>*>(Murmur::EncryptData, 16);
+		HashMap<vector<Uint32>*>* modClassMap = new HashMap<vector<Uint32>*>(hsl::ScriptHash::EncryptData, 16);
 
 		SourceFileMap::LoadModClassMap(mod, modClassMap);
 		anyModChanges |= SourceFileMap::CheckForModUpdate(mod, modClassMap);
@@ -334,26 +336,23 @@ bool SourceFileMap::CheckForBaseUpdate() {
 				}
 			}
 
-			MemoryStream* memStream = MemoryStream::New(0x100);
-			if (memStream) {
-				if (SourceFileMap::CompileScript(scriptFilename, source, filenameHash, SourceFileMap::ClassMap, memStream)) {
-					Stream* outStream = mainVfs->OpenWriteStream(outFile);
-					if (outStream) {
-						outStream->WriteBytes(memStream->pointer_start, memStream->Position());
-						mainVfs->CloseStream(outStream);
-					}
-					else {
-						Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outFile);
-					}
+			size_t outputLength = 0;
+			Uint8* output = SourceFileMap::CompileScript(scriptFilename, source, filenameHash, SourceFileMap::ClassMap, &outputLength);
 
-					// Update checksum
-					SourceFileMap::Checksums->Put(filenameHash, newChecksum);
+			if (output != nullptr) {
+				Stream* outStream = mainVfs->OpenWriteStream(outFile);
+				if (outStream) {
+					outStream->WriteBytes(output, outputLength);
+					mainVfs->CloseStream(outStream);
+				}
+				else {
+					Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outFile);
 				}
 
-				memStream->Close();
-			}
-			else {
-				Log::Print(Log::LOG_ERROR, "Not enough memory for compiling \"%s\"!", outFile);
+				// Update checksum
+				SourceFileMap::Checksums->Put(filenameHash, newChecksum);
+
+				Memory::Free(output);
 			}
 		}
 
@@ -402,10 +401,8 @@ char* SourceFileMap::ReadSource(const char* filename) {
 	return source;
 }
 #ifdef HSL_COMPILER
-bool SourceFileMap::CompileScript(const char* scriptFilename, char* source, Uint32 filenameHash, HashMap<vector<Uint32>*>* classMap, Stream* output) {
+Uint8* SourceFileMap::CompileScript(const char* scriptFilename, char* source, Uint32 filenameHash, HashMap<vector<Uint32>*>* classMap, size_t* outputLength) {
 	Compiler::PrepareCompiling();
-
-	bool didCompile = false;
 
 	Compiler* compiler = new Compiler(Application::GlobalScriptManager);
 	compiler->CurrentSettings = Compiler::Settings;
@@ -413,8 +410,10 @@ bool SourceFileMap::CompileScript(const char* scriptFilename, char* source, Uint
 	compiler->Initialize();
 	compiler->SetupLocals();
 
+	Uint8* output = nullptr;
+
 	try {
-		didCompile = compiler->Compile(scriptFilename, source, output);
+		compiler->Compile(scriptFilename, source, &output, outputLength);
 	}
 	catch (const hsl::CompilerErrorException& error) {
 		compiler->ShowWarnings();
@@ -422,7 +421,7 @@ bool SourceFileMap::CompileScript(const char* scriptFilename, char* source, Uint
 		HandleCompileError(error.what());
 	}
 
-	if (didCompile) {
+	if (output != nullptr) {
 		AddToList(classMap, compiler, filenameHash);
 	}
 
@@ -430,7 +429,7 @@ bool SourceFileMap::CompileScript(const char* scriptFilename, char* source, Uint
 
 	Compiler::FinishCompiling();
 
-	return didCompile;
+	return output;
 }
 void SourceFileMap::HandleCompileError(const char* error) {
 	Log::Print(Log::LOG_ERROR, error);
@@ -618,23 +617,20 @@ bool SourceFileMap::CheckForModUpdate(ModInfo* mod, HashMap<vector<Uint32>*>* mo
 				Log::Print(Log::LOG_VERBOSE, "Compiling %s...", scriptFilename);
 			}
 
-			MemoryStream* memStream = MemoryStream::New(0x100);
-			if (memStream) {
-				if (SourceFileMap::CompileScript(scriptFilename, sources[i], filenameHashes[i], modClassMap, memStream)) {
-					std::string outFile = ScriptManager::GetBytecodeFilenameForHash(filenameHashes[i]);
-					std::string outPath = resourcesPath + "/" + outFile;
-					if (!File::WriteAllBytes(outPath.c_str(), (const char*)memStream->pointer_start, memStream->Position())) {
-						Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outPath.c_str());
-					}
+			size_t outputLength = 0;
+			Uint8* output = SourceFileMap::CompileScript(scriptFilename, sources[i], filenameHashes[i], modClassMap, &outputLength);
 
-					// Update checksum
-					SourceFileMap::Checksums->Put(filenameHashes[i], checksums[i]);
+			if (output != nullptr) {
+				std::string outFile = ScriptManager::GetBytecodeFilenameForHash(filenameHashes[i]);
+				std::string outPath = resourcesPath + "/" + outFile;
+				if (!File::WriteAllBytes(outPath.c_str(), (const char*)output, outputLength)) {
+					Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outPath.c_str());
 				}
 
-				memStream->Close();
-			}
-			else {
-				Log::Print(Log::LOG_ERROR, "Not enough memory for compiling \"%s\"!", scriptFilename);
+				// Update checksum
+				SourceFileMap::Checksums->Put(filenameHashes[i], checksums[i]);
+
+				Memory::Free(output);
 			}
 		}
 

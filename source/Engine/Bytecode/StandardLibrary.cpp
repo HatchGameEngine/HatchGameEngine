@@ -7,7 +7,6 @@
 #include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
 #include <Engine/Bytecode/TypeImpl/FontImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
-#include <HSL/TypeImpl/StreamImpl.h>
 #include <Engine/Bytecode/TypeImpl/TextureImpl.h>
 #include <Engine/Diagnostics/Clock.h>
 #include <Engine/Error.h>
@@ -20,7 +19,6 @@
 #include <Engine/IO/FileStream.h>
 #include <Engine/IO/MemoryStream.h>
 #include <Engine/IO/ResourceStream.h>
-#include <Engine/IO/Serializer.h>
 #include <Engine/Includes/DateTime.h>
 #include <Engine/Input/Controller.h>
 #include <Engine/Input/Input.h>
@@ -44,34 +42,14 @@
 #include <Engine/Utilities/ColorUtils.h>
 #include <Engine/Utilities/StringUtils.h>
 
+#include <HSL/HSL.h>
+#include <HSL/TypeImpl/StreamImpl.h>
+
 #include <Libraries/jsmn.h>
 
-#define NANOPRINTF_IMPLEMENTATION
-#define NANOPRINTF_USE_FIELD_WIDTH_FORMAT_SPECIFIERS 1
-#define NANOPRINTF_USE_PRECISION_FORMAT_SPECIFIERS 1
-#define NANOPRINTF_USE_FLOAT_FORMAT_SPECIFIERS 1
-#define NANOPRINTF_USE_BINARY_FORMAT_SPECIFIERS 1
-#define NANOPRINTF_VISIBILITY_STATIC 1
-
-#include <Libraries/nanoprintf.h>
-
 #define THROW_ERROR VM_THROW_ERROR
-
-#define CHECK_ARGCOUNT(expects) \
-	if (argCount != expects) { \
-		if (THROW_ERROR("Expected %d arguments but got %d.", expects, argCount) == \
-			ERROR_RES_CONTINUE) \
-			return NULL_VAL; \
-		return NULL_VAL; \
-	}
-#define CHECK_AT_LEAST_ARGCOUNT(expects) \
-	if (argCount < expects) { \
-		if (THROW_ERROR("Expected at least %d arguments but got %d.", \
-			    expects, \
-			    argCount) == ERROR_RES_CONTINUE) \
-			return NULL_VAL; \
-		return NULL_VAL; \
-	}
+#define CHECK_ARGCOUNT VM_CHECK_ARGCOUNT
+#define CHECK_AT_LEAST_ARGCOUNT VM_CHECK_AT_LEAST_ARGCOUNT
 #define GET_ARG(argIndex, argFunction) (argFunction(args, argIndex, thread))
 #define GET_ARG_OPT(argIndex, argFunction, argDefault) \
 	(argIndex < argCount ? GET_ARG(argIndex, argFunction) : argDefault)
@@ -119,21 +97,6 @@ float textAlign;
 float textBaseline;
 float textAscent;
 float textAdvance;
-
-#define CHECK_READ_STREAM \
-	if (stream->Closed) { \
-		THROW_ERROR("Cannot read closed stream!"); \
-		return NULL_VAL; \
-	}
-#define CHECK_WRITE_STREAM \
-	if (stream->Closed) { \
-		THROW_ERROR("Cannot write to closed stream!"); \
-		return NULL_VAL; \
-	} \
-	if (!stream->Writable) { \
-		THROW_ERROR("Cannot write to read-only stream!"); \
-		return NULL_VAL; \
-	}
 
 #define OUT_OF_RANGE_ERROR(eType, eIdx, eMin, eMax) \
 	THROW_ERROR(eType " %d out of range. (%d - %d)", eIdx, eMin, eMax)
@@ -1763,7 +1726,7 @@ VMValue Application_SetDefaultFont(int argCount, VMValue* args, VMThread* thread
 					fontList.push_back(std::string(filename));
 				}
 				else {
-					thread->ThrowRuntimeError("Expected argument to be of type %s instead of %s.",
+					THROW_ERROR("Expected argument to be of type %s instead of %s.",
 						GetObjectTypeString(OBJ_STRING),
 						GetValueTypeString(value));
 				}
@@ -1871,329 +1834,6 @@ VMValue Application_ChangeGame(int argCount, VMValue* args, VMThread* thread) {
 VMValue Application_Quit(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(0);
 	Application::Running = false;
-	return NULL_VAL;
-}
-// #endregion
-
-// #region Array
-/***
- * Array.Create
- * \desc Creates an array.
- * \param size (integer): Size of the array.
- * \paramOpt initialValue (value): Initial value to set the array elements to.
- * \return array Returns the created array.
- * \ns Array
- */
-VMValue Array_Create(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(1);
-
-	if (thread->Manager->Lock()) {
-		ObjArray* array = thread->Manager->NewArray();
-		int length = GET_ARG(0, GetInteger);
-		VMValue initialValue = NULL_VAL;
-		if (argCount == 2) {
-			initialValue = args[1];
-		}
-
-		for (int i = 0; i < length; i++) {
-			array->Values->push_back(initialValue);
-		}
-
-		thread->Manager->Unlock();
-		return OBJECT_VAL(array);
-	}
-	return NULL_VAL;
-}
-/***
- * Array.Length
- * \desc Gets the length of an array.
- * \param array (array): Array to get the length of.
- * \return integer Length of the array.
- * \ns Array
- */
-VMValue Array_Length(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		int size = (int)array->Values->size();
-		thread->Manager->Unlock();
-		return INTEGER_VAL(size);
-	}
-	return INTEGER_VAL(0);
-}
-/***
- * Array.Push
- * \desc Adds a value to the end of an array.
- * \param array (array): Array to get the length of.
- * \param value (value): Value to add to the array.
- * \ns Array
- */
-VMValue Array_Push(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		array->Values->push_back(args[1]);
-		thread->Manager->Unlock();
-	}
-	return NULL_VAL;
-}
-/***
- * Array.Pop
- * \desc Gets the value at the end of an array, and removes it.
- * \param array (array): Array to get the length of.
- * \return value The value from the end of the array.
- * \ns Array
- */
-VMValue Array_Pop(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		if (array->Values->size() == 0) {
-			thread->Manager->Unlock();
-			THROW_ERROR("Array is empty!");
-			return NULL_VAL;
-		}
-		VMValue value = array->Values->back();
-		array->Values->pop_back();
-		thread->Manager->Unlock();
-		return value;
-	}
-	return NULL_VAL;
-}
-/***
- * Array.Insert
- * \desc Inserts a value at an index of an array.
- * \param array (array): Array to insert value.
- * \param index (integer): Index to insert value.
- * \param value (value): Value to insert.
- * \ns Array
- */
-VMValue Array_Insert(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(3);
-
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		int index = GET_ARG(1, GetInteger);
-		if (index < 0 || index > (int)array->Values->size()) { // Not a typo
-			thread->Manager->Unlock();
-			THROW_ERROR("Index %d is out of bounds of array of size %d.",
-				index,
-				(int)array->Values->size());
-			return NULL_VAL;
-		}
-		array->Values->insert(array->Values->begin() + index, args[2]);
-		thread->Manager->Unlock();
-	}
-	return NULL_VAL;
-}
-/***
- * Array.Erase
- * \desc Erases a value at an index of an array.
- * \param array (array): Array to erase value.
- * \param index (integer): Index to erase value.
- * \ns Array
- */
-VMValue Array_Erase(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		int index = GET_ARG(1, GetInteger);
-		if (index < 0 || index >= (int)array->Values->size()) {
-			thread->Manager->Unlock();
-			THROW_ERROR("Index %d is out of bounds of array of size %d.",
-				index,
-				(int)array->Values->size());
-			return NULL_VAL;
-		}
-		array->Values->erase(array->Values->begin() + index);
-		thread->Manager->Unlock();
-	}
-	return NULL_VAL;
-}
-/***
- * Array.Clear
- * \desc Clears an array.
- * \param array (array): Array to clear.
- * \ns Array
- */
-VMValue Array_Clear(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		array->Values->clear();
-		thread->Manager->Unlock();
-	}
-	return NULL_VAL;
-}
-/***
- * Array.Shift
- * \desc Rotates the array in the desired direction.
- * \param array (array): Array to shift.
- * \param toRight (boolean): Whether to rotate the array to the right or not.
- * \ns Array
- */
-VMValue Array_Shift(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		int toright = GET_ARG(1, GetInteger);
-
-		if (array->Values->size() > 1) {
-			if (toright) {
-				size_t lastIndex = array->Values->size() - 1;
-				VMValue temp = (*array->Values)[lastIndex];
-				array->Values->erase(array->Values->begin() + lastIndex);
-				array->Values->insert(array->Values->begin(), temp);
-			}
-			else {
-				VMValue temp = (*array->Values)[0];
-				array->Values->erase(array->Values->begin() + 0);
-				array->Values->push_back(temp);
-			}
-		}
-
-		thread->Manager->Unlock();
-	}
-	return NULL_VAL;
-}
-/***
- * Array.SetAll
- * \desc Sets values in the array from startIndex to endIndex (includes the value at endIndex.)
- * \param array (array): Array to set values to.
- * \param startIndex (integer): Index of value to start setting. (`-1` for first index)
- * \param endIndex (integer): Index of value to end setting. (`-1` for last index)
- * \param value (value): Value to set to.
- * \ns Array
- */
-VMValue Array_SetAll(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(4);
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		int startIndexArg = GET_ARG(1, GetInteger);
-		int endIndexArg = GET_ARG(2, GetInteger);
-		VMValue value = args[3];
-
-		size_t arraySize = array->Values->size();
-		if (arraySize > 0) {
-			size_t startIndex;
-			if (startIndexArg < 0) {
-				startIndex = 0;
-			}
-			else if ((size_t)startIndexArg >= arraySize) {
-				startIndex = arraySize - 1;
-			}
-			else {
-				startIndex = (size_t)startIndexArg;
-			}
-
-			size_t endIndex;
-			if (endIndexArg < 0) {
-				endIndex = 0;
-			}
-			else if ((size_t)endIndexArg >= arraySize) {
-				endIndex = arraySize - 1;
-			}
-			else {
-				endIndex = (size_t)endIndexArg;
-			}
-
-			for (size_t i = startIndex; i <= endIndex; i++) {
-				(*array->Values)[i] = value;
-			}
-		}
-
-		thread->Manager->Unlock();
-	}
-	return NULL_VAL;
-}
-/***
- * Array.Reverse
- * \desc Reverses the elements of an array through the specified range, exclusive. The array is reversed from `startIndex` to, but not including, `endIndex`.
- * \param array (array): Array to reverse.
- * \paramOpt startIndex (integer): Start range. (default: `0`)
- * \paramOpt endIndex (integer): End range. (default: size of array)
- * \ns Array
- */
-VMValue Array_Reverse(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(1);
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		int startIndex = GET_ARG_OPT(1, GetInteger, 0);
-		int endIndex = GET_ARG_OPT(2, GetInteger, array->Values->size());
-
-		if (startIndex < 0 || startIndex >= (int)array->Values->size() ||
-			startIndex >= endIndex) {
-			THROW_ERROR("Start index out of range.");
-			return NULL_VAL;
-		}
-		if (endIndex <= 0 || endIndex > (int)array->Values->size() ||
-			endIndex <= startIndex) {
-			THROW_ERROR("End index out of range.");
-			return NULL_VAL;
-		}
-
-		std::reverse(
-			array->Values->begin() + startIndex, array->Values->begin() + endIndex);
-
-		thread->Manager->Unlock();
-	}
-	return NULL_VAL;
-}
-/***
- * Array.Sort
- * \desc Sorts the entries of the given array.
- * \param array (array): Array to sort.
- * \paramOpt compFunction (function): Comparison function. If not given, a default comparison function is used; the entries of the array are sorted in ascending order, and non-numeric values do not participate in the comparison.
- * \ns Array
- */
-VMValue Array_Sort(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(1);
-	if (thread->Manager->Lock()) {
-		ObjArray* array = GET_ARG(0, GetArray);
-		ObjFunction* function = GET_ARG_OPT(1, GetFunction, nullptr);
-
-		if (function) {
-			std::stable_sort(array->Values->begin(),
-				array->Values->end(),
-				[array, thread, function](const VMValue& a, const VMValue& b) {
-					thread->Push(a);
-					thread->Push(b);
-
-					VMValue result = thread->RunEntityFunction(function, 2);
-
-					thread->Pop(2);
-
-					if (IS_INTEGER(result)) {
-						return AS_INTEGER(result) == 1;
-					}
-
-					return false;
-				});
-		}
-		else {
-			std::stable_sort(array->Values->begin(),
-				array->Values->end(),
-				[array](const VMValue& a, const VMValue& b) {
-					if (IS_NOT_NUMBER(a) || IS_NOT_NUMBER(b)) {
-						return false;
-					}
-					else if (IS_DECIMAL(a) || IS_DECIMAL(b)) {
-						return AS_DECIMAL(Value::CastAsDecimal(a)) <
-							AS_DECIMAL(Value::CastAsDecimal(b));
-					}
-					else {
-						return AS_INTEGER(a) < AS_INTEGER(b);
-					}
-				});
-		}
-
-		thread->Manager->Unlock();
-	}
 	return NULL_VAL;
 }
 // #endregion
@@ -3125,8 +2765,8 @@ VMValue Draw_Sprite(int argCount, VMValue* args, VMThread* thread) {
 	ISprite* sprite = (GET_ARG(0, GetInteger) > -1) ? GET_ARG(0, GetSprite) : NULL;
 	int animation = GET_ARG(1, GetInteger);
 	int frame = GET_ARG(2, GetInteger);
-	int x = (int)GET_ARG(3, GetDecimal);
-	int y = (int)GET_ARG(4, GetDecimal);
+	float x = GET_ARG(3, GetDecimal);
+	float y = GET_ARG(4, GetDecimal);
 	bool flipX = GET_ARG_OPT(5, GetInteger, false);
 	bool flipY = GET_ARG_OPT(6, GetInteger, false);
 	float scaleX = GET_ARG_OPT(7, GetDecimal, 1.0f);
@@ -3193,8 +2833,8 @@ VMValue Draw_SpriteBasic(int argCount, VMValue* args, VMThread* thread) {
 	Entity* entity = instance ? (Entity*)instance->EntityPtr : nullptr;
 	if (!entity)
 		return NULL_VAL;
-	int x = (int)GET_ARG_OPT(1, GetDecimal, entity->X);
-	int y = (int)GET_ARG_OPT(2, GetDecimal, entity->Y);
+	float x = GET_ARG_OPT(1, GetDecimal, entity->X);
+	float y = GET_ARG_OPT(2, GetDecimal, entity->Y);
 	int paletteID = GET_ARG_OPT(3, GetInteger, 0);
 
 	CHECK_PALETTE_INDEX(paletteID);
@@ -3342,8 +2982,8 @@ VMValue Draw_Animator(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Animator* animator = GET_ARG(0, GetAnimator);
-	int x = (int)GET_ARG(1, GetDecimal);
-	int y = (int)GET_ARG(2, GetDecimal);
+	float x = GET_ARG(1, GetDecimal);
+	float y = GET_ARG(2, GetDecimal);
 	bool flipX = GET_ARG_OPT(3, GetInteger, false);
 	bool flipY = GET_ARG_OPT(4, GetInteger, false);
 	float scaleX = GET_ARG_OPT(5, GetDecimal, 1.0f);
@@ -3422,8 +3062,8 @@ VMValue Draw_AnimatorBasic(int argCount, VMValue* args, VMThread* thread) {
 	Entity* entity = instance ? (Entity*)instance->EntityPtr : nullptr;
 	if (!entity)
 		return NULL_VAL;
-	int x = (int)GET_ARG_OPT(2, GetDecimal, entity->X);
-	int y = (int)GET_ARG_OPT(3, GetDecimal, entity->Y);
+	float x = GET_ARG_OPT(2, GetDecimal, entity->X);
+	float y = GET_ARG_OPT(3, GetDecimal, entity->Y);
 	int paletteID = GET_ARG_OPT(4, GetInteger, 0);
 
 	CHECK_PALETTE_INDEX(paletteID);
@@ -3591,8 +3231,8 @@ VMValue Draw_SpritePart(int argCount, VMValue* args, VMThread* thread) {
 	ISprite* sprite = (GET_ARG(0, GetInteger) > -1) ? GET_ARG(0, GetSprite) : NULL;
 	int animation = GET_ARG(1, GetInteger);
 	int frame = GET_ARG(2, GetInteger);
-	int x = (int)GET_ARG(3, GetDecimal);
-	int y = (int)GET_ARG(4, GetDecimal);
+	float x = GET_ARG(3, GetDecimal);
+	float y = GET_ARG(4, GetDecimal);
 	int sx = (int)GET_ARG(5, GetDecimal);
 	int sy = (int)GET_ARG(6, GetDecimal);
 	int sw = (int)GET_ARG(7, GetDecimal);
@@ -4061,8 +3701,8 @@ VMValue Draw_Tile(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_AT_LEAST_ARGCOUNT(3);
 
 	Uint32 id = GET_ARG(0, GetInteger);
-	int x = (int)GET_ARG(1, GetDecimal) + 8;
-	int y = (int)GET_ARG(2, GetDecimal) + 8;
+	float x = GET_ARG(1, GetDecimal) + 8;
+	float y = GET_ARG(2, GetDecimal) + 8;
 	bool flipX = GET_ARG_OPT(3, GetInteger, false);
 	bool flipY = GET_ARG_OPT(4, GetInteger, false);
 	float scaleX = GET_ARG_OPT(5, GetDecimal, 1.0f);
@@ -4952,7 +4592,7 @@ VMValue Draw_SetShader(int argCount, VMValue* args, VMThread* thread) {
 
 		Graphics::SetUserShader(shader);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 	}
 
 	return NULL_VAL;
@@ -6231,7 +5871,7 @@ VMValue Draw3D_Sprite(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -6308,7 +5948,7 @@ VMValue Draw3D_SpritePart(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -6644,7 +6284,7 @@ VMValue Draw3D_SpritePoints(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		Graphics::SpriteRangeCheck(sprite, animation, frame);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -9111,7 +8751,7 @@ VMValue Instance_Create(int argCount, VMValue* args, VMThread* thread) {
 	try {
 		obj = (ScriptEntity*)Scene::SpawnObject(objectName, x, y);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -11525,78 +11165,6 @@ VMValue Music_SetLoopPoint(int argCount, VMValue* args, VMThread* thread) {
 }
 // #endregion
 
-// #region Number
-/***
- * Number.ToString
- * \desc Converts a number to a string.
- * \param n (number): Number value.
- * \paramOpt base (integer): The numerical base, or radix. (default: `10`)
- * \return string Returns a string value.
- * \ns Number
- */
-VMValue Number_ToString(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(1);
-
-	int base = 10;
-	if (argCount == 2) {
-		base = GET_ARG(1, GetInteger);
-	}
-
-	switch (args[0].Type) {
-	case VAL_DECIMAL:
-	case VAL_LINKED_DECIMAL: {
-		float n = GET_ARG(0, GetDecimal);
-		char temp[16];
-		snprintf(temp, sizeof temp, "%f", n);
-
-		return ReturnString(thread, temp);
-	}
-	case VAL_INTEGER:
-	case VAL_LINKED_INTEGER: {
-		int n = GET_ARG(0, GetInteger);
-		char temp[16];
-		if (base == 16) {
-			snprintf(temp, sizeof temp, "0x%X", n);
-		}
-		else {
-			snprintf(temp, sizeof temp, "%d", n);
-		}
-
-		return ReturnString(thread, temp);
-	}
-	default:
-		THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
-			0 + 1,
-			"Number",
-			GetValueTypeString(args[0]));
-	}
-
-	return NULL_VAL;
-}
-/***
- * Number.AsInteger
- * \desc Converts a decimal to an integer.
- * \param n (number): Number value.
- * \return integer Returns an integer value.
- * \ns Number
- */
-VMValue Number_AsInteger(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	return INTEGER_VAL((int)GET_ARG(0, GetDecimal));
-}
-/***
- * Number.AsDecimal
- * \desc Converts a integer to a decimal.
- * \param n (number): Number value.
- * \return decimal Returns a decimal value.
- * \ns Number
- */
-VMValue Number_AsDecimal(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	return DECIMAL_VAL(GET_ARG(0, GetDecimal));
-}
-// #endregion
-
 // #region Object
 /***
  * Object.Loaded
@@ -12722,19 +12290,30 @@ VMValue Scene_Restart(int argCount, VMValue* args, VMThread* thread) {
 	return NULL_VAL;
 }
 /***
- * Scene.PropertyExists
+ * Scene.HasProperty
  * \desc Checks if a property exists.
  * \param property (string): Name of property to check.
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue Scene_HasProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(1);
 	char* property = GET_ARG(0, GetString);
 	if (!Scene::Properties) {
 		return INTEGER_VAL(0);
 	}
 	return INTEGER_VAL(Scene::Properties->Exists(property));
+}
+/***
+ * Scene.PropertyExists
+ * \desc Checks if a property exists.
+ * \param property (string): Name of property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref Scene.HasProperty> instead.
+ * \ns Scene
+ */
+VMValue Scene_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return Scene_HasProperty(argCount, args, thread);
 }
 /***
  * Scene.GetProperty
@@ -12979,19 +12558,31 @@ VMValue Scene_GetLayerDeformOffsetB(int argCount, VMValue* args, VMThread* threa
 	return INTEGER_VAL(layer->DeformOffsetB);
 }
 /***
- * Scene.LayerPropertyExists
+ * Scene.HasLayerProperty
  * \desc Checks if a property exists in the specified layer.
  * \param layerIndex (integer): Index of layer.
  * \param property (string): Name of property to check.
  * \return boolean Returns a boolean value.
  * \ns Scene
  */
-VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue Scene_HasLayerProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int index = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
 	CHECK_SCENE_LAYER_INDEX(index);
 	return INTEGER_VAL(!!Scene::Layers[index]->PropertyExists(property));
+}
+/***
+ * Scene.LayerPropertyExists
+ * \desc Checks if a property exists in the specified layer.
+ * \param layerIndex (integer): Index of layer.
+ * \param property (string): Name of property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref Scene.HasLayerProperty> instead.
+ * \ns Scene
+ */
+VMValue Scene_LayerPropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return Scene_HasLayerProperty(argCount, args, thread);
 }
 /***
  * Scene.GetName
@@ -14547,7 +14138,7 @@ VMValue Scene_SetLayerShader(int argCount, VMValue* args, VMThread* thread) {
 
 		Scene::Layers[index]->CurrentShader = shader;
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 		return NULL_VAL;
 	}
 
@@ -15809,41 +15400,6 @@ VMValue Scene3D_Clear(int argCount, VMValue* args, VMThread* thread) {
 #undef GET_SCENE_3D
 // #endregion
 
-// #region Serializer
-/***
- * Serializer.WriteToStream
- * \desc Serializes a value into a stream.
- * \param stream (stream): The stream.
- * \param value (value): The value to serialize.
- * \ns Serializer
- */
-VMValue Serializer_WriteToStream(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_WRITE_STREAM;
-
-	Serializer serializer((Stream*)stream->StreamPtr, GetScriptManager(thread));
-	serializer.Store(args[1]);
-
-	return NULL_VAL;
-}
-/***
- * Serializer.ReadFromStream
- * \desc Deserializes a value from a stream.
- * \param stream (stream): The stream.
- * \return value The deserialized value.
- * \ns Serializer
- */
-VMValue Serializer_ReadFromStream(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-
-	Serializer serializer((Stream*)stream->StreamPtr, GetScriptManager(thread));
-	return serializer.Retrieve();
-}
-// #endregion
-
 // #region Settings
 /***
  * Settings.Load
@@ -16127,14 +15683,14 @@ VMValue Settings_GetSectionCount(int argCount, VMValue* args, VMThread* thread) 
 	return INTEGER_VAL(Application::Settings->GetSectionCount());
 }
 /***
- * Settings.PropertyExists
+ * Settings.HasProperty
  * \desc Checks if a property exists.
  * \param section (string): The section where the property resides. If this is `null`, the global section is used instead.
  * \param property (string): The property name.
  * \return boolean Returns whether the property exists.
  * \ns Settings
  */
-VMValue Settings_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue Settings_HasProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 
 	char* section = NULL;
@@ -16147,6 +15703,18 @@ VMValue Settings_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
 	}
 
 	return INTEGER_VAL(Application::Settings->PropertyExists(section, GET_ARG(1, GetString)));
+}
+/***
+ * Settings.PropertyExists
+ * \desc Checks if a property exists.
+ * \param section (string): The section where the property resides. If this is `null`, the global section is used instead.
+ * \param property (string): The property name.
+ * \return boolean Returns whether the property exists.
+ * \deprecated Use <ref Settings.HasProperty> instead.
+ * \ns Settings
+ */
+VMValue Settings_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return Settings_HasProperty(argCount, args, thread);
 }
 /***
  * Settings.RemoveProperty
@@ -17502,11 +17070,52 @@ VMValue Sprite_MakeNonPalettized(int argCount, VMValue* args, VMThread* thread) 
 // #endregion
 
 // #region Stream
+hsl::StreamInterface* MakeStreamInterface() {
+	hsl::StreamInterface* interface = (hsl::StreamInterface*)Memory::Calloc(1, sizeof(hsl::StreamInterface));
+
+	interface->ReadBytes = [](void* ptr, void* data, size_t n) -> size_t {
+		Stream* stream = (Stream*)ptr;
+		return stream->ReadBytes(data, n);
+	};
+	interface->WriteBytes = [](void* ptr, void* data, size_t n) -> size_t {
+		Stream* stream = (Stream*)ptr;
+		return stream->WriteBytes(data, n);
+	};
+
+	interface->Position = [](void* ptr) -> size_t {
+		Stream* stream = (Stream*)ptr;
+		return stream->Position();
+	};
+	interface->Length = [](void* ptr) -> size_t {
+		Stream* stream = (Stream*)ptr;
+		return stream->Length();
+	};
+
+	interface->Seek = [](void* ptr, Sint64 offset) {
+		Stream* stream = (Stream*)ptr;
+		stream->Seek(offset);
+	};
+	interface->SeekEnd = [](void* ptr, Sint64 offset) {
+		Stream* stream = (Stream*)ptr;
+		stream->SeekEnd(offset);
+	};
+	interface->Skip = [](void* ptr, Sint64 offset) {
+		Stream* stream = (Stream*)ptr;
+		stream->Skip(offset);
+	};
+
+	interface->Close = [](void* ptr) {
+		Stream* stream = (Stream*)ptr;
+		stream->Close();
+	};
+
+	return interface;
+}
 /***
  * Stream.FromResource
  * \desc Opens a stream from a resource.
  * \param filename (string): Filename of the resource.
- * \return stream Returns the newly opened stream.
+ * \return <ref Stream> Returns the newly opened stream.
  * \ns Stream
  */
 VMValue Stream_FromResource(int argCount, VMValue* args, VMThread* thread) {
@@ -17519,7 +17128,7 @@ VMValue Stream_FromResource(int argCount, VMValue* args, VMThread* thread) {
 			THROW_ERROR("Could not open resource stream \"%s\"!", filename);
 			return NULL_VAL;
 		}
-		ObjStream* stream = thread->Manager->ImplStream->New((hsl::Stream*)streamPtr, false);
+		ObjStream* stream = thread->Manager->ImplStream->New(MakeStreamInterface(), (void*)streamPtr, false);
 		thread->Manager->Unlock();
 		return OBJECT_VAL(stream);
 	}
@@ -17530,7 +17139,7 @@ VMValue Stream_FromResource(int argCount, VMValue* args, VMThread* thread) {
  * \desc Opens a stream from a file.
  * \param filename (string): Path of the file.
  * \param mode (<ref FileStream_*>): The file access mode.
- * \return stream Returns the newly opened stream.
+ * \return <ref Stream> Returns the newly opened stream.
  * \ns Stream
  */
 VMValue Stream_FromFile(int argCount, VMValue* args, VMThread* thread) {
@@ -17544,914 +17153,12 @@ VMValue Stream_FromFile(int argCount, VMValue* args, VMThread* thread) {
 			THROW_ERROR("Could not open file stream \"%s\"!", filename);
 			return NULL_VAL;
 		}
-		ObjStream* stream =
-			thread->Manager->ImplStream->New((hsl::Stream*)streamPtr, access == FileStream::WRITE_ACCESS);
+		bool writable = access == FileStream::WRITE_ACCESS;
+		ObjStream* stream = thread->Manager->ImplStream->New(MakeStreamInterface(), (void*)streamPtr, writable);
 		thread->Manager->Unlock();
 		return OBJECT_VAL(stream);
 	}
 	return NULL_VAL;
-}
-/***
- * Stream.Close
- * \desc Closes a stream.
- * \param stream (stream): The stream to close.
- * \ns Stream
- */
-VMValue Stream_Close(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	if (stream->Closed) {
-		THROW_ERROR("Cannot close a stream that was already closed!");
-		return NULL_VAL;
-	}
-	stream->StreamPtr->Close();
-	stream->Closed = true;
-	return NULL_VAL;
-}
-/***
- * Stream.Seek
- * \desc Seeks a stream, relative to the start of the stream.
- * \param stream (stream): The stream to seek.
- * \param offset (integer): Offset to seek to.
- * \ns Stream
- */
-VMValue Stream_Seek(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Sint64 offset = GET_ARG(1, GetInteger);
-	if (stream->Closed) {
-		THROW_ERROR("Cannot seek closed stream!");
-		return NULL_VAL;
-	}
-	stream->StreamPtr->Seek(offset);
-	return NULL_VAL;
-}
-/***
- * Stream.SeekEnd
- * \desc Seeks a stream, relative to the end.
- * \param stream (stream): The stream to seek.
- * \param offset (integer): Offset to seek to.
- * \ns Stream
- */
-VMValue Stream_SeekEnd(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Sint64 offset = GET_ARG(1, GetInteger);
-	if (stream->Closed) {
-		THROW_ERROR("Cannot seek closed stream!");
-		return NULL_VAL;
-	}
-	stream->StreamPtr->SeekEnd(offset);
-	return NULL_VAL;
-}
-/***
- * Stream.Skip
- * \desc Seeks a stream, relative to the current position.
- * \param stream (stream): The stream to skip.
- * \param offset (integer): How many bytes to skip.
- * \ns Stream
- */
-VMValue Stream_Skip(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Sint64 offset = GET_ARG(1, GetInteger);
-	if (stream->Closed) {
-		THROW_ERROR("Cannot skip closed stream!");
-		return NULL_VAL;
-	}
-	stream->StreamPtr->Skip(offset);
-	return NULL_VAL;
-}
-/***
- * Stream.Position
- * \desc Returns the current position of the stream.
- * \param stream (stream): The stream.
- * \return integer The current position of the stream.
- * \ns Stream
- */
-VMValue Stream_Position(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	if (stream->Closed) {
-		THROW_ERROR("Cannot get position of closed stream!");
-		return NULL_VAL;
-	}
-	return INTEGER_VAL((int)stream->StreamPtr->Position());
-}
-/***
- * Stream.Length
- * \desc Returns the length of the stream.
- * \param stream (stream): The stream.
- * \return integer The length of the stream.
- * \ns Stream
- */
-VMValue Stream_Length(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	if (stream->Closed) {
-		THROW_ERROR("Cannot get length of closed stream!");
-		return NULL_VAL;
-	}
-	return INTEGER_VAL((int)stream->StreamPtr->Length());
-}
-/***
- * Stream.ReadByte
- * \desc Reads an unsigned 8-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns an unsigned 8-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadByte(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadByte());
-}
-/***
- * Stream.ReadUInt16
- * \desc Reads an unsigned 16-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns an unsigned 16-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadUInt16(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadUInt16());
-}
-/***
- * Stream.ReadUInt16BE
- * \desc Reads an unsigned big-endian 16-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns an unsigned big-endian 16-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadUInt16BE(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadUInt16BE());
-}
-/***
- * Stream.ReadUInt32
- * \desc Reads an unsigned 32-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns an unsigned 32-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadUInt32(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadUInt32());
-}
-/***
- * Stream.ReadUInt32BE
- * \desc Reads an unsigned big-endian 32-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns an unsigned big-endian 32-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadUInt32BE(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadUInt32BE());
-}
-/***
- * Stream.ReadUInt64
- * \desc Reads an unsigned 64-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns an unsigned 64-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadUInt64(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadUInt64());
-}
-/***
- * Stream.ReadInt16
- * \desc Reads a signed 16-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns a signed 16-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadInt16(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadInt16());
-}
-/***
- * Stream.ReadInt16BE
- * \desc Reads a signed big-endian 16-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns a signed big-endian 16-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadInt16BE(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadInt16BE());
-}
-/***
- * Stream.ReadInt32
- * \desc Reads a signed 32-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns a signed 32-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadInt32(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadInt32());
-}
-/***
- * Stream.ReadInt32BE
- * \desc Reads a signed big-endian 32-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns a signed big-endian 32-bit number as an integer value.
- * \ns Stream
- */
-VMValue Stream_ReadInt32BE(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadInt32BE());
-}
-/***
- * Stream.ReadInt64
- * \desc Reads a signed 64-bit number from the stream.
- * \param stream (stream): The stream.
- * \return integer Returns a signed 64-bit Integer value.
- * \ns Stream
- */
-VMValue Stream_ReadInt64(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return INTEGER_VAL((int)stream->StreamPtr->ReadInt64());
-}
-/***
- * Stream.ReadFloat
- * \desc Reads a floating point number from the stream.
- * \param stream (stream): The stream.
- * \return decimal Returns a decimal value.
- * \ns Stream
- */
-VMValue Stream_ReadFloat(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	return DECIMAL_VAL((float)stream->StreamPtr->ReadFloat());
-}
-/***
- * Stream.ReadString
- * \desc Reads a null-terminated string from the stream.
- * \param stream (stream): The stream.
- * \return string Returns a string value.
- * \ns Stream
- */
-VMValue Stream_ReadString(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	VMValue obj = NULL_VAL;
-	if (thread->Manager->Lock()) {
-		char* line = stream->StreamPtr->ReadString();
-		obj = OBJECT_VAL(thread->Manager->TakeString(line));
-		thread->Manager->Unlock();
-	}
-	return obj;
-}
-/***
- * Stream.ReadLine
- * \desc Reads a line from the stream.
- * \param stream (stream): The stream.
- * \return string Returns a string value.
- * \ns Stream
- */
-VMValue Stream_ReadLine(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	CHECK_READ_STREAM;
-	VMValue obj = NULL_VAL;
-	if (thread->Manager->Lock()) {
-		char* line = stream->StreamPtr->ReadLine();
-		obj = OBJECT_VAL(thread->Manager->TakeString(line));
-		thread->Manager->Unlock();
-	}
-	return obj;
-}
-/***
- * Stream.WriteByte
- * \desc Writes an unsigned 8-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteByte(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Uint8 byte = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteByte(byte);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteUInt16
- * \desc Writes an unsigned 16-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteUInt16(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Uint16 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteUInt16(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteUInt16BE
- * \desc Writes an unsigned big-endian 16-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteUInt16BE(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Uint16 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteUInt16BE(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteUInt32
- * \desc Writes an unsigned 32-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteUInt32(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Uint32 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteUInt32(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteUInt32BE
- * \desc Writes an unsigned big-endian 32-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteUInt32BE(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Uint32 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteUInt32BE(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteUInt64
- * \desc Writes an unsigned 64-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteUInt64(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Uint64 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteUInt64(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteInt16
- * \desc Writes a signed 16-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteInt16(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Sint16 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteInt16(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteInt16BE
- * \desc Writes a signed big-endian 16-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteInt16BE(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Sint16 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteInt16BE(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteInt32
- * \desc Writes a signed 32-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteInt32(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Sint32 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteInt32(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteInt32BE
- * \desc Writes a signed big-endian 32-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteInt32BE(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Sint32 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteInt32BE(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteInt64
- * \desc Writes a signed 64-bit number to the stream.
- * \param stream (stream): The stream.
- * \param value (integer): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteInt64(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	Sint64 val = GET_ARG(1, GetInteger);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteInt64(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteFloat
- * \desc Writes a floating point number to the stream.
- * \param stream (stream): The stream.
- * \param value (decimal): The value to write.
- * \ns Stream
- */
-VMValue Stream_WriteFloat(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	float val = GET_ARG(1, GetDecimal);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteFloat(val);
-	return NULL_VAL;
-}
-/***
- * Stream.WriteString
- * \desc Writes a null-terminated string to the stream.
- * \param stream (stream): The stream.
- * \param string (string): The string to write.
- * \ns Stream
- */
-VMValue Stream_WriteString(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	ObjStream* stream = GET_ARG(0, GetStream);
-	char* string = GET_ARG(1, GetString);
-	CHECK_WRITE_STREAM;
-	stream->StreamPtr->WriteString(string);
-	return NULL_VAL;
-}
-#undef CHECK_WRITE_STREAM
-#undef CHECK_READ_STREAM
-// #endregion
-
-// #region String
-/***
- * String.Format
- * \desc Formats a format string according to the given format specifiers.<br/>\
-A <b>format specifier</b> is a string of the form: <code>%[flags][width][.precision][conversion specifier]</code> where a <b>conversion specifier</b> must be one of the following:<br/>\
-<ul><li>`d`: Integers</li>\
-<li>`f` or `%F`: Decimals</li>\
-<li>`s`: Strings</li>\
-<li>`c`: Characters</li>\
-<li>`x` or `%X`: Hexadecimal integers</li>\
-<li>`b` or `%b`: Binary integers</li>\
-<li>`o`: Octal integers</li>\
-<li>A percent sign (`%`): A literal percent sign character</li>\
-</ul>\
-<b>Flags</b> are optional, and must be one of the following:<br/>\
-<ul><li>`0`: Pads the value with leading zeroes. See the <b>width sub-specifier</b>.</li>\
-<li>A minus sign (`-`): Left-justifies the result. See the <b>width sub-specifier</b>.</li>\
-<li>A number sign (`#`): Prefixes something to the value depending on the <b>conversion specifier</b>:\
-<ul><li>`x` or `X`: Prefixes the value with `0x` or `0X` respectively.</li>\
-<li>`b` or `B`: Prefixes the value with `0b` or `0B` respectively.</li>\
-<li>`f`: Prefixes the value with a full stop (`.`) character.</li>\
-<li>`o`: Prefixes the value with a `0` character.</li>\
-</ul>\
-</li>\
-<li>A plus sign (`+`): Prefixes positive numbers with a plus sign.</li>\
-<li>A space character: If no sign character (`-` or `+`) was written, a space character is written instead.</li>\
-</ul>\
-A <b>width sub-specifier</b> is used in conjunction with the flags:<br/>\
-<ul><li>A number: The amount of padding to add.</li>\
-<li>An asterisk (`*`): This functions the same as the above, but the width is given in the next argument as an integer value.</li>\
-</ul>\
-<b>Precision specifiers</b> are also supported:<br/>\
-<ul><li>A full stop (`.`) followed by a number:<ul><li>For integer values, this pads the value with leading zeroes.</li>\
-<li>For decimal values, this specifies the amount of digits to be printed after the decimal point. By default, the amount is 6.</li>\
-<li>For String values, this is the maximum amount of characters to be printed.</li>\
-</ul>\
-</li>\
-<li>A full stop (`.`) followed by an asterisk (`*`): This functions the same as the above, but the precision is given in the next argument as an integer value.</li>\
-</ul>
- * \param string (string): The format string.
- * \paramOpt values (value): Variable arguments.
- * \return string Returns a string value.
- * \ns String
- */
-VMValue String_Format(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(1);
-	char* fmtString = GET_ARG(0, GetString);
-
-	if (fmtString && thread->Manager->Lock()) {
-		ObjString* newString;
-		if (argCount > 1) {
-			newString = npf_vpprintf(fmtString, argCount - 1, args + 1, thread);
-		}
-		else {
-			newString = COPY_STRING(fmtString);
-		}
-		thread->Manager->Unlock();
-		return OBJECT_VAL(newString);
-	}
-
-	return NULL_VAL;
-}
-/***
- * String.Split
- * \desc Splits a string by a delimiter.
- * \param string (string): The string to split.
- * \param delimiter (string): The delimiter string.
- * \return array Returns an array of string values.
- * \ns String
- */
-VMValue String_Split(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	char* string = GET_ARG(0, GetString);
-	char* delimt = GET_ARG(1, GetString);
-
-	if (thread->Manager->Lock()) {
-		ObjArray* array = thread->Manager->NewArray();
-
-		char* input = StringUtils::Duplicate(string);
-		char* tok = strtok(input, delimt);
-		while (tok != NULL) {
-			array->Values->push_back(OBJECT_VAL(COPY_STRING(tok)));
-			tok = strtok(NULL, delimt);
-		}
-		Memory::Free(input);
-
-		thread->Manager->Unlock();
-		return OBJECT_VAL(array);
-	}
-	return NULL_VAL;
-}
-/***
- * String.CharAt
- * \desc Gets the 8-bit value of the character at the specified index.
- * \param string (string): The string containing the character.
- * \param index (integer): The character index to check.
- * \return integer Returns the value as an integer.
- * \ns String
- */
-VMValue String_CharAt(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(2);
-	char* string = GET_ARG(0, GetString);
-	int n = GET_ARG(1, GetInteger);
-
-	return INTEGER_VAL((Uint8)string[n]);
-}
-/***
- * String.CodepointAt
- * \desc Gets the codepoint value of the character at the specified index.
- * \param string (string): The string containing the character.
- * \param index (integer): The character index to check.
- * \return integer Returns the value as an integer.
- * \ns String
- */
-VMValue String_CodepointAt(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(2);
-	char* string = GET_ARG(0, GetString);
-	int n = GET_ARG(1, GetInteger);
-
-	if (!string || n < 0) {
-		return INTEGER_VAL(0);
-	}
-
-	int numBytes = 1;
-	const char* chr = string;
-	for (int i = 0; i < n && *chr; i++) {
-		StringUtils::DecodeUTF8Char(chr, numBytes);
-		while (numBytes-- && *chr) {
-			chr++;
-		}
-	}
-
-	return INTEGER_VAL(StringUtils::DecodeUTF8Char(chr, numBytes));
-}
-/***
- * String.Length
- * \desc Gets the length of the string value.
- * \param string (string): The input string.
- * \return integer Returns the length of the string value as an integer.
- * \ns String
- */
-VMValue String_Length(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	char* string = GET_ARG(0, GetString);
-	return INTEGER_VAL((int)strlen(string));
-}
-/***
- * String.Compare
- * \desc Compares two strings lexicographically.
- * \param stringA (string): The first string to compare.
- * \param stringB (string): The second string to compare.
- * \return integer Returns the comparison result as an integer. The return value is a negative integer if <param stringA> appears before <param stringB> lexicographically, a positive integer if <param stringA> appears after <param stringB> lexicographically, and zero if <param stringA> and <param stringB> are equal.
- * \ns String
- */
-VMValue String_Compare(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	char* stringA = GET_ARG(0, GetString);
-	char* stringB = GET_ARG(1, GetString);
-	return INTEGER_VAL((int)strcmp(stringA, stringB));
-}
-/***
- * String.IndexOf
- * \desc Get the first index at which the substring occurs in the string.
- * \param string (string): The string to compare.
- * \param substring (string): The substring to search for.
- * \return integer Returns the index as an integer.
- * \ns String
- */
-VMValue String_IndexOf(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	char* string = GET_ARG(0, GetString);
-	char* substring = GET_ARG(1, GetString);
-	char* find = strstr(string, substring);
-	if (!find) {
-		return INTEGER_VAL(-1);
-	}
-	return INTEGER_VAL((int)(find - string));
-}
-/***
- * String.Contains
- * \desc Searches for whether a substring is within a string value.
- * \param string (string): The string to compare.
- * \param substring (string): The substring to search for.
- * \return boolean Returns a boolean value.
- * \ns String
- */
-VMValue String_Contains(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	char* string = GET_ARG(0, GetString);
-	char* substring = GET_ARG(1, GetString);
-	return INTEGER_VAL((int)(!!strstr(string, substring)));
-}
-/***
- * String.Substring
- * \desc Get a string value from a portion of a larger string value.
- * \param string (string): The input string.
- * \param startIndex (integer): The starting index of the substring.
- * \param length (integer): The length of the substring.
- * \return string Returns a string value.
- * \ns String
- */
-VMValue String_Substring(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(3);
-	char* string = GET_ARG(0, GetString);
-	size_t index = GET_ARG(1, GetInteger);
-	size_t length = GET_ARG(2, GetInteger);
-
-	size_t strln = strlen(string);
-	if (length > strln - index) {
-		length = strln - index;
-	}
-
-	VMValue obj = NULL_VAL;
-	if (thread->Manager->Lock()) {
-		obj = OBJECT_VAL(thread->Manager->CopyString(string + index, length));
-		thread->Manager->Unlock();
-	}
-	return obj;
-}
-/***
- * String.ToUpperCase
- * \desc Convert a string value to its uppercase representation.
- * \param string (string): The string to make uppercase.
- * \return string Returns a uppercase string value.
- * \ns String
- */
-VMValue String_ToUpperCase(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	char* string = GET_ARG(0, GetString);
-	if (string == nullptr) {
-		return NULL_VAL;
-	}
-
-	VMValue obj = NULL_VAL;
-	if (thread->Manager->Lock()) {
-		char* copy = StringUtils::Duplicate(string);
-		for (char* a = copy; *a; a++) {
-			if (*a >= 'a' && *a <= 'z') {
-				*a += 'A' - 'a';
-			}
-			else if (*a >= 'a' && *a <= 'z') {
-				*a += 'A' - 'a';
-			}
-		}
-		obj = OBJECT_VAL(thread->Manager->CopyString(copy));
-		thread->Manager->Unlock();
-	}
-	return obj;
-}
-/***
- * String.ToLowerCase
- * \desc Convert a string value to its lowercase representation.
- * \param string (string): The string to make lowercase.
- * \return string Returns a lowercase string value.
- * \ns String
- */
-VMValue String_ToLowerCase(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	char* string = GET_ARG(0, GetString);
-	if (string == nullptr) {
-		return NULL_VAL;
-	}
-
-	VMValue obj = NULL_VAL;
-	if (thread->Manager->Lock()) {
-		char* copy = StringUtils::Duplicate(string);
-		for (char* a = copy; *a; a++) {
-			if (*a >= 'A' && *a <= 'Z') {
-				*a += 'a' - 'A';
-			}
-		}
-		obj = OBJECT_VAL(thread->Manager->CopyString(copy));
-		thread->Manager->Unlock();
-	}
-	return obj;
-}
-/***
- * String.LastIndexOf
- * \desc Get the last index at which the substring occurs in the string.
- * \param string (string): The string to compare.
- * \param substring (string): The substring to search for.
- * \return integer Returns the index as an integer.
- * \ns String
- */
-VMValue String_LastIndexOf(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(2);
-	char* string = GET_ARG(0, GetString);
-	char* substring = GET_ARG(1, GetString);
-	size_t string_len = strlen(string);
-	size_t substring_len = strlen(substring);
-	if (string_len < substring_len) {
-		return INTEGER_VAL(-1);
-	}
-
-	char* find = NULL;
-	for (char* start = string + string_len - substring_len; start >= string; start--) {
-		if (memcmp(start, substring, substring_len) == 0) {
-			find = start;
-			break;
-		}
-	}
-	if (!find) {
-		return INTEGER_VAL(-1);
-	}
-	return INTEGER_VAL((int)(find - string));
-}
-/***
- * String.ParseInteger
- * \desc Converts a string value to an integer value, if possible.
- * \param string (string): The string to parse.
- * \paramOpt radix (integer): The numerical base, or radix. If `0`, the radix is detected by the value of `string`: <br/>\
-If <param string> begins with `0x`, it is a hexadecimal number (base 16);<br/>\
-Else, if <param string> begins with `0`, it is an octal number (base 8);<br/>\
-Else, if <param string> begins with `0b`, it is a binary number (base 2);<br/>\
-Else, the number is assumed to be in base 10.
- * \return integer Returns the value as an integer.
- * \ns String
- */
-VMValue String_ParseInteger(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_AT_LEAST_ARGCOUNT(1);
-	char* string = GET_ARG(0, GetString);
-	int radix = GET_ARG_OPT(1, GetInteger, 10);
-	if (radix < 0 || radix > 36) {
-		THROW_ERROR("Invalid radix of %d. (0 - 36)", radix);
-		return NULL_VAL;
-	}
-	return INTEGER_VAL((int)strtol(string, NULL, radix));
-}
-/***
- * String.ParseDecimal
- * \desc Convert a string value to a decimal value if possible.
- * \param string (string): The string to parse.
- * \return decimal Returns the value as a decimal.
- * \ns String
- */
-VMValue String_ParseDecimal(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	char* string = GET_ARG(0, GetString);
-	return DECIMAL_VAL((float)strtod(string, NULL));
-}
-/***
- * String.GetCodepoints
- * \desc Gets a list of UCS codepoints from UTF-8 text.
- * \param string (string): The UTF-8 string.
- * \return array Returns an array of Integer values.
- * \ns String
- */
-VMValue String_GetCodepoints(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	char* string = GET_ARG(0, GetString);
-
-	ObjArray* array = thread->Manager->NewArray();
-
-	if (string) {
-		std::vector<Uint32> codepoints = StringUtils::GetCodepoints(string);
-
-		for (size_t i = 0; i < codepoints.size(); i++) {
-			array->Values->push_back(INTEGER_VAL((int)codepoints[i]));
-		}
-	}
-
-	return OBJECT_VAL(array);
-}
-/***
- * String.FromCodepoints
- * \desc Creates UTF-8 text from a list of UCS codepoints.
- * \param codepoints (array): An array of integer values.
- * \return string Returns a string value.
- * \ns String
- */
-VMValue String_FromCodepoints(int argCount, VMValue* args, VMThread* thread) {
-	CHECK_ARGCOUNT(1);
-	ObjArray* array = GET_ARG(0, GetArray);
-	if (!array) {
-		return NULL_VAL;
-	}
-
-	std::vector<Uint32> codepoints;
-	std::string result;
-
-	for (size_t i = 0; i < array->Values->size(); i++) {
-		VMValue value = (*array->Values)[i];
-		int codepoint = 0;
-
-		if (IS_INTEGER(value)) {
-			codepoint = AS_INTEGER(value);
-		}
-		else {
-			THROW_ERROR("Expected array index %d to be of type %s instead of %s.",
-				i,
-				GetTypeString(VAL_INTEGER),
-				GetValueTypeString(value));
-		}
-
-		codepoints.push_back(codepoint);
-	}
-
-	try {
-		result = StringUtils::FromCodepoints(codepoints);
-	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
-		return NULL_VAL;
-	}
-
-	return ReturnString(thread, result);
 }
 // #endregion
 
@@ -18908,14 +17615,14 @@ VMValue TileInfo_GetProperty(int argCount, VMValue* args, VMThread* thread) {
 	return GetScriptManager(thread)->ValueFromProperty(properties->Get(property));
 }
 /***
- * TileInfo.PropertyExists
+ * TileInfo.HasProperty
  * \desc Checks if a property exists in the desired tile.
  * \param tileID (integer): ID of the tile to check.
  * \param property (string): Name of the property to check.
  * \return boolean Returns a boolean value.
  * \ns TileInfo
  */
-VMValue TileInfo_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+VMValue TileInfo_HasProperty(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int tileID = GET_ARG(0, GetInteger);
 	char* property = GET_ARG(1, GetString);
@@ -18936,6 +17643,18 @@ VMValue TileInfo_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
 
 	return INTEGER_VAL(properties->Exists(property));
 }
+/***
+ * TileInfo.PropertyExists
+ * \desc Checks if a property exists in the desired tile.
+ * \param tileID (integer): ID of the tile to check.
+ * \param property (string): Name of the property to check.
+ * \return boolean Returns a boolean value.
+ * \deprecated Use <ref TileInfo.HasProperty> instead.
+ * \ns TileInfo
+ */
+VMValue TileInfo_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return TileInfo_HasProperty(argCount, args, thread);
+}
 // #endregion
 
 // #region Thread
@@ -18947,10 +17666,10 @@ struct _Thread_Bundle {
 
 static SDL_mutex* ScriptLock = NULL;
 
-static int _Thread_Lock(hsl_Context* context) {
+static int _Thread_Lock(ScriptManager* manager) {
 	return SDL_LockMutex(ScriptLock) == 0;
 }
-static int _Thread_Unlock(hsl_Context* context) {
+static int _Thread_Unlock(ScriptManager* manager) {
 	return SDL_UnlockMutex(ScriptLock) == 0;
 }
 
@@ -19013,8 +17732,8 @@ VMValue Thread_RunEvent(int argCount, VMValue* args, VMThread* thread) {
 	// Locking is only needed once a script starts another thread
 	if (!ScriptLock) {
 		ScriptLock = SDL_CreateMutex();
-		hsl_set_lock_function(_Thread_Lock);
-		hsl_set_unlock_function(_Thread_Unlock);
+		hsl::SetScriptManagerLockFunction((hsl::LockFunction)_Thread_Lock);
+		hsl::SetScriptManagerUnlockFunction((hsl::UnlockFunction)_Thread_Unlock);
 
 		// The VM unlocks after calling this function
 		SDL_LockMutex(ScriptLock);
@@ -20348,7 +19067,7 @@ VMValue Window_SetPostProcessingShader(int argCount, VMValue* args, VMThread* th
 
 		Graphics::SetPostProcessShader(shader);
 	} catch (const std::runtime_error& error) {
-		thread->ThrowRuntimeError("%s", error.what());
+		THROW_ERROR("%s", error.what());
 	}
 
 	return NULL_VAL;
@@ -20541,8 +19260,10 @@ VMValue XML_Parse(int argCount, VMValue* args, VMThread* thread) {
 				// XMLParser will realloc text, so the stream needs to free it.
 				stream->owns_memory = true;
 				XMLParser::Free(xmlRoot);
+				stream->Close();
 			}
 			else {
+				stream->owns_memory = true;
 				stream->Close();
 			}
 		}
@@ -20866,22 +19587,6 @@ They require the Game SDK library to be present.
     * \desc App quit keybind. (dev)
     */
 	DEF_ENUM_CLASS(KeyBind, DevQuit);
-	// #endregion
-
-	// #region Array
-	// TODO: Move to ArrayImpl
-	GET_CLASS(Array);
-	DEF_NATIVE(Array, Create);
-	DEF_NATIVE(Array, Length);
-	DEF_NATIVE(Array, Push);
-	DEF_NATIVE(Array, Pop);
-	DEF_NATIVE(Array, Insert);
-	DEF_NATIVE(Array, Erase);
-	DEF_NATIVE(Array, Clear);
-	DEF_NATIVE(Array, Shift);
-	DEF_NATIVE(Array, SetAll);
-	DEF_NATIVE(Array, Reverse);
-	DEF_NATIVE(Array, Sort);
 	// #endregion
 
 	// #region Audio
@@ -22316,17 +21021,6 @@ This class also houses the input action system.
 	DEF_CONST_INT("AUDIO_LOOP_DEFAULT", AUDIO_LOOP_DEFAULT);
 	// #endregion
 
-	// #region Number
-	/***
-    * \class Number
-    * \desc Number type related functions.
-    */
-	INIT_CLASS(Number);
-	DEF_NATIVE(Number, ToString);
-	DEF_NATIVE(Number, AsInteger);
-	DEF_NATIVE(Number, AsDecimal);
-	// #endregion
-
 	// #region Object
 	/***
     * \class Object
@@ -22423,7 +21117,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, AddTileset);
 	DEF_NATIVE(Scene, SetTileGraphics);
 	DEF_NATIVE(Scene, Restart);
-	DEF_NATIVE(Scene, PropertyExists);
+	DEF_NATIVE(Scene, HasProperty);
+	DEF_NATIVE(Scene, PropertyExists); // deprecated
 	DEF_NATIVE(Scene, GetProperty);
 	DEF_NATIVE(Scene, GetPropertyNames);
 	DEF_NATIVE(Scene, GetLayerCount);
@@ -22439,7 +21134,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Scene, GetLayerDeformSplitLine);
 	DEF_NATIVE(Scene, GetLayerDeformOffsetA);
 	DEF_NATIVE(Scene, GetLayerDeformOffsetB);
-	DEF_NATIVE(Scene, LayerPropertyExists);
+	DEF_NATIVE(Scene, HasLayerProperty);
+	DEF_NATIVE(Scene, LayerPropertyExists); // deprecated
 	DEF_NATIVE(Scene, GetName);
 	DEF_NATIVE(Scene, GetType);
 	DEF_NATIVE(Scene, GetWidth);
@@ -22670,24 +21366,6 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_ENUM(FogEquation_Exp);
 	// #endregion
 
-	// #region Serializer
-	/***
-    * \class Serializer
-    * \desc Functions for serializing values.<br/>\
-<br/>Supported types:<ul>\
-<li>integer</li>\
-<li>decimal</li>\
-<li>null</li>\
-<li>string</li>\
-<li>array</li>\
-<li>map</li>\
-</ul>
-    */
-	INIT_CLASS(Serializer);
-	DEF_NATIVE(Serializer, WriteToStream);
-	DEF_NATIVE(Serializer, ReadFromStream);
-	// #endregion
-
 	// #region Settings
 	/***
     * \class Settings
@@ -22709,7 +21387,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Settings, RemoveSection);
 	DEF_NATIVE(Settings, SectionExists);
 	DEF_NATIVE(Settings, GetSectionCount);
-	DEF_NATIVE(Settings, PropertyExists);
+	DEF_NATIVE(Settings, HasProperty);
+	DEF_NATIVE(Settings, PropertyExists); // deprecated
 	DEF_NATIVE(Settings, RemoveProperty);
 	DEF_NATIVE(Settings, GetPropertyCount);
 	// #endregion
@@ -22889,43 +21568,17 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	// #endregion
 
 	// #region Stream
-	// TODO: Move to StreamImpl
+	/***
+	* \class Stream
+	* \desc An abstraction of a continuous sequence of data.<br/>\
+	Use <ref Stream.FromResource> or <ref Stream.FromFile> to open a stream.
+	*/
 	GET_CLASS(Stream);
 	DEF_NATIVE(Stream, FromResource);
 	DEF_NATIVE(Stream, FromFile);
-	DEF_NATIVE(Stream, Close);
-	DEF_NATIVE(Stream, Seek);
-	DEF_NATIVE(Stream, SeekEnd);
-	DEF_NATIVE(Stream, Skip);
-	DEF_NATIVE(Stream, Position);
-	DEF_NATIVE(Stream, Length);
-	DEF_NATIVE(Stream, ReadByte);
-	DEF_NATIVE(Stream, ReadUInt16);
-	DEF_NATIVE(Stream, ReadUInt16BE);
-	DEF_NATIVE(Stream, ReadUInt32);
-	DEF_NATIVE(Stream, ReadUInt32BE);
-	DEF_NATIVE(Stream, ReadUInt64);
-	DEF_NATIVE(Stream, ReadInt16);
-	DEF_NATIVE(Stream, ReadInt16BE);
-	DEF_NATIVE(Stream, ReadInt32);
-	DEF_NATIVE(Stream, ReadInt32BE);
-	DEF_NATIVE(Stream, ReadInt64);
-	DEF_NATIVE(Stream, ReadFloat);
-	DEF_NATIVE(Stream, ReadString);
-	DEF_NATIVE(Stream, ReadLine);
-	DEF_NATIVE(Stream, WriteByte);
-	DEF_NATIVE(Stream, WriteUInt16);
-	DEF_NATIVE(Stream, WriteUInt16BE);
-	DEF_NATIVE(Stream, WriteUInt32);
-	DEF_NATIVE(Stream, WriteUInt32BE);
-	DEF_NATIVE(Stream, WriteUInt64);
-	DEF_NATIVE(Stream, WriteInt16);
-	DEF_NATIVE(Stream, WriteInt16BE);
-	DEF_NATIVE(Stream, WriteInt32);
-	DEF_NATIVE(Stream, WriteInt32BE);
-	DEF_NATIVE(Stream, WriteInt64);
-	DEF_NATIVE(Stream, WriteFloat);
-	DEF_NATIVE(Stream, WriteString);
+	klass->NewFn = [](VMThread*) -> Obj* {
+		throw ScriptException("Cannot directly construct Stream! Use Stream.FromResource or Stream.FromFile.");
+	};
 	/***
     * \enum FileStream_READ_ACCESS
     * \desc Read file access mode. (`rb`)
@@ -22941,27 +21594,6 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
     * \desc Append file access mode. (`ab`)
     */
 	DEF_ENUM_CLASS(FileStream, APPEND_ACCESS);
-	// #endregion
-
-	// #region String
-	// TODO: Move to StringImpl
-	GET_CLASS(String);
-	DEF_NATIVE(String, Format);
-	DEF_NATIVE(String, Split);
-	DEF_NATIVE(String, CharAt);
-	DEF_NATIVE(String, CodepointAt);
-	DEF_NATIVE(String, Length);
-	DEF_NATIVE(String, Compare);
-	DEF_NATIVE(String, IndexOf);
-	DEF_NATIVE(String, Contains);
-	DEF_NATIVE(String, Substring);
-	DEF_NATIVE(String, ToUpperCase);
-	DEF_NATIVE(String, ToLowerCase);
-	DEF_NATIVE(String, LastIndexOf);
-	DEF_NATIVE(String, ParseInteger);
-	DEF_NATIVE(String, ParseDecimal);
-	DEF_NATIVE(String, GetCodepoints);
-	DEF_NATIVE(String, FromCodepoints);
 	// #endregion
 
 	// #region Texture
@@ -23028,7 +21660,8 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(TileInfo, GetBehaviorFlag);
 	DEF_NATIVE(TileInfo, IsCeiling);
 	DEF_NATIVE(TileInfo, GetProperty);
-	DEF_NATIVE(TileInfo, PropertyExists);
+	DEF_NATIVE(TileInfo, HasProperty);
+	DEF_NATIVE(TileInfo, PropertyExists); // deprecated
 	// #endregion
 
 	// #region Thread

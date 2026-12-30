@@ -28,16 +28,16 @@ EntityImpl::EntityImpl(ScriptManager* manager) {
 	ENTITY_NATIVE_FN_LIST
 #undef ENTITY_NATIVE_FN
 
-	Hash_HitboxLeft = Murmur::EncryptString("HitboxLeft");
-	Hash_HitboxTop = Murmur::EncryptString("HitboxTop");
-	Hash_HitboxRight = Murmur::EncryptString("HitboxRight");
-	Hash_HitboxBottom = Murmur::EncryptString("HitboxBottom");
+	Hash_HitboxLeft = hsl::ScriptHash::EncryptString("HitboxLeft");
+	Hash_HitboxTop = hsl::ScriptHash::EncryptString("HitboxTop");
+	Hash_HitboxRight = hsl::ScriptHash::EncryptString("HitboxRight");
+	Hash_HitboxBottom = hsl::ScriptHash::EncryptString("HitboxBottom");
 
-	TypeImpl::RegisterClass(manager, Class);
-	TypeImpl::RegisterClass(manager, ParentClass);
+	RegisterClass();
+	RegisterClass(ParentClass);
 
-	// NativeEntity is not put into Globals so that you can't do anything with it.
-	Manager->Globals->Put(Class->Hash, OBJECT_VAL(Class));
+	// NativeEntity is not exposed, so that you can't do anything with it.
+	ExposeClass();
 }
 
 Obj* EntityImpl::New(ObjClass* klass) {
@@ -149,7 +149,7 @@ ScriptEntity* GetScriptEntity(VMValue* args, int index, VMThread* thread) {
  * \ns Entity
  */
 VMValue EntityImpl::VM_SetAnimation(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 	ScriptEntity* self = GET_ENTITY(0);
 	int animation = GET_ARG(1, GetInteger);
 	int frame = GET_ARG(2, GetInteger);
@@ -190,7 +190,7 @@ VMValue EntityImpl::VM_SetAnimation(int argCount, VMValue* args, VMThread* threa
  * \ns Entity
  */
 VMValue EntityImpl::VM_ResetAnimation(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 	ScriptEntity* self = GET_ENTITY(0);
 	int animation = GET_ARG(1, GetInteger);
 	int frame = GET_ARG(2, GetInteger);
@@ -229,7 +229,7 @@ VMValue EntityImpl::VM_ResetAnimation(int argCount, VMValue* args, VMThread* thr
  * \ns Entity
  */
 VMValue EntityImpl::VM_Animate(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (self) {
 		self->Entity::Animate();
@@ -244,7 +244,7 @@ VMValue EntityImpl::VM_Animate(int argCount, VMValue* args, VMThread* thread) {
  * \ns Entity
  */
 VMValue EntityImpl::VM_GetUpdatePriority(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (self) {
 		return INTEGER_VAL(self->UpdatePriority);
@@ -258,7 +258,7 @@ VMValue EntityImpl::VM_GetUpdatePriority(int argCount, VMValue* args, VMThread* 
  * \ns Entity
  */
 VMValue EntityImpl::VM_SetUpdatePriority(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	int priority = GET_ARG(1, GetInteger);
 
@@ -276,7 +276,7 @@ VMValue EntityImpl::VM_SetUpdatePriority(int argCount, VMValue* args, VMThread* 
  * \ns Entity
  */
 VMValue EntityImpl::VM_GetIDWithinClass(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (!self) {
 		return NULL_VAL;
@@ -292,7 +292,7 @@ VMValue EntityImpl::VM_GetIDWithinClass(int argCount, VMValue* args, VMThread* t
  * \ns Entity
  */
 VMValue EntityImpl::VM_AddToRegistry(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	char* registry = GET_ARG(1, GetString);
 
@@ -323,7 +323,7 @@ VMValue EntityImpl::VM_AddToRegistry(int argCount, VMValue* args, VMThread* thre
  * \ns Entity
  */
 VMValue EntityImpl::VM_IsInRegistry(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	char* registry = GET_ARG(1, GetString);
 
@@ -342,7 +342,7 @@ VMValue EntityImpl::VM_IsInRegistry(int argCount, VMValue* args, VMThread* threa
  * \ns Entity
  */
 VMValue EntityImpl::VM_RemoveFromRegistry(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	char* registry = GET_ARG(1, GetString);
 
@@ -362,7 +362,7 @@ VMValue EntityImpl::VM_RemoveFromRegistry(int argCount, VMValue* args, VMThread*
  * \ns Entity
  */
 VMValue EntityImpl::VM_ApplyMotion(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (self) {
 		self->Entity::ApplyMotion();
@@ -381,7 +381,7 @@ VMValue EntityImpl::VM_ApplyMotion(int argCount, VMValue* args, VMThread* thread
  * \ns Entity
  */
 VMValue EntityImpl::VM_InView(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 6, thread);
+	VM_CHECK_ARGCOUNT(6);
 	// Entity* self = (Entity*)AS_INSTANCE(args[0])->EntityPtr;
 	int view = GET_ARG(1, GetInteger);
 	float x = GET_ARG(2, GetDecimal);
@@ -412,7 +412,7 @@ VMValue EntityImpl::VM_InView(int argCount, VMValue* args, VMThread* thread) {
  * \ns Entity
  */
 VMValue EntityImpl::VM_CollidedWithObject(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 
 	ScriptEntity* self = GET_ENTITY(0);
 	if (!self) {
@@ -468,7 +468,7 @@ VMValue EntityImpl::VM_CollidedWithObject(int argCount, VMValue* args, VMThread*
  * \ns Entity
  */
 VMValue EntityImpl::VM_GetHitboxFromSprite(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckAtLeastArgCount(argCount, 4, thread);
+	VM_CHECK_AT_LEAST_ARGCOUNT(4);
 	ScriptEntity* self = GET_ENTITY(0);
 	ISprite* sprite = GET_ARG(1, GetSprite);
 	int animationID = GET_ARG(2, GetInteger);
@@ -573,7 +573,7 @@ VMValue EntityImpl::VM_ReturnHitbox(int argCount, VMValue* args, VMThread* threa
 		hitboxArgNum = 1;
 	}
 	else {
-		ScriptManager::CheckAtLeastArgCount(argCount, 4, thread);
+		VM_CHECK_AT_LEAST_ARGCOUNT(4);
 		sprite = GET_ARG(1, GetSprite);
 		animationID = GET_ARG(2, GetInteger);
 		frameID = GET_ARG(3, GetInteger);
@@ -649,7 +649,7 @@ VMValue EntityImpl::VM_ReturnHitbox(int argCount, VMValue* args, VMThread* threa
  * \ns Entity
  */
 VMValue EntityImpl::VM_CollideWithObject(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	ScriptEntity* other = GET_ENTITY(1);
 	if (self && other) {
@@ -665,7 +665,7 @@ VMValue EntityImpl::VM_CollideWithObject(int argCount, VMValue* args, VMThread* 
  * \ns Entity
  */
 VMValue EntityImpl::VM_SolidCollideWithObject(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 	ScriptEntity* self = GET_ENTITY(0);
 	ScriptEntity* other = GET_ENTITY(1);
 	int flag = GET_ARG(2, GetInteger);
@@ -682,7 +682,7 @@ VMValue EntityImpl::VM_SolidCollideWithObject(int argCount, VMValue* args, VMThr
  * \ns Entity
  */
 VMValue EntityImpl::VM_TopSolidCollideWithObject(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 	ScriptEntity* self = GET_ENTITY(0);
 	ScriptEntity* other = GET_ENTITY(1);
 	int flag = GET_ARG(2, GetInteger);
@@ -693,7 +693,7 @@ VMValue EntityImpl::VM_TopSolidCollideWithObject(int argCount, VMValue* args, VM
 }
 
 VMValue EntityImpl::VM_ApplyPhysics(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (self) {
 		self->ApplyPhysics();
@@ -702,14 +702,14 @@ VMValue EntityImpl::VM_ApplyPhysics(int argCount, VMValue* args, VMThread* threa
 }
 
 /***
- * \method PropertyExists
+ * \method HasProperty
  * \desc Checks if a property exists in the entity.
  * \param property (string): The property name.
  * \return boolean Returns whether the property exists.
  * \ns Entity
  */
-VMValue EntityImpl::VM_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+VMValue EntityImpl::VM_HasProperty(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	char* property = GET_ARG(1, GetString);
 	if (self && self->Properties && self->Properties->Exists(property)) {
@@ -718,14 +718,25 @@ VMValue EntityImpl::VM_PropertyExists(int argCount, VMValue* args, VMThread* thr
 	return INTEGER_VAL(0);
 }
 /***
- * \method PropertyGet
+ * \method PropertyExists
+ * \desc Checks if a property exists in the entity.
+ * \param property (string): The property name.
+ * \return boolean Returns whether the property exists.
+ * \deprecated Use <ref Entity.HasProperty> instead.
+ * \ns Entity
+ */
+VMValue EntityImpl::VM_PropertyExists(int argCount, VMValue* args, VMThread* thread) {
+	return VM_HasProperty(argCount, args, thread);
+}
+/***
+ * \method GetProperty
  * \desc Gets a property from the entity.
  * \param property (string): The property name.
  * \return value Returns the property, if it exists, or `null` if the property does not exist.
  * \ns Entity
  */
-VMValue EntityImpl::VM_PropertyGet(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+VMValue EntityImpl::VM_GetProperty(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	char* property = GET_ARG(1, GetString);
 	if (self && self->Properties && self->Properties->Exists(property)) {
@@ -734,13 +745,24 @@ VMValue EntityImpl::VM_PropertyGet(int argCount, VMValue* args, VMThread* thread
 	return NULL_VAL;
 }
 /***
+ * \method PropertyGet
+ * \desc Gets a property from the entity.
+ * \param property (string): The property name.
+ * \return value Returns the property, if it exists, or `null` if the property does not exist.
+ * \deprecated Use <ref Entity.GetProperty> instead.
+ * \ns Entity
+ */
+VMValue EntityImpl::VM_PropertyGet(int argCount, VMValue* args, VMThread* thread) {
+	return VM_GetProperty(argCount, args, thread);
+}
+/***
  * \method GetPropertyNames
  * \desc Gets the names of all properties in the entity.
  * \return array Returns an array value.
  * \ns Entity
  */
 VMValue EntityImpl::VM_GetPropertyNames(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 	ScriptEntity* self = GET_ENTITY(0);
 
 	if (!thread->Manager->Lock()) {
@@ -770,7 +792,7 @@ VMValue EntityImpl::VM_GetPropertyNames(int argCount, VMValue* args, VMThread* t
  * \ns Entity
  */
 VMValue EntityImpl::VM_SetViewVisibility(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 	ScriptEntity* self = GET_ENTITY(0);
 	int viewIndex = GET_ARG(1, GetInteger);
 	bool visible = GET_ARG(2, GetInteger);
@@ -793,7 +815,7 @@ VMValue EntityImpl::VM_SetViewVisibility(int argCount, VMValue* args, VMThread* 
  * \ns Entity
  */
 VMValue EntityImpl::VM_SetViewOverride(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 3, thread);
+	VM_CHECK_ARGCOUNT(3);
 	ScriptEntity* self = GET_ENTITY(0);
 	int viewIndex = GET_ARG(1, GetInteger);
 	bool override = GET_ARG(2, GetInteger);
@@ -816,7 +838,7 @@ VMValue EntityImpl::VM_SetViewOverride(int argCount, VMValue* args, VMThread* th
  * \ns Entity
  */
 VMValue EntityImpl::VM_AddToDrawGroup(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (!self) {
 		return NULL_VAL;
@@ -842,7 +864,7 @@ VMValue EntityImpl::VM_AddToDrawGroup(int argCount, VMValue* args, VMThread* thr
  * \ns Entity
  */
 VMValue EntityImpl::VM_IsInDrawGroup(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (!self) {
 		return INTEGER_VAL(false);
@@ -867,7 +889,7 @@ VMValue EntityImpl::VM_IsInDrawGroup(int argCount, VMValue* args, VMThread* thre
  * \ns Entity
  */
 VMValue EntityImpl::VM_RemoveFromDrawGroup(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (!self) {
 		return NULL_VAL;
@@ -897,7 +919,7 @@ VMValue EntityImpl::VM_RemoveFromDrawGroup(int argCount, VMValue* args, VMThread
  * \ns Entity
  */
 VMValue EntityImpl::VM_PlaySound(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckAtLeastArgCount(argCount, 2, thread);
+	VM_CHECK_AT_LEAST_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	ISound* audio = GET_ARG(1, GetSound);
 	float panning = GET_ARG_OPT(2, GetDecimal, 0.0f);
@@ -923,7 +945,7 @@ VMValue EntityImpl::VM_PlaySound(int argCount, VMValue* args, VMThread* thread) 
  * \ns Entity
  */
 VMValue EntityImpl::VM_LoopSound(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckAtLeastArgCount(argCount, 2, thread);
+	VM_CHECK_AT_LEAST_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	ISound* audio = GET_ARG(1, GetSound);
 	int loopPoint = GET_ARG_OPT(2, GetInteger, 0);
@@ -945,7 +967,7 @@ VMValue EntityImpl::VM_LoopSound(int argCount, VMValue* args, VMThread* thread) 
  * \ns Entity
  */
 VMValue EntityImpl::VM_StopSound(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 2, thread);
+	VM_CHECK_ARGCOUNT(2);
 	ScriptEntity* self = GET_ENTITY(0);
 	ISound* audio = GET_ARG(1, GetSound);
 	if (self) {
@@ -959,7 +981,7 @@ VMValue EntityImpl::VM_StopSound(int argCount, VMValue* args, VMThread* thread) 
  * \ns Entity
  */
 VMValue EntityImpl::VM_StopAllSounds(int argCount, VMValue* args, VMThread* thread) {
-	ScriptManager::CheckArgCount(argCount, 1, thread);
+	VM_CHECK_ARGCOUNT(1);
 	ScriptEntity* self = GET_ENTITY(0);
 	if (self) {
 		AudioManager::StopAllOriginSounds((void*)self);

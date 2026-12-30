@@ -1,4 +1,5 @@
 #include <Engine/Diagnostics/Log.h>
+#include <Engine/Diagnostics/Memory.h>
 #include <Engine/IO/Compression/ZLibStream.h>
 #include <Engine/IO/Stream.h>
 

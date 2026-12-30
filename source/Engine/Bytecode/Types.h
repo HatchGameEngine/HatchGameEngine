@@ -3,7 +3,6 @@
 
 #include <Engine/Includes/Standard.h>
 
-#include <HSL/API.h>
 #include <HSL/Exceptions/ScriptException.h>
 #include <HSL/TypeImpl/InstanceImpl.h>
 #include <HSL/TypeImpl/TypeImpl.h>
@@ -109,16 +108,6 @@ using hsl::OBJ_API_NATIVE_FUNCTION;
 using hsl::OBJ_NATIVE_INSTANCE;
 
 typedef hsl::ObjNative ObjNativeFunction;
-
-// The engine has its own versions of these macros
-#undef GET_ARG
-#undef GET_ARG_OPT
-
-#define UNION_INSTANCEABLE \
-	union { \
-		ObjInstance InstanceObj; \
-		Obj Object; \
-	}
 
 struct ObjEntity {
 	UNION_INSTANCEABLE;

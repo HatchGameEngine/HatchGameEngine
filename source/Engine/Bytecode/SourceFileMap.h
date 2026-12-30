@@ -26,7 +26,7 @@ private:
 	static void ClearClassMap(HashMap<vector<Uint32>*>* classMap);
 	static char* ReadSource(const char* filename);
 #ifdef HSL_COMPILER
-	static bool CompileScript(const char* scriptFilename, char* source, Uint32 filenameHash, HashMap<vector<Uint32>*>* classMap, Stream* output);
+	static Uint8* CompileScript(const char* scriptFilename, char* source, Uint32 filenameHash, HashMap<vector<Uint32>*>* classMap, size_t* outputLength);
 	static void AddToList(HashMap<vector<Uint32>*>* classMap, hsl::Compiler* compiler, Uint32 filenameHash);
 	static void HandleCompileError(const char* error);
 #endif

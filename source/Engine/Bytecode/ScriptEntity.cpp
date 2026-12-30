@@ -1,10 +1,10 @@
 #include <Engine/Application.h>
-#include <HSL/GarbageCollector.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/TypeImpl/EntityImpl.h>
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/Scene.h>
+#include <HSL/ScriptHash.h>
 
 Uint32 ScriptEntity::FixedUpdateEarlyHash = 0;
 Uint32 ScriptEntity::FixedUpdateHash = 0;
@@ -60,7 +60,7 @@ bool ScriptEntity::SpawnForClass(void* managerPtr, ScriptEntity* entity, const c
 }
 
 void ScriptEntity::Init() {
-#define ENTITY_FIELD(name) ScriptEntity::Hash_##name = Murmur::EncryptString(#name);
+#define ENTITY_FIELD(name) ScriptEntity::Hash_##name = hsl::ScriptHash::EncryptString(#name);
 	ENTITY_FIELDS_LIST
 #undef ENTITY_FIELD
 

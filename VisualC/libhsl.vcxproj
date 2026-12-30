@@ -159,11 +159,14 @@
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\BytecodeDebugger.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\Compiler.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\GarbageCollector.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\HSL.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptHash.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptManager.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptREPL.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\Serializer.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\File.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\Number.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\Serializer.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\StandardLibrary.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\ArrayImpl.cpp" />
     <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\FunctionImpl.cpp" />
@@ -204,6 +207,7 @@
     <ClInclude Include="..\source\Libraries\hsl\source\HSL\Exceptions\ScriptREPLException.h" />
     <ClInclude Include="..\source\Libraries\hsl\source\HSL\GarbageCollector.h" />
     <ClInclude Include="..\source\Libraries\hsl\source\HSL\HashMap.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\HSL.h" />
     <ClInclude Include="..\source\Libraries\hsl\source\HSL\OrderedHashMap.h" />
     <ClInclude Include="..\source\Libraries\hsl\source\HSL\ScriptHash.h" />
     <ClInclude Include="..\source\Libraries\hsl\source\HSL\ScriptManager.h" />

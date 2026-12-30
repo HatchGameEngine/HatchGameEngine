@@ -13,6 +13,9 @@ class ObjectList;
 #include <Engine/Types/EntityTypes.h>
 #include <Engine/Types/Property.h>
 #include <Engine/Types/PropertyMap.h>
+#ifdef SCRIPTABLE_ENTITY
+#include <HSL/ScriptHash.h>
+#endif
 
 #ifdef SCRIPTABLE_ENTITY
 #define ENTITY_PARENT_CLASS ScriptEntity
@@ -38,7 +41,7 @@ typedef Entity* (*NamedEntitySpawnFunction)(void* manager, const char*);
 #define UNREGISTER_ENTITY(name, manager) name##_Class = nullptr
 #define ENTITY_SPAWN(entity, name) ScriptEntity::SpawnForClass(manager, entity, #name)
 #define DECLARE_ENTITY_FIELD(name, field) Uint32 name##_Hash_##field = 0
-#define REGISTER_ENTITY_FIELD(name, field) name##_Hash_##field = Murmur::EncryptString(#field)
+#define REGISTER_ENTITY_FIELD(name, field) name##_Hash_##field = hsl::ScriptHash::EncryptString(#field)
 #define REGISTER_ENTITY_GETTER(name, entity) entity->Instance->InstanceObj.PropertyGet = name##_VM_PropertyGet
 #define REGISTER_ENTITY_SETTER(name, entity) entity->Instance->InstanceObj.PropertySet = name##_VM_PropertySet
 #define ENTITY_GET_FIELD(name, field) \

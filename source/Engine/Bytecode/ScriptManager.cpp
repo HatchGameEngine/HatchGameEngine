@@ -24,10 +24,6 @@ ScriptManager::ScriptManager() {
 	ImplShader = new ShaderImpl(this);
 	ImplTexture = new TextureImpl(this);
 
-	hsl::TypeImpl::ExposeClass(this, ImplFunction->Class);
-	hsl::TypeImpl::ExposeClass(this, ImplMap->Class);
-	hsl::TypeImpl::ExposeClass(this, ImplStream->Class);
-
 #if defined(DEVELOPER_MODE) && defined(VM_DEBUG)
 #if defined(WIN32) || defined(LINUX) || defined(MACOSX)
 	BreakpointsEnabled = true;
@@ -72,9 +68,7 @@ void ScriptManager::Init() {
 
 	ScriptEntity::Init();
 
-#ifdef HSL_STDLIB
 	StandardLibrary::Init();
-#endif
 }
 void ScriptManager::Dispose() {
 	hsl::ScriptManager::Dispose();
@@ -408,10 +402,10 @@ ObjClass* ScriptManager::GetClassParent(Obj* object, ObjClass* klass) {
 	}
 	return klass->Parent;
 }
-void ScriptManager::LinkStandardLibrary() {
-#ifdef HSL_STDLIB
+void ScriptManager::LinkHatchStandardLibrary() {
+	LinkStandardLibrary();
+
 	StandardLibrary::Link(this);
-#endif
 }
 // #endregion
 
@@ -997,13 +991,6 @@ ObjTexture* ScriptManager::GetTexture(VMValue* args, int index, VMThread* thread
 }
 Texture* ScriptManager::GetDrawable(VMValue* args, int index, VMThread* thread) {
 	return ScriptTypes::GetDrawable(args, index, thread);
-}
-
-void ScriptManager::CheckArgCount(int argCount, int expects, VMThread* thread) {
-	thread->CheckArgCount(argCount, expects);
-}
-void ScriptManager::CheckAtLeastArgCount(int argCount, int expects, VMThread* thread) {
-	thread->CheckAtLeastArgCount(argCount, expects);
 }
 
 ObjEntity* ScriptManager::NewEntity(ObjClass* klass) {

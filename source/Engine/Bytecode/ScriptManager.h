@@ -73,7 +73,7 @@ public:
 	bool IterateWith(VMThread* thread, int state, VMValue receiver, WithIter* it, VMValue* newReceiver) override;
 
 	ObjClass* GetClassParent(Obj* object, ObjClass* klass) override;
-	void LinkStandardLibrary() override;
+	void LinkHatchStandardLibrary();
 
 	using hsl::ScriptManager::RunBytecode;
 	using hsl::ScriptManager::IsScriptLoaded;
@@ -89,7 +89,7 @@ public:
 	bool BytecodeForFilenameHashExists(Uint32 filenameHash);
 	bool ScriptExists(const char* name) override;
 	bool ClassExists(const char* objectName) override;
-	bool ClassExists(Uint32 hash);
+	bool ClassExists(Uint32 hash) override;
 	bool LoadScript(VMThread* thread, const char* filename) override;
 	bool IsScriptLoaded(Uint32 filenameHash);
 	ObjModule* GetScriptModule(Uint32 filenameHash);
@@ -111,8 +111,6 @@ public:
 	ObjFont* GetFont(VMValue* args, int index, VMThread* thread);
 	ObjTexture* GetTexture(VMValue* args, int index, VMThread* thread);
 	Texture* GetDrawable(VMValue* args, int index, VMThread* thread);
-	static void CheckArgCount(int argCount, int expects, VMThread* thread);
-	static void CheckAtLeastArgCount(int argCount, int expects, VMThread* thread);
 
 	ObjEntity* NewEntity(ObjClass* klass);
 
