@@ -285,7 +285,9 @@ bool SourceFileMap::CheckForUpdate() {
 			size_t outputLength = 0;
 
 			try {
-				didCompile = compiler->Compile(scriptFilename, source, &output, &outputLength);
+				compiler->Compile(scriptFilename, source, &output, &outputLength);
+
+				didCompile = true;
 			}
 			catch (const hsl::CompilerErrorException& error) {
 				compiler->ShowWarnings();
