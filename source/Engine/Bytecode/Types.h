@@ -109,16 +109,6 @@ using hsl::OBJ_NATIVE_INSTANCE;
 
 typedef hsl::ObjNative ObjNativeFunction;
 
-// The engine has its own versions of these macros
-#undef GET_ARG
-#undef GET_ARG_OPT
-
-#define UNION_INSTANCEABLE \
-	union { \
-		ObjInstance InstanceObj; \
-		Obj Object; \
-	}
-
 struct ObjEntity {
 	UNION_INSTANCEABLE;
 	void* EntityPtr;
