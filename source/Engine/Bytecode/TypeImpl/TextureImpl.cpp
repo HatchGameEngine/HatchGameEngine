@@ -24,28 +24,28 @@ TextureImpl::TextureImpl(ScriptManager* manager) {
     * \ns Texture
     * \desc The width of the texture.
     */
-	Hash_Width = Murmur::EncryptString("Width");
+	Hash_Width = hsl::ScriptHash::EncryptString("Width");
 	/***
     * \field Height
     * \type integer
     * \ns Texture
     * \desc The height of the texture.
     */
-	Hash_Height = Murmur::EncryptString("Height");
+	Hash_Height = hsl::ScriptHash::EncryptString("Height");
 	/***
     * \field Format
     * \type <ref TEXTUREFORMAT_*>
     * \ns Texture
     * \desc The format of the texture.
     */
-	Hash_Format = Murmur::EncryptString("Format");
+	Hash_Format = hsl::ScriptHash::EncryptString("Format");
 	/***
     * \field Access
     * \type <ref TEXTUREACCESS_*>
     * \ns Texture
     * \desc The access mode of the texture.
     */
-	Hash_Access = Murmur::EncryptString("Access");
+	Hash_Access = hsl::ScriptHash::EncryptString("Access");
 
 	TYPEIMPL_DEF_NATIVE(SetSize);
 	TYPEIMPL_DEF_NATIVE(Scale);

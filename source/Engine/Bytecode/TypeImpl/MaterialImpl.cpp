@@ -16,7 +16,7 @@ MaterialImpl::MaterialImpl(ScriptManager* manager) {
 	Class->NewFn = Constructor;
 	Class->Initializer = OBJECT_VAL(Manager->NewNative(VM_Initializer));
 
-	Hash_Name = Murmur::EncryptString("Name");
+	Hash_Name = hsl::ScriptHash::EncryptString("Name");
 
 	/***
     * \field DiffuseRed
@@ -24,35 +24,35 @@ MaterialImpl::MaterialImpl(ScriptManager* manager) {
     * \ns Material
     * \desc The red component of the diffuse color.
     */
-	Hash_DiffuseRed = Murmur::EncryptString("DiffuseRed");
+	Hash_DiffuseRed = hsl::ScriptHash::EncryptString("DiffuseRed");
 	/***
     * \field DiffuseGreen
     * \type decimal
     * \ns Material
     * \desc The green component of the diffuse color.
     */
-	Hash_DiffuseGreen = Murmur::EncryptString("DiffuseGreen");
+	Hash_DiffuseGreen = hsl::ScriptHash::EncryptString("DiffuseGreen");
 	/***
     * \field DiffuseBlue
     * \type decimal
     * \ns Material
     * \desc The blue component of the diffuse color.
     */
-	Hash_DiffuseBlue = Murmur::EncryptString("DiffuseBlue");
+	Hash_DiffuseBlue = hsl::ScriptHash::EncryptString("DiffuseBlue");
 	/***
     * \field DiffuseAlpha
     * \type decimal
     * \ns Material
     * \desc The alpha component of the diffuse color.
     */
-	Hash_DiffuseAlpha = Murmur::EncryptString("DiffuseAlpha");
+	Hash_DiffuseAlpha = hsl::ScriptHash::EncryptString("DiffuseAlpha");
 	/***
     * \field DiffuseTexture
     * \type integer
     * \ns Material
     * \desc The diffuse texture.
     */
-	Hash_DiffuseTexture = Murmur::EncryptString("DiffuseTexture");
+	Hash_DiffuseTexture = hsl::ScriptHash::EncryptString("DiffuseTexture");
 
 	/***
     * \field SpecularRed
@@ -60,35 +60,35 @@ MaterialImpl::MaterialImpl(ScriptManager* manager) {
     * \ns Material
     * \desc The red component of the specular color.
     */
-	Hash_SpecularRed = Murmur::EncryptString("SpecularRed");
+	Hash_SpecularRed = hsl::ScriptHash::EncryptString("SpecularRed");
 	/***
     * \field SpecularGreen
     * \type decimal
     * \ns Material
     * \desc The green component of the specular color.
     */
-	Hash_SpecularGreen = Murmur::EncryptString("SpecularGreen");
+	Hash_SpecularGreen = hsl::ScriptHash::EncryptString("SpecularGreen");
 	/***
     * \field SpecularBlue
     * \type decimal
     * \ns Material
     * \desc The blue component of the specular color.
     */
-	Hash_SpecularBlue = Murmur::EncryptString("SpecularBlue");
+	Hash_SpecularBlue = hsl::ScriptHash::EncryptString("SpecularBlue");
 	/***
     * \field SpecularAlpha
     * \type decimal
     * \ns Material
     * \desc The alpha component of the specular color.
     */
-	Hash_SpecularAlpha = Murmur::EncryptString("SpecularAlpha");
+	Hash_SpecularAlpha = hsl::ScriptHash::EncryptString("SpecularAlpha");
 	/***
     * \field SpecularTexture
     * \type integer
     * \ns Material
     * \desc The specular texture.
     */
-	Hash_SpecularTexture = Murmur::EncryptString("SpecularTexture");
+	Hash_SpecularTexture = hsl::ScriptHash::EncryptString("SpecularTexture");
 
 	/***
     * \field AmbientRed
@@ -96,42 +96,42 @@ MaterialImpl::MaterialImpl(ScriptManager* manager) {
     * \ns Material
     * \desc The red component of the ambient color.
     */
-	Hash_AmbientRed = Murmur::EncryptString("AmbientRed");
+	Hash_AmbientRed = hsl::ScriptHash::EncryptString("AmbientRed");
 	/***
     * \field AmbientGreen
     * \type decimal
     * \ns Material
     * \desc The green component of the ambient color.
     */
-	Hash_AmbientGreen = Murmur::EncryptString("AmbientGreen");
+	Hash_AmbientGreen = hsl::ScriptHash::EncryptString("AmbientGreen");
 	/***
     * \field AmbientBlue
     * \type decimal
     * \ns Material
     * \desc The blue component of the ambient color.
     */
-	Hash_AmbientBlue = Murmur::EncryptString("AmbientBlue");
+	Hash_AmbientBlue = hsl::ScriptHash::EncryptString("AmbientBlue");
 	/***
     * \field AmbientAlpha
     * \type decimal
     * \ns Material
     * \desc The alpha component of the ambient color.
     */
-	Hash_AmbientAlpha = Murmur::EncryptString("AmbientAlpha");
+	Hash_AmbientAlpha = hsl::ScriptHash::EncryptString("AmbientAlpha");
 	/***
     * \field AmbientTexture
     * \type integer
     * \ns Material
     * \desc The ambient texture.
     */
-	Hash_AmbientTexture = Murmur::EncryptString("AmbientTexture");
+	Hash_AmbientTexture = hsl::ScriptHash::EncryptString("AmbientTexture");
 
 #ifdef MATERIAL_EXPOSE_EMISSIVE
-	Hash_EmissiveRed = Murmur::EncryptString("EmissiveRed");
-	Hash_EmissiveGreen = Murmur::EncryptString("EmissiveGreen");
-	Hash_EmissiveBlue = Murmur::EncryptString("EmissiveBlue");
-	Hash_EmissiveAlpha = Murmur::EncryptString("EmissiveAlpha");
-	Hash_EmissiveTexture = Murmur::EncryptString("EmissiveTexture");
+	Hash_EmissiveRed = hsl::ScriptHash::EncryptString("EmissiveRed");
+	Hash_EmissiveGreen = hsl::ScriptHash::EncryptString("EmissiveGreen");
+	Hash_EmissiveBlue = hsl::ScriptHash::EncryptString("EmissiveBlue");
+	Hash_EmissiveAlpha = hsl::ScriptHash::EncryptString("EmissiveAlpha");
+	Hash_EmissiveTexture = hsl::ScriptHash::EncryptString("EmissiveTexture");
 #endif
 
 	RegisterClass();

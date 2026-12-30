@@ -36,84 +36,84 @@ AnimatorImpl::AnimatorImpl(ScriptManager* manager) {
     * \ns Animator
     * \desc The sprite index of the animator.
     */
-	Hash_Sprite = Murmur::EncryptString("Sprite");
+	Hash_Sprite = hsl::ScriptHash::EncryptString("Sprite");
 	/***
     * \field CurrentAnimation
     * \type integer
     * \ns Animator
     * \desc The current animation ID of the animator.
     */
-	Hash_CurrentAnimation = Murmur::EncryptString("CurrentAnimation");
+	Hash_CurrentAnimation = hsl::ScriptHash::EncryptString("CurrentAnimation");
 	/***
     * \field CurrentFrame
     * \type integer
     * \ns Animator
     * \desc The current frame ID of the animator.
     */
-	Hash_CurrentFrame = Murmur::EncryptString("CurrentFrame");
+	Hash_CurrentFrame = hsl::ScriptHash::EncryptString("CurrentFrame");
 	/***
     * \field PrevAnimation
     * \type integer
     * \ns Animator
     * \desc The previous animation ID of the animator.
     */
-	Hash_PrevAnimation = Murmur::EncryptString("PrevAnimation");
+	Hash_PrevAnimation = hsl::ScriptHash::EncryptString("PrevAnimation");
 	/***
     * \field AnimationSpeed
     * \type integer
     * \ns Animator
     * \desc The animation speed of the animator.
     */
-	Hash_AnimationSpeed = Murmur::EncryptString("AnimationSpeed");
+	Hash_AnimationSpeed = hsl::ScriptHash::EncryptString("AnimationSpeed");
 	/***
     * \field AnimationTimer
     * \type integer
     * \ns Animator
     * \desc The animation timer of the animator.
     */
-	Hash_AnimationTimer = Murmur::EncryptString("AnimationTimer");
+	Hash_AnimationTimer = hsl::ScriptHash::EncryptString("AnimationTimer");
 	/***
     * \field Duration
     * \type integer
     * \ns Animator
     * \desc The duration of the animator's current frame.
     */
-	Hash_Duration = Murmur::EncryptString("Duration");
+	Hash_Duration = hsl::ScriptHash::EncryptString("Duration");
 	/***
     * \field FrameCount
     * \type integer
     * \ns Animator
     * \desc The frame count of the animator's current animation.
     */
-	Hash_FrameCount = Murmur::EncryptString("FrameCount");
+	Hash_FrameCount = hsl::ScriptHash::EncryptString("FrameCount");
 	/***
     * \field LoopIndex
     * \type integer
     * \ns Animator
     * \desc The frame the animator loops back to.
     */
-	Hash_LoopIndex = Murmur::EncryptString("LoopIndex");
+	Hash_LoopIndex = hsl::ScriptHash::EncryptString("LoopIndex");
 	/***
 	* \field RotationStyle
 	* \type <ref ROTSTYLE_*>
 	* \ns Animator
 	* \desc The rotation style of the animator's current animation.
 	*/
-	Hash_RotationStyle = Murmur::EncryptString("RotationStyle");
+	Hash_RotationStyle = hsl::ScriptHash::EncryptString("RotationStyle");
 	/***
 	* \field IsLooping
 	* \type boolean
 	* \ns Animator
 	* \desc Whether the animation should loop.
 	*/
-	Hash_IsLooping = Murmur::EncryptString("IsLooping");
+	Hash_IsLooping = hsl::ScriptHash::EncryptString("IsLooping");
 	/***
 	* \field Ended
 	* \type boolean
 	* \ns Animator
 	* \desc Whether the animation has finished playing.
 	*/
-	Hash_Ended = Murmur::EncryptString("Ended");
+	Hash_Ended = hsl::ScriptHash::EncryptString("Ended");
 
 	RegisterClass();
 	ExposeClass();

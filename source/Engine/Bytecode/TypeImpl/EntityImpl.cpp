@@ -28,10 +28,10 @@ EntityImpl::EntityImpl(ScriptManager* manager) {
 	ENTITY_NATIVE_FN_LIST
 #undef ENTITY_NATIVE_FN
 
-	Hash_HitboxLeft = Murmur::EncryptString("HitboxLeft");
-	Hash_HitboxTop = Murmur::EncryptString("HitboxTop");
-	Hash_HitboxRight = Murmur::EncryptString("HitboxRight");
-	Hash_HitboxBottom = Murmur::EncryptString("HitboxBottom");
+	Hash_HitboxLeft = hsl::ScriptHash::EncryptString("HitboxLeft");
+	Hash_HitboxTop = hsl::ScriptHash::EncryptString("HitboxTop");
+	Hash_HitboxRight = hsl::ScriptHash::EncryptString("HitboxRight");
+	Hash_HitboxBottom = hsl::ScriptHash::EncryptString("HitboxBottom");
 
 	RegisterClass();
 	RegisterClass(ParentClass);
