@@ -89,7 +89,7 @@ public:
 	bool BytecodeForFilenameHashExists(Uint32 filenameHash);
 	bool ScriptExists(const char* name) override;
 	bool ClassExists(const char* objectName) override;
-	bool ClassExists(Uint32 hash);
+	bool ClassExists(Uint32 hash) override;
 	bool LoadScript(VMThread* thread, const char* filename) override;
 	bool IsScriptLoaded(Uint32 filenameHash);
 	ObjModule* GetScriptModule(Uint32 filenameHash);
