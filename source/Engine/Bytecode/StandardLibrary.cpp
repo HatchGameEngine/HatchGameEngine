@@ -15394,7 +15394,7 @@ VMValue Scene3D_Clear(int argCount, VMValue* args, VMThread* thread) {
 /***
  * Serializer.WriteToStream
  * \desc Serializes a value into a stream.
- * \param stream (stream): The stream.
+ * \param stream (Stream): The stream.
  * \param value (value): The value to serialize.
  * \ns Serializer
  */
@@ -15418,7 +15418,7 @@ VMValue Serializer_WriteToStream(int argCount, VMValue* args, VMThread* thread) 
 /***
  * Serializer.ReadFromStream
  * \desc Deserializes a value from a stream.
- * \param stream (stream): The stream.
+ * \param stream (Stream): The stream.
  * \return value The deserialized value.
  * \ns Serializer
  */
@@ -17150,7 +17150,7 @@ hsl::StreamInterface* MakeStreamInterface() {
  * Stream.FromResource
  * \desc Opens a stream from a resource.
  * \param filename (string): Filename of the resource.
- * \return stream Returns the newly opened stream.
+ * \return <ref Stream> Returns the newly opened stream.
  * \ns Stream
  */
 VMValue Stream_FromResource(int argCount, VMValue* args, VMThread* thread) {
@@ -17174,7 +17174,7 @@ VMValue Stream_FromResource(int argCount, VMValue* args, VMThread* thread) {
  * \desc Opens a stream from a file.
  * \param filename (string): Path of the file.
  * \param mode (<ref FileStream_*>): The file access mode.
- * \return stream Returns the newly opened stream.
+ * \return <ref Stream> Returns the newly opened stream.
  * \ns Stream
  */
 VMValue Stream_FromFile(int argCount, VMValue* args, VMThread* thread) {
