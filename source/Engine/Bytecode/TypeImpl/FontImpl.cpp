@@ -16,26 +16,24 @@ FontImpl::FontImpl(ScriptManager* manager) {
 	Class->NewFn = Constructor;
 	Class->Initializer = OBJECT_VAL(Manager->NewNative(VM_Initializer));
 
-	Manager->DefineNative(Class, "GetPixelsPerUnit", VM_GetPixelsPerUnit);
-	Manager->DefineNative(Class, "GetAscent", VM_GetAscent);
-	Manager->DefineNative(Class, "GetDescent", VM_GetDescent);
-	Manager->DefineNative(Class, "GetLeading", VM_GetLeading);
-	Manager->DefineNative(Class, "GetSpaceWidth", VM_GetSpaceWidth);
-	Manager->DefineNative(Class, "GetOversampling", VM_GetOversampling);
-	Manager->DefineNative(
-		Class, "GetPixelCoverageThreshold", VM_GetPixelCoverageThreshold);
-	Manager->DefineNative(Class, "GetGlyphAdvance", VM_GetGlyphAdvance);
-	Manager->DefineNative(Class, "IsAntialiasingEnabled", VM_IsAntialiasingEnabled);
-	Manager->DefineNative(Class, "HasGlyph", VM_HasGlyph);
-	Manager->DefineNative(Class, "SetPixelsPerUnit", VM_SetPixelsPerUnit);
-	Manager->DefineNative(Class, "SetAscent", VM_SetAscent);
-	Manager->DefineNative(Class, "SetDescent", VM_SetDescent);
-	Manager->DefineNative(Class, "SetLeading", VM_SetLeading);
-	Manager->DefineNative(Class, "SetSpaceWidth", VM_SetSpaceWidth);
-	Manager->DefineNative(Class, "SetOversampling", VM_SetOversampling);
-	Manager->DefineNative(
-		Class, "SetPixelCoverageThreshold", VM_SetPixelCoverageThreshold);
-	Manager->DefineNative(Class, "SetAntialiasing", VM_SetAntialiasing);
+	TYPEIMPL_DEF_NATIVE(GetPixelsPerUnit);
+	TYPEIMPL_DEF_NATIVE(GetAscent);
+	TYPEIMPL_DEF_NATIVE(GetDescent);
+	TYPEIMPL_DEF_NATIVE(GetLeading);
+	TYPEIMPL_DEF_NATIVE(GetSpaceWidth);
+	TYPEIMPL_DEF_NATIVE(GetOversampling);
+	TYPEIMPL_DEF_NATIVE(GetPixelCoverageThreshold);
+	TYPEIMPL_DEF_NATIVE(GetGlyphAdvance);
+	TYPEIMPL_DEF_NATIVE(IsAntialiasingEnabled);
+	TYPEIMPL_DEF_NATIVE(HasGlyph);
+	TYPEIMPL_DEF_NATIVE(SetPixelsPerUnit);
+	TYPEIMPL_DEF_NATIVE(SetAscent);
+	TYPEIMPL_DEF_NATIVE(SetDescent);
+	TYPEIMPL_DEF_NATIVE(SetLeading);
+	TYPEIMPL_DEF_NATIVE(SetSpaceWidth);
+	TYPEIMPL_DEF_NATIVE(SetOversampling);
+	TYPEIMPL_DEF_NATIVE(SetPixelCoverageThreshold);
+	TYPEIMPL_DEF_NATIVE(SetAntialiasing);
 
 	RegisterClass();
 	ExposeClass();

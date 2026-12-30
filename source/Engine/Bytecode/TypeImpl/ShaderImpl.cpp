@@ -23,19 +23,19 @@ ShaderImpl::ShaderImpl(ScriptManager* manager) {
 	Class = Manager->NewClass(CLASS_SHADER);
 	Class->NewFn = Constructor;
 
-	Manager->DefineNative(Class, "HasStage", VM_HasStage);
-	Manager->DefineNative(Class, "CanCompile", VM_CanCompile);
-	Manager->DefineNative(Class, "IsValid", VM_IsValid);
-	Manager->DefineNative(Class, "AddStage", VM_AddStage);
-	Manager->DefineNative(Class, "AssignTextureUnit", VM_AssignTextureUnit);
-	Manager->DefineNative(Class, "GetTextureUnit", VM_GetTextureUnit);
-	Manager->DefineNative(Class, "Compile", VM_Compile);
-	Manager->DefineNative(Class, "GetUniformNames", VM_GetUniformNames);
-	Manager->DefineNative(Class, "HasUniform", VM_HasUniform);
-	Manager->DefineNative(Class, "GetUniformType", VM_GetUniformType);
-	Manager->DefineNative(Class, "SetUniform", VM_SetUniform);
-	Manager->DefineNative(Class, "SetTexture", VM_SetTexture);
-	Manager->DefineNative(Class, "Delete", VM_Delete);
+	TYPEIMPL_DEF_NATIVE(HasStage);
+	TYPEIMPL_DEF_NATIVE(CanCompile);
+	TYPEIMPL_DEF_NATIVE(IsValid);
+	TYPEIMPL_DEF_NATIVE(AddStage);
+	TYPEIMPL_DEF_NATIVE(AssignTextureUnit);
+	TYPEIMPL_DEF_NATIVE(GetTextureUnit);
+	TYPEIMPL_DEF_NATIVE(Compile);
+	TYPEIMPL_DEF_NATIVE(GetUniformNames);
+	TYPEIMPL_DEF_NATIVE(HasUniform);
+	TYPEIMPL_DEF_NATIVE(GetUniformType);
+	TYPEIMPL_DEF_NATIVE(SetUniform);
+	TYPEIMPL_DEF_NATIVE(SetTexture);
+	TYPEIMPL_DEF_NATIVE(Delete);
 
 	RegisterClass();
 	ExposeClass();

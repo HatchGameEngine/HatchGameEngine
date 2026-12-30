@@ -47,17 +47,17 @@ TextureImpl::TextureImpl(ScriptManager* manager) {
     */
 	Hash_Access = Murmur::EncryptString("Access");
 
-	Manager->DefineNative(Class, "SetSize", VM_SetSize);
-	Manager->DefineNative(Class, "Scale", VM_Scale);
-	Manager->DefineNative(Class, "GetPixel", VM_GetPixel);
-	Manager->DefineNative(Class, "GetPixelData", VM_GetPixelData);
-	Manager->DefineNative(Class, "SetPixel", VM_SetPixel);
-	Manager->DefineNative(Class, "CopyPixels", VM_CopyPixels);
-	Manager->DefineNative(Class, "Apply", VM_Apply);
-	Manager->DefineNative(Class, "Convert", VM_Convert);
-	Manager->DefineNative(Class, "Delete", VM_Delete);
-	Manager->DefineNative(Class, "CanConvertBetweenFormats", VM_CanConvertBetweenFormats);
-	Manager->DefineNative(Class, "FormatHasAlphaChannel", VM_FormatHasAlphaChannel);
+	TYPEIMPL_DEF_NATIVE(SetSize);
+	TYPEIMPL_DEF_NATIVE(Scale);
+	TYPEIMPL_DEF_NATIVE(GetPixel);
+	TYPEIMPL_DEF_NATIVE(GetPixelData);
+	TYPEIMPL_DEF_NATIVE(SetPixel);
+	TYPEIMPL_DEF_NATIVE(CopyPixels);
+	TYPEIMPL_DEF_NATIVE(Apply);
+	TYPEIMPL_DEF_NATIVE(Convert);
+	TYPEIMPL_DEF_NATIVE(Delete);
+	TYPEIMPL_DEF_NATIVE(CanConvertBetweenFormats);
+	TYPEIMPL_DEF_NATIVE(FormatHasAlphaChannel);
 
 	RegisterClass();
 	ExposeClass();
