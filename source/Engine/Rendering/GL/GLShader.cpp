@@ -72,6 +72,10 @@ vec4 hatch_sampleScreenTexture(void) {
     vec2 coords = gl_FragCoord.xy / u_screenTextureSize;
     return texture2D(u_screenTexture, coords);
 }
+
+vec2 hatch_screenCoord(void) {
+    return gl_FragCoord.xy / u_screenTextureSize;
+}
 )";
 
 	shaderIncludes["FOG_FUNCTIONS"] = R"(
