@@ -3615,7 +3615,6 @@ int Scene::LoadSoundResource(const char* filename, int unloadPolicy) {
 	return (int)index;
 }
 int Scene::LoadVideoResource(const char* filename, int unloadPolicy) {
-#ifdef USING_FFMPEG
 	ResourceType* resource = new (std::nothrow) ResourceType();
 	resource->FilenameHash = CRC32::EncryptString(filename);
 	resource->UnloadPolicy = unloadPolicy;
@@ -3626,10 +3625,6 @@ int Scene::LoadVideoResource(const char* filename, int unloadPolicy) {
 		return (int)index;
 	}
 
-	Texture* VideoTexture = NULL;
-	MediaSource* Source = NULL;
-	MediaPlayer* Player = NULL;
-
 	Stream* stream = ResourceStream::New(filename);
 	if (!stream) {
 		Log::Print(Log::LOG_ERROR, "Couldn't open file '%s'!", filename);
@@ -3638,70 +3633,78 @@ int Scene::LoadVideoResource(const char* filename, int unloadPolicy) {
 		return -1;
 	}
 
-	Source = MediaSource::CreateSourceFromStream(stream);
-	if (!Source) {
-		delete resource;
-		stream->Close();
-		(*list)[index] = NULL;
-		return -1;
-	}
-
-	Player = MediaPlayer::Create(Source,
-		Source->GetBestStream(MediaSource::STREAMTYPE_VIDEO),
-		Source->GetBestStream(MediaSource::STREAMTYPE_AUDIO),
-		Source->GetBestStream(MediaSource::STREAMTYPE_SUBTITLE),
-		Scene::Views[0].Width,
-		Scene::Views[0].Height);
-	if (!Player) {
-		Source->Close();
+	VideoPlayer* player = VideoPlayer::Open(stream);
+	if (!player) {
+		Log::Print(Log::LOG_ERROR, "Couldn't load video '%s'!", filename);
 		delete resource;
 		(*list)[index] = NULL;
 		return -1;
 	}
 
-	PlayerInfo playerInfo;
-	Player->GetInfo(&playerInfo);
-	VideoTexture = Graphics::CreateTexture(playerInfo.Video.Output.Format,
-		TextureAccess_STREAMING,
-		playerInfo.Video.Output.Width,
-		playerInfo.Video.Output.Height);
-	if (!VideoTexture) {
-		Player->Close();
-		Source->Close();
+	bool textureInterpolate = Graphics::TextureInterpolate;
+	Graphics::SetTextureInterpolation(true);
+	Texture* videoTexture = Graphics::CreateTexture(player->GetTextureFormat(), TextureAccess_STREAMING, player->GetWidth(), player->GetHeight());
+	Graphics::SetTextureInterpolation(textureInterpolate);
+	if (!videoTexture) {
+		delete player;
 		delete resource;
 		(*list)[index] = NULL;
 		return -1;
 	}
 
-	if (Player->GetVideoStream() > -1) {
-		Log::Print(Log::LOG_WARN, "VIDEO STREAM:");
-		Log::Print(Log::LOG_INFO,
-			"    Resolution:  %d x %d",
-			playerInfo.Video.Output.Width,
-			playerInfo.Video.Output.Height);
-	}
-	if (Player->GetAudioStream() > -1) {
-		Log::Print(Log::LOG_WARN, "AUDIO STREAM:");
-		Log::Print(
-			Log::LOG_INFO, "    Sample Rate: %d", playerInfo.Audio.Output.SampleRate);
-		Log::Print(Log::LOG_INFO,
-			"    Bit Depth:   %d-bit",
-			playerInfo.Audio.Output.Format & 0xFF);
-		Log::Print(Log::LOG_INFO, "    Channels:    %d", playerInfo.Audio.Output.Channels);
-	}
+	MediaBag* media = new (std::nothrow) MediaBag;
+	media->Player = player;
+	media->VideoTexture = videoTexture;
 
-	MediaBag* newMediaBag = new (std::nothrow) MediaBag;
-	newMediaBag->Source = Source;
-	newMediaBag->Player = Player;
-	newMediaBag->VideoTexture = VideoTexture;
+	player->Update(videoTexture);
 
-	resource->AsMedia = newMediaBag;
+	resource->AsMedia = media;
 	return (int)index;
-#else
-	return -1;
-#endif
 }
 
+void Scene::DisposeMedia(MediaBag* media) {
+	if (!media) {
+		return;
+	}
+
+	delete media->Player;
+	if (media->VideoTexture) {
+		Graphics::DisposeTexture(media->VideoTexture);
+	}
+	delete media;
+}
+void Scene::UpdateMedia(bool frozen) {
+	for (size_t i = 0, i_sz = Scene::MediaList.size(); i < i_sz; i++) {
+		if (!Scene::MediaList[i] || !Scene::MediaList[i]->AsMedia) {
+			continue;
+		}
+
+		MediaBag* media = Scene::MediaList[i]->AsMedia;
+		media->Player->SetFrozen(frozen);
+		media->Player->Update(media->VideoTexture);
+	}
+
+	AudioManager::Lock();
+	Uint8 audioBuffer[0x8000];
+	for (size_t i = 0, i_sz = Scene::MediaList.size(); i < i_sz; i++) {
+		if (!Scene::MediaList[i] || !Scene::MediaList[i]->AsMedia) {
+			continue;
+		}
+
+		int queued = (int)AudioManager::AudioQueueSize;
+		int needed = (int)sizeof(audioBuffer) - queued;
+		if (needed <= 0) {
+			continue;
+		}
+
+		int readyBytes = Scene::MediaList[i]->AsMedia->Player->GetAudioData(audioBuffer, needed);
+		if (readyBytes > 0) {
+			memcpy(AudioManager::AudioQueue + AudioManager::AudioQueueSize, audioBuffer, readyBytes);
+			AudioManager::AudioQueueSize += readyBytes;
+		}
+	}
+	AudioManager::Unlock();
+}
 ResourceType* Scene::GetSpriteResource(int index) {
 	if (index < 0 || index >= (int)Scene::SpriteList.size()) {
 		return NULL;
@@ -3810,11 +3813,7 @@ void Scene::DisposeInScope(Uint32 scope) {
 			continue;
 		}
 
-#ifdef USING_FFMPEG
-		Scene::MediaList[i]->AsMedia->Player->Close();
-		Scene::MediaList[i]->AsMedia->Source->Close();
-#endif
-		delete Scene::MediaList[i]->AsMedia;
+		Scene::DisposeMedia(Scene::MediaList[i]->AsMedia);
 
 		delete Scene::MediaList[i];
 		Scene::MediaList[i] = NULL;

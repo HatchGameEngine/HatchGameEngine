@@ -129,6 +129,9 @@ CPPFILES := \
 	source/Engine/Media/Decoders/VideoDecoder.cpp \
 	source/Engine/Media/MediaPlayer.cpp \
 	source/Engine/Media/MediaSource.cpp \
+	source/Engine/Media/TheoraPlayer.cpp \
+	source/Engine/Media/FFmpegPlayer.cpp \
+	source/Engine/Media/VideoPlayer.cpp \
 	source/Engine/Media/Utils/MediaPlayerState.cpp \
 	source/Engine/Media/Utils/PtrBuffer.cpp \
 	source/Engine/Media/Utils/RingBuffer.cpp \
@@ -436,6 +439,9 @@ PRVHFILES := \
 	source/Engine/Scene.h \
 	source/Engine/Media/MediaSource.h \
 	source/Engine/Media/MediaPlayer.h \
+	source/Engine/Media/VideoPlayer.h \
+	source/Engine/Media/TheoraPlayer.h \
+	source/Engine/Media/FFmpegPlayer.h \
 	source/Engine/Media/Decoder.h \
 	source/Engine/Media/Includes/AVCodec.h \
 	source/Engine/Media/Includes/AVUtils.h \

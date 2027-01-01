@@ -259,6 +259,9 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
     <ClCompile Include="..\source\engine\media\decoders\VideoDecoder.cpp" />
     <ClCompile Include="..\source\engine\media\MediaPlayer.cpp" />
     <ClCompile Include="..\source\engine\media\MediaSource.cpp" />
+    <ClCompile Include="..\source\engine\media\VideoPlayer.cpp" />
+    <ClCompile Include="..\source\engine\media\TheoraPlayer.cpp" />
+    <ClCompile Include="..\source\engine\media\FFmpegPlayer.cpp" />
     <ClCompile Include="..\source\engine\media\utils\MediaPlayerState.cpp" />
     <ClCompile Include="..\source\engine\media\utils\PtrBuffer.cpp" />
     <ClCompile Include="..\source\engine\media\utils\RingBuffer.cpp" />

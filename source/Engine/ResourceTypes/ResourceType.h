@@ -1,8 +1,7 @@
 #ifndef ENGINE_RESOURCETYPES_RESOURCETYPE_H
 #define ENGINE_RESOURCETYPES_RESOURCETYPE_H
 
-#include <Engine/Media/MediaPlayer.h>
-#include <Engine/Media/MediaSource.h>
+#include <Engine/Media/VideoPlayer.h>
 #include <Engine/Rendering/Texture.h>
 #include <Engine/ResourceTypes/Font.h>
 #include <Engine/ResourceTypes/IModel.h>
@@ -12,9 +11,7 @@
 
 struct MediaBag {
 	Texture* VideoTexture;
-	MediaSource* Source;
-	MediaPlayer* Player;
-	bool Dirty;
+	VideoPlayer* Player;
 };
 
 struct ResourceType {

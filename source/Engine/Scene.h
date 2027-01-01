@@ -220,6 +220,8 @@ public:
 	static int LoadMusicResource(const char* filename, int unloadPolicy);
 	static int LoadSoundResource(const char* filename, int unloadPolicy);
 	static int LoadVideoResource(const char* filename, int unloadPolicy);
+	static void DisposeMedia(MediaBag* media);
+	static void UpdateMedia(bool frozen);
 	static ResourceType* GetSpriteResource(int index);
 	static ResourceType* GetImageResource(int index);
 	static void DisposeInScope(Uint32 scope);

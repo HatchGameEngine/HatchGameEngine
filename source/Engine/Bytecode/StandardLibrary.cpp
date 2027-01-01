@@ -4542,6 +4542,9 @@ VMValue Draw_Video(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(3);
 
 	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video || !video->VideoTexture) {
+		return NULL_VAL;
+	}
 	float x = GET_ARG(1, GetDecimal);
 	float y = GET_ARG(2, GetDecimal);
 
@@ -4566,6 +4569,9 @@ VMValue Draw_VideoPart(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(7);
 
 	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video || !video->VideoTexture) {
+		return NULL_VAL;
+	}
 	float sx = GET_ARG(1, GetDecimal);
 	float sy = GET_ARG(2, GetDecimal);
 	float sw = GET_ARG(3, GetDecimal);
@@ -4586,14 +4592,13 @@ VMValue Draw_VideoSized(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(5);
 
 	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video || !video->VideoTexture) {
+		return NULL_VAL;
+	}
 	float x = GET_ARG(1, GetDecimal);
 	float y = GET_ARG(2, GetDecimal);
 	float w = GET_ARG(3, GetDecimal);
 	float h = GET_ARG(4, GetDecimal);
-
-#ifdef USING_FFMPEG
-	video->Player->GetVideoData(video->VideoTexture);
-#endif
 
 	Graphics::DrawTexture(video->VideoTexture,
 		0,
@@ -4616,6 +4621,9 @@ VMValue Draw_VideoPartSized(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(9);
 
 	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video || !video->VideoTexture) {
+		return NULL_VAL;
+	}
 	float sx = GET_ARG(1, GetDecimal);
 	float sy = GET_ARG(2, GetDecimal);
 	float sw = GET_ARG(3, GetDecimal);
@@ -19722,30 +19730,31 @@ VMValue VertexBuffer_Delete(int argCount, VMValue* args, Uint32 threadID) {
 // #region Video
 /***
  * Video.Play
- * \desc
- * \return
+ * \desc Starts/resumes playing a video. A video that had finished starts again.
+ * \param video (integer): The video index.
  * \ns Video
  */
 VMValue Video_Play(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
+	if (!video) {
+		return NULL_VAL;
+	}
 	video->Player->Play();
-#else
-	(void)video;
-#endif
 	return NULL_VAL;
 }
 /***
  * Video.Pause
- * \desc
- * \return
+ * \desc Pauses a video.
+ * \param video (integer): The video index.
  * \ns Video
  */
 VMValue Video_Pause(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
+	if (!video) {
+		return NULL_VAL;
+	}
 	video->Player->Pause();
 #else
 	(void)video;
@@ -19754,66 +19763,54 @@ VMValue Video_Pause(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Video.Resume
- * \desc
- * \return
+ * \desc Resumes a paused video.
+ * \param video (integer): The video index.
  * \ns Video
  */
 VMValue Video_Resume(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
+	if (!video) {
+		return NULL_VAL;
+	}
 	video->Player->Play();
-#else
-	(void)video;
-#endif
 	return NULL_VAL;
 }
 /***
  * Video.Stop
- * \desc
- * \return
+ * \desc Stops a video and rewinds it to the beginning.
+ * \param video (integer): The video index.
  * \ns Video
  */
 VMValue Video_Stop(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
+	if (!video) {
+		return NULL_VAL;
+	}
 	video->Player->Stop();
-	video->Player->Seek(0);
-#else
-	(void)video;
-#endif
 	return NULL_VAL;
 }
 /***
  * Video.Close
- * \desc
- * \return
+ * \desc Stops a video and unloads it.
+ * \param video (integer): The video index.
  * \ns Video
  */
 VMValue Video_Close(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video) {
+		return NULL_VAL;
+	}
 
 	int index = GET_ARG(0, GetInteger);
 	ResourceType* resource = Scene::MediaList[index];
 
+	AudioManager::Lock();
 	Scene::MediaList[index] = NULL;
-
-#ifdef USING_FFMPEG
-	video->Source->Close();
-	video->Player->Close();
-#else
-	(void)video;
-#endif
-
-	if (!resource) {
-		return NULL_VAL;
-	}
-
-	if (resource->AsMedia) {
-		delete resource->AsMedia;
-	}
+	Scene::DisposeMedia(video);
+	AudioManager::Unlock();
 
 	delete resource;
 
@@ -19823,66 +19820,94 @@ VMValue Video_Close(int argCount, VMValue* args, Uint32 threadID) {
  * Video.IsBuffering
  * \desc
  * \return
+ * \desc Checks whether a video is waiting on its decoder.
  * \ns Video
  */
 VMValue Video_IsBuffering(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
-	return INTEGER_VAL(video->Player->IsOutputEmpty());
-#else
-	(void)video;
-#endif
-	return NULL_VAL;
+	if (!video) {
+		return NULL_VAL;
+	}
+	return INTEGER_VAL(video->Player->IsBuffering());
 }
 /***
  * Video.IsPlaying
- * \desc
- * \return
+ * \desc Checks whether a video is playing.
+ * \param video (integer): The video index.
+ * \return boolean Returns a boolean value.
  * \ns Video
  */
 VMValue Video_IsPlaying(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
-	return INTEGER_VAL(video->Player->GetPlayerState() == MediaPlayer::KIT_PLAYING);
-#else
-	(void)video;
-#endif
-	return NULL_VAL;
+	if (!video) {
+		return NULL_VAL;
+	}
+	return INTEGER_VAL(video->Player->GetState() == VideoPlayer::STATE_PLAYING);
 }
 /***
  * Video.IsPaused
- * \desc
- * \return
+ * \desc Checks whether a video is paused.
+ * \param video (integer): The video index.
+ * \return boolean Returns a boolean value.
  * \ns Video
  */
 VMValue Video_IsPaused(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
-	return INTEGER_VAL(video->Player->GetPlayerState() == MediaPlayer::KIT_PAUSED);
-#else
-	(void)video;
-#endif
-	return NULL_VAL;
+	if (!video) {
+		return NULL_VAL;
+	}
+	return INTEGER_VAL(video->Player->GetState() == VideoPlayer::STATE_PAUSED);
+}
+/***
+ * Video.IsFinished
+ * \desc Checks whether a video has played to its end. Looping videos never finish.
+ * \param video (integer): The video index.
+ * \return boolean Returns a boolean value.
+ * \ns Video
+ */
+VMValue Video_IsFinished(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(1);
+	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video) {
+		return NULL_VAL;
+	}
+	return INTEGER_VAL(video->Player->GetState() == VideoPlayer::STATE_FINISHED);
 }
 /***
  * Video.SetPosition
- * \desc
- * \return
+ * \desc Seeks a video to a time.
+ * \param video (integer): The video index.
+ * \param position (decimal): The time, in seconds.
  * \ns Video
  */
 VMValue Video_SetPosition(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(2);
 	MediaBag* video = GET_ARG(0, GetVideo);
-	float position = GET_ARG(1, GetDecimal);
-#ifdef USING_FFMPEG
+	if (!video) {
+		return NULL_VAL;
+	}
+	double position = GET_ARG(1, GetDecimal);
 	video->Player->Seek(position);
-#else
-	(void)video;
-	(void)position;
-#endif
+	return NULL_VAL;
+}
+/***
+ * Video.SetLooping
+ * \desc Sets whether a video restarts after it ends.
+ * \param video (integer): The video index.
+ * \param looping (boolean): Whether the video loops.
+ * \ns Video
+ */
+VMValue Video_SetLooping(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video) {
+		return NULL_VAL;
+	}
+	bool looping = !!GET_ARG(1, GetInteger);
+	video->Player->SetLooping(looping);
 	return NULL_VAL;
 }
 /***
@@ -19905,35 +19930,33 @@ VMValue Video_SetTrackEnabled(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Video.GetPosition
- * \desc
- * \return
+ * \desc Gets the current time of a video.
+ * \param video (integer): The video index.
+ * \return decimal Returns the time, in seconds.
  * \ns Video
  */
 VMValue Video_GetPosition(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
+	if (!video) {
+		return NULL_VAL;
+	}
 	return DECIMAL_VAL((float)video->Player->GetPosition());
-#else
-	(void)video;
-#endif
-	return NULL_VAL;
 }
 /***
  * Video.GetDuration
- * \desc
- * \return
+ * \desc Gets the length of a video.
+ * \param video (integer): The video index.
+ * \return decimal Returns the length, in seconds, or 0 if it is unknown.
  * \ns Video
  */
 VMValue Video_GetDuration(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
+	if (!video) {
+		return NULL_VAL;
+	}
 	return DECIMAL_VAL((float)video->Player->GetDuration());
-#else
-	(void)video;
-#endif
-	return NULL_VAL;
 }
 /***
  * Video.GetBufferDuration
@@ -19946,19 +19969,18 @@ VMValue Video_GetBufferDuration(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Video.GetBufferEnd
- * \desc
- * \return
+ * \desc Gets the time up to which a video has been decoded.
+ * \param video (integer): The video index.
+ * \return decimal Returns the time, in seconds.
  * \ns Video
  */
 VMValue Video_GetBufferEnd(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
-#ifdef USING_FFMPEG
+	if (!video) {
+		return NULL_VAL;
+	}
 	return DECIMAL_VAL((float)video->Player->GetBufferPosition());
-#else
-	(void)video;
-#endif
-	return NULL_VAL;
 }
 /***
  * Video.GetTrackCount
@@ -20025,13 +20047,17 @@ VMValue Video_GetDefaultSubtitleTrack(int argCount, VMValue* args, Uint32 thread
 }
 /***
  * Video.GetWidth
- * \desc
- * \return
+ * \desc Gets the width of a video.
+ * \param video (integer): The video index.
+ * \return integer Returns the width in pixels, or -1 if the video has no picture.
  * \ns Video
  */
 VMValue Video_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video) {
+		return INTEGER_VAL(-1);
+	}
 	if (video->VideoTexture) {
 		return INTEGER_VAL((int)video->VideoTexture->Width);
 	}
@@ -20040,13 +20066,17 @@ VMValue Video_GetWidth(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Video.GetHeight
- * \desc
- * \return
+ * \desc Gets the height of a video.
+ * \param video (integer): The video index.
+ * \return integer Returns the height in pixels, or -1 if the video has no picture.
  * \ns Video
  */
 VMValue Video_GetHeight(int argCount, VMValue* args, Uint32 threadID) {
 	CHECK_ARGCOUNT(1);
 	MediaBag* video = GET_ARG(0, GetVideo);
+	if (!video) {
+		return INTEGER_VAL(-1);
+	}
 	if (video->VideoTexture) {
 		return INTEGER_VAL((int)video->VideoTexture->Height);
 	}
@@ -23652,7 +23682,9 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Video, IsBuffering);
 	DEF_NATIVE(Video, IsPlaying);
 	DEF_NATIVE(Video, IsPaused);
+	DEF_NATIVE(Video, IsFinished);
 	DEF_NATIVE(Video, SetPosition);
+	DEF_NATIVE(Video, SetLooping);
 	DEF_NATIVE(Video, SetBufferDuration);
 	DEF_NATIVE(Video, SetTrackEnabled);
 	DEF_NATIVE(Video, GetPosition);
