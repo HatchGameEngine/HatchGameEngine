@@ -2,6 +2,7 @@
 
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/Diagnostics/Memory.h>
+#include <Engine/Filesystem/Path.h>
 #include <Engine/Media/Includes/AVUtils.h>
 
 #ifdef USING_LIBAV
@@ -286,6 +287,8 @@ void MediaSource::Close() {
 		av_freep(&avio_ctx);
 	}
 #endif
-	StreamPtr->Close();
+	if (StreamPtr) {
+		StreamPtr->Close();
+	}
 	Memory::Free(this);
 }

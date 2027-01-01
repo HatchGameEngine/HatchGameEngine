@@ -9,14 +9,6 @@
 
 #ifdef USING_LIBAV
 
-enum AVPixelFormat supported_list[] = {AV_PIX_FMT_YUV420P,
-	AV_PIX_FMT_YUYV422,
-	AV_PIX_FMT_UYVY422,
-	AV_PIX_FMT_NV12,
-	AV_PIX_FMT_NV21,
-	AV_PIX_FMT_ARGB,
-	AV_PIX_FMT_NONE};
-
 struct VideoPacket {
 	double pts;
 	AVFrame* frame;
@@ -44,14 +36,15 @@ VideoDecoder::VideoDecoder(MediaSource* src, int stream_index) {
 		goto exit_2;
 	}
 
-	// Find best output format for us
-	output_format =
-		avcodec_find_best_pix_fmt_of_list(supported_list, this->CodecCtx->pix_fmt, 1, NULL);
+	Format = Graphics::TextureFormat;
+	if (Format != TextureFormat_RGBA8888 && Format != TextureFormat_ARGB8888 && Format != TextureFormat_ABGR8888) {
+		Format = TextureFormat_RGBA8888;
+	}
+	output_format = FindAVPixelFormat(Format);
 
 	// Set format configs
 	Width = this->CodecCtx->width;
 	Height = this->CodecCtx->height;
-	Format = FindEnginePixelFormat(output_format);
 
 	// Create scaler for handling format changes
 	this->SWS = sws_getContext(this->CodecCtx->width, // Source w
