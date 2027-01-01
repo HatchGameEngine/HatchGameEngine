@@ -1813,12 +1813,13 @@ void Application::RunFrame(int runFrames) {
 	Scene::AfterScene();
 	Metrics.AfterScene.End();
 
+	bool stepped = false;
+
 	if (DoNothing) {
 		goto DO_NOTHING;
 	}
 
 	// Update
-	bool stepped = false;
 	for (int m = 0; m < runFrames; m++) {
 		Scene::ResetPerf();
 		Metrics.Poll.Reset();
