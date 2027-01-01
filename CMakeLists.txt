@@ -90,6 +90,9 @@ option(USE_OPEN_ASSET_IMPORT_LIBRARY "Use Open Asset Import Library" ON)
 
 option(USE_DEFAULT_FONTS "Build with default fonts" ON)
 
+option(USING_FFMPEG "Use FFmpeg to play videos that aren't Ogg Theora" OFF)
+set(FFMPEG_DIR "" CACHE PATH "Optional FFmpeg folder with include/ and lib/ (otherwise pkg-config is used)")
+
 # Renderers
 option(USING_OPENGL "Use OpenGL" ON)
 
@@ -170,6 +173,7 @@ endif()
 
 # Add needed directories
 include_directories(
+  source/Libraries
   source
   ${SDL2_INCLUDE_DIRS}
 )
@@ -192,4 +196,19 @@ endif()
 
 if(USING_OPENGL)
   target_link_libraries(${PROJECT_NAME} ${OPENGL_LIBRARIES})
+endif()
+
+if(USING_FFMPEG)
+  if(NOT FFMPEG_DIR STREQUAL "")
+    target_include_directories(${PROJECT_NAME} PRIVATE ${FFMPEG_DIR}/include)
+    foreach(FFMPEG_LIB avcodec avformat avutil swresample swscale)
+      find_library(FFMPEG_${FFMPEG_LIB}_LIBRARY NAMES ${FFMPEG_LIB} PATHS ${FFMPEG_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+      target_link_libraries(${PROJECT_NAME} ${FFMPEG_${FFMPEG_LIB}_LIBRARY})
+    endforeach()
+  else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswresample libswscale)
+    target_link_libraries(${PROJECT_NAME} PkgConfig::FFMPEG)
+  endif()
+  target_compile_definitions(${PROJECT_NAME} PRIVATE -DUSING_FFMPEG -DUSING_LIBAV)
 endif()

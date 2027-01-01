@@ -162,7 +162,7 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Debug.exe"</Comm
 copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Command>
     </PostBuildEvent>
     <Link>
-      <SubSystem>Windows</SubSystem>
+      <SubSystem>Console</SubSystem>
       <AdditionalDependencies>Ws2_32.lib;Wldap32.lib;Advapi32.lib;Crypt32.lib;Normaliz.lib;legacy_stdio_definitions.lib;glew32s.lib;opengl32.lib;SDL2.lib;SDL2main.lib;winmm.lib;imm32.lib;version.lib;setupapi.lib;ucrt.lib;vcruntime.lib;msvcrt.lib;assimp.lib;zlibstatic.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreAllDefaultLibraries>
       </IgnoreAllDefaultLibraries>
@@ -407,7 +407,27 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
   <ItemGroup>
     <ResourceCompile Include="..\meta\win\HatchGameEngine.rc" />
   </ItemGroup>
+  <PropertyGroup>
+    <FFmpegDir Condition="'$(FFmpegDir)' == ''">$(FFMPEG_DIR)</FFmpegDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(FFmpegDir)' != ''">
+    <ClCompile>
+      <PreprocessorDefinitions>USING_FFMPEG;USING_LIBAV;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(FFmpegDir)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(FFmpegDir)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>avformat.lib;avcodec.lib;avutil.lib;swresample.lib;swscale.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <Target Name="CopyFFmpegDLLs" AfterTargets="Build" Condition="'$(FFmpegDir)' != ''">
+    <ItemGroup>
+      <FFmpegDLL Include="$(FFmpegDir)\bin\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(FFmpegDLL)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(FFmpegDLL)" DestinationFolder="$(SolutionDir)..\builds\win" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
