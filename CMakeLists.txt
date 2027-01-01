@@ -20,6 +20,24 @@ set(LIBRARY_SOURCES
 )
 
 list(APPEND LIBRARY_SOURCES
+  source/Libraries/ogg/bitwise.c
+  source/Libraries/ogg/framing.c
+  source/Libraries/theora/lib/apiwrapper.c
+  source/Libraries/theora/lib/bitpack.c
+  source/Libraries/theora/lib/decapiwrapper.c
+  source/Libraries/theora/lib/decinfo.c
+  source/Libraries/theora/lib/decode.c
+  source/Libraries/theora/lib/dequant.c
+  source/Libraries/theora/lib/fragment.c
+  source/Libraries/theora/lib/huffdec.c
+  source/Libraries/theora/lib/idct.c
+  source/Libraries/theora/lib/info.c
+  source/Libraries/theora/lib/internal.c
+  source/Libraries/theora/lib/quant.c
+  source/Libraries/theora/lib/state.c
+)
+
+list(APPEND LIBRARY_SOURCES
   source/Libraries/Clipper2/clipper.engine.cpp
   source/Libraries/Clipper2/clipper.offset.cpp
   source/Libraries/Clipper2/clipper.rectclip.cpp
