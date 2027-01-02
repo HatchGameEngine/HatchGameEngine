@@ -20,6 +20,24 @@ set(LIBRARY_SOURCES
 )
 
 list(APPEND LIBRARY_SOURCES
+  source/Libraries/ogg/bitwise.c
+  source/Libraries/ogg/framing.c
+  source/Libraries/theora/lib/apiwrapper.c
+  source/Libraries/theora/lib/bitpack.c
+  source/Libraries/theora/lib/decapiwrapper.c
+  source/Libraries/theora/lib/decinfo.c
+  source/Libraries/theora/lib/decode.c
+  source/Libraries/theora/lib/dequant.c
+  source/Libraries/theora/lib/fragment.c
+  source/Libraries/theora/lib/huffdec.c
+  source/Libraries/theora/lib/idct.c
+  source/Libraries/theora/lib/info.c
+  source/Libraries/theora/lib/internal.c
+  source/Libraries/theora/lib/quant.c
+  source/Libraries/theora/lib/state.c
+)
+
+list(APPEND LIBRARY_SOURCES
   source/Libraries/Clipper2/clipper.engine.cpp
   source/Libraries/Clipper2/clipper.offset.cpp
   source/Libraries/Clipper2/clipper.rectclip.cpp
@@ -71,6 +89,9 @@ option(ALLOW_COMMAND_LINE_RESOURCE_LOAD "Allow loading resource files from comma
 option(USE_OPEN_ASSET_IMPORT_LIBRARY "Use Open Asset Import Library" ON)
 
 option(USE_DEFAULT_FONTS "Build with default fonts" ON)
+
+option(USING_FFMPEG "Use FFmpeg to play videos that aren't Ogg Theora" OFF)
+set(FFMPEG_DIR "" CACHE PATH "Optional FFmpeg folder with include/ and lib/ (otherwise pkg-config is used)")
 
 # Renderers
 option(USING_OPENGL "Use OpenGL" ON)
@@ -152,6 +173,7 @@ endif()
 
 # Add needed directories
 include_directories(
+  source/Libraries
   source
   ${SDL2_INCLUDE_DIRS}
 )
@@ -174,4 +196,19 @@ endif()
 
 if(USING_OPENGL)
   target_link_libraries(${PROJECT_NAME} ${OPENGL_LIBRARIES})
+endif()
+
+if(USING_FFMPEG)
+  if(NOT FFMPEG_DIR STREQUAL "")
+    target_include_directories(${PROJECT_NAME} PRIVATE ${FFMPEG_DIR}/include)
+    foreach(FFMPEG_LIB avcodec avformat avutil swresample swscale)
+      find_library(FFMPEG_${FFMPEG_LIB}_LIBRARY NAMES ${FFMPEG_LIB} PATHS ${FFMPEG_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+      target_link_libraries(${PROJECT_NAME} ${FFMPEG_${FFMPEG_LIB}_LIBRARY})
+    endforeach()
+  else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswresample libswscale)
+    target_link_libraries(${PROJECT_NAME} PkgConfig::FFMPEG)
+  endif()
+  target_compile_definitions(${PROJECT_NAME} PRIVATE -DUSING_FFMPEG -DUSING_LIBAV)
 endif()

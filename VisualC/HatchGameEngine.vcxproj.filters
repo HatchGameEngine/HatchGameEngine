@@ -255,6 +255,15 @@
     <ClCompile Include="..\source\engine\media\MediaPlayer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\source\engine\media\VideoPlayer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\engine\media\TheoraPlayer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\engine\media\FFmpegPlayer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\source\engine\media\MediaSource.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -447,6 +456,51 @@
     <ClCompile Include="..\source\Libraries\spng.c">
       <Filter>Source Files\External Libs</Filter>
     </ClCompile>
+    <ClCompile Include="..\source\Libraries\ogg\bitwise.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\ogg\framing.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\apiwrapper.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\bitpack.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\decapiwrapper.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\decinfo.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\decode.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\dequant.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\fragment.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\huffdec.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\idct.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\info.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\internal.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\quant.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\theora\lib\state.c">
+      <Filter>Source Files\External Libs</Filter>
+    </ClCompile>
     <ClCompile Include="..\source\engine\input\Controller.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -621,6 +675,33 @@
       <Filter>Source Files\External Libs</Filter>
     </ClInclude>
     <ClInclude Include="..\source\Libraries\spng.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Libraries\ogg\ogg.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Libraries\ogg\os_types.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Libraries\ogg\config_types.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Libraries\theora\codec.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Libraries\theora\theora.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Libraries\theora\theoradec.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Engine\Media\VideoPlayer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Engine\Media\TheoraPlayer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\source\Engine\Media\FFmpegPlayer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

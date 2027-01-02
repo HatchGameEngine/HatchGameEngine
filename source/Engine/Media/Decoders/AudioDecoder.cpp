@@ -59,6 +59,13 @@ AudioDecoder::AudioDecoder(MediaSource* src, int stream_index) {
 
 	Log::Print(Log::LOG_WARN, "%s", "Source:");
 	avcodec_string(yup, 400, CodecCtx, false);
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57, 24, 100)
+	if (CodecCtx->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) {
+		int channelCount = CodecCtx->ch_layout.nb_channels > 0 ? CodecCtx->ch_layout.nb_channels : 2;
+		av_channel_layout_uninit(&CodecCtx->ch_layout);
+		av_channel_layout_default(&CodecCtx->ch_layout, channelCount);
+	}
+#else
 	if (CodecCtx->channel_layout == 0) {
 		if (strstr(yup, "6 channels")) {
 			CodecCtx->channel_layout = AV_CH_LAYOUT_5POINT1;
@@ -70,6 +77,7 @@ AudioDecoder::AudioDecoder(MediaSource* src, int stream_index) {
 			CodecCtx->channel_layout = AV_CH_LAYOUT_STEREO;
 		}
 	}
+#endif
 	Log::Print(Log::LOG_INFO, "%s = %s", "CodecCtx", yup);
 	// Log::Print(Log::LOG_INFO, "%s = %s%d-bit%s (%X)", "Format",
 	//     IsSigned ? "signed " : "unsigned ",
@@ -81,7 +89,11 @@ AudioDecoder::AudioDecoder(MediaSource* src, int stream_index) {
 	// Log::Print(Log::LOG_INFO, "%s = %zX", "Channel Layout",
 	// CodecCtx->channel_layout);
 
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57, 24, 100)
+	av_channel_layout_describe(&CodecCtx->ch_layout, yup, 400);
+#else
 	av_get_channel_layout_string(yup, 400, -1, CodecCtx->channel_layout);
+#endif
 	Log::Print(Log::LOG_INFO, "%s = %s", "Channel Layout", yup);
 	Log::Print(Log::LOG_INFO,
 		"%s = %s",
@@ -89,6 +101,17 @@ AudioDecoder::AudioDecoder(MediaSource* src, int stream_index) {
 		av_get_sample_fmt_name(CodecCtx->sample_fmt));
 	Log::Print(Log::LOG_INFO, "%s = %d", "Freq", CodecCtx->sample_rate);
 
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57, 24, 100)
+	{
+		AVChannelLayout targetLayout;
+		av_channel_layout_from_mask(&targetLayout, FindAVChannelLayout(Channels));
+		SWR = NULL;
+		if (swr_alloc_set_opts2(&SWR, &targetLayout, FindAVSampleFormat(Format), SampleRate, &CodecCtx->ch_layout, CodecCtx->sample_fmt, CodecCtx->sample_rate, 0, NULL) < 0) {
+			SWR = NULL;
+		}
+		av_channel_layout_uninit(&targetLayout);
+	}
+#else
 	SWR = swr_alloc_set_opts(NULL,
 		FindAVChannelLayout(Channels), // Target channel
 		// layout
@@ -99,6 +122,7 @@ AudioDecoder::AudioDecoder(MediaSource* src, int stream_index) {
 		CodecCtx->sample_rate, // Source samplerate
 		0,
 		NULL);
+#endif
 	if (!SWR) {
 		Log::Print(Log::LOG_ERROR, "Unable to allocate audio converter!");
 		goto exit_3;

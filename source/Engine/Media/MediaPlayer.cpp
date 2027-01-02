@@ -150,7 +150,7 @@ int MediaPlayer::DecoderThreadFunc(void* ptr) {
 			is_running = false;
 			continue;
 		}
-		if (player->State == KIT_PLAYING) {
+		if (player->State == KIT_PLAYING || player->State == KIT_WAITING_TO_BE_PLAYABLE) {
 			is_playing = true;
 		}
 

@@ -65,20 +65,20 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(SolutionDir)..\meta\win\include;$(SolutionDir)..\include;$(SolutionDir)..\source;$(IncludePath)</IncludePath>
+    <IncludePath>$(SolutionDir)..\source\Libraries;$(SolutionDir)..\meta\win\include;$(SolutionDir)..\include;$(SolutionDir)..\source;$(IncludePath)</IncludePath>
     <LibraryPath>$(SolutionDir)..\meta\win\lib\msvc\x86;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(SolutionDir)..\meta\win\include;$(SolutionDir)..\include;$(SolutionDir)..\source;$(IncludePath)</IncludePath>
+    <IncludePath>$(SolutionDir)..\source\Libraries;$(SolutionDir)..\meta\win\include;$(SolutionDir)..\include;$(SolutionDir)..\source;$(IncludePath)</IncludePath>
     <LibraryPath>$(SolutionDir)..\meta\win\lib\msvc\x86;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <IncludePath>$(SolutionDir)..\meta\win\include;$(SolutionDir)..\include;$(SolutionDir)..\source;$(IncludePath)</IncludePath>
+    <IncludePath>$(SolutionDir)..\source\Libraries;$(SolutionDir)..\meta\win\include;$(SolutionDir)..\include;$(SolutionDir)..\source;$(IncludePath)</IncludePath>
     <LibraryPath>$(SolutionDir)..\meta\win\lib\msvc\x64;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <IncludePath>$(SolutionDir)..\meta\win\include;$(SolutionDir)..\include;$(SolutionDir)..\source;$(IncludePath)</IncludePath>
+    <IncludePath>$(SolutionDir)..\source\Libraries;$(SolutionDir)..\meta\win\include;$(SolutionDir)..\include;$(SolutionDir)..\source;$(IncludePath)</IncludePath>
     <LibraryPath>$(SolutionDir)..\meta\win\lib\msvc\x64;$(LibraryPath)</LibraryPath>
     <LinkIncremental>true</LinkIncremental>
   </PropertyGroup>
@@ -94,7 +94,7 @@
     <Link>
       <TargetMachine>MachineX86</TargetMachine>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <SubSystem>Console</SubSystem>
+      <SubSystem>Windows</SubSystem>
       <AdditionalDependencies>Ws2_32.lib;Wldap32.lib;Advapi32.lib;Crypt32.lib;Normaliz.lib;legacy_stdio_definitions.lib;glew32s.lib;opengl32.lib;SDL2.lib;SDL2main.lib;winmm.lib;imm32.lib;version.lib;setupapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
@@ -162,7 +162,7 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Debug.exe"</Comm
 copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Command>
     </PostBuildEvent>
     <Link>
-      <SubSystem>Windows</SubSystem>
+      <SubSystem>Console</SubSystem>
       <AdditionalDependencies>Ws2_32.lib;Wldap32.lib;Advapi32.lib;Crypt32.lib;Normaliz.lib;legacy_stdio_definitions.lib;glew32s.lib;opengl32.lib;SDL2.lib;SDL2main.lib;winmm.lib;imm32.lib;version.lib;setupapi.lib;ucrt.lib;vcruntime.lib;msvcrt.lib;assimp.lib;zlibstatic.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <IgnoreAllDefaultLibraries>
       </IgnoreAllDefaultLibraries>
@@ -259,6 +259,9 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
     <ClCompile Include="..\source\engine\media\decoders\VideoDecoder.cpp" />
     <ClCompile Include="..\source\engine\media\MediaPlayer.cpp" />
     <ClCompile Include="..\source\engine\media\MediaSource.cpp" />
+    <ClCompile Include="..\source\engine\media\VideoPlayer.cpp" />
+    <ClCompile Include="..\source\engine\media\TheoraPlayer.cpp" />
+    <ClCompile Include="..\source\engine\media\FFmpegPlayer.cpp" />
     <ClCompile Include="..\source\engine\media\utils\MediaPlayerState.cpp" />
     <ClCompile Include="..\source\engine\media\utils\PtrBuffer.cpp" />
     <ClCompile Include="..\source\engine\media\utils\RingBuffer.cpp" />
@@ -325,6 +328,21 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
     <ClCompile Include="..\source\Libraries\miniz.c" />
     <ClCompile Include="..\source\Libraries\stb_vorbis.c" />
     <ClCompile Include="..\source\Libraries\spng.c" />
+    <ClCompile Include="..\source\Libraries\ogg\bitwise.c" />
+    <ClCompile Include="..\source\Libraries\ogg\framing.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\apiwrapper.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\bitpack.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\decapiwrapper.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\decinfo.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\decode.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\dequant.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\fragment.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\huffdec.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\idct.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\info.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\internal.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\quant.c" />
+    <ClCompile Include="..\source\Libraries\theora\lib\state.c" />
     <ClCompile Include="..\source\Libraries\poly2tri\common\shapes.cpp" />
     <ClCompile Include="..\source\Libraries\poly2tri\sweep\advancing_front.cpp" />
     <ClCompile Include="..\source\Libraries\poly2tri\sweep\cdt.cpp" />
@@ -376,11 +394,40 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
     <ClInclude Include="..\source\Libraries\stb_image.h" />
     <ClInclude Include="..\source\Libraries\stb_vorbis.h" />
     <ClInclude Include="..\source\Libraries\spng.h" />
+    <ClInclude Include="..\source\Libraries\ogg\ogg.h" />
+    <ClInclude Include="..\source\Libraries\ogg\os_types.h" />
+    <ClInclude Include="..\source\Libraries\ogg\config_types.h" />
+    <ClInclude Include="..\source\Libraries\theora\codec.h" />
+    <ClInclude Include="..\source\Libraries\theora\theora.h" />
+    <ClInclude Include="..\source\Libraries\theora\theoradec.h" />
+    <ClInclude Include="..\source\Engine\Media\VideoPlayer.h" />
+    <ClInclude Include="..\source\Engine\Media\TheoraPlayer.h" />
+    <ClInclude Include="..\source\Engine\Media\FFmpegPlayer.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\meta\win\HatchGameEngine.rc" />
   </ItemGroup>
+  <PropertyGroup>
+    <FFmpegDir Condition="'$(FFmpegDir)' == ''">$(FFMPEG_DIR)</FFmpegDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(FFmpegDir)' != ''">
+    <ClCompile>
+      <PreprocessorDefinitions>USING_FFMPEG;USING_LIBAV;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(FFmpegDir)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(FFmpegDir)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>avformat.lib;avcodec.lib;avutil.lib;swresample.lib;swscale.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <Target Name="CopyFFmpegDLLs" AfterTargets="Build" Condition="'$(FFmpegDir)' != ''">
+    <ItemGroup>
+      <FFmpegDLL Include="$(FFmpegDir)\bin\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(FFmpegDLL)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(FFmpegDLL)" DestinationFolder="$(SolutionDir)..\builds\win" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

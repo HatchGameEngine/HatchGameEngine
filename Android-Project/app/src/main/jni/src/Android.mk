@@ -15,6 +15,7 @@ SDL_PATH := $(abspath )src/main/jni/SDL2/include/
 LOCAL_C_INCLUDES := \
     $(SDL_PATH) \
     \
+    $(HCH_PATH)/source/Libraries/ \
     $(HCH_PATH)/source/ \
     $(HCH_PATH)/include/ \
     \

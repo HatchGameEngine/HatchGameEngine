@@ -32,3 +32,20 @@ Optional:
   (`assimp`)](https://github.com/assimp/assimp)
 - libpng
 - libogg
+- [FFmpeg](https://ffmpeg.org/) for videos that aren't Ogg Theora
+
+## Video
+Ogg Theora videos (`.ogv`, with or without Vorbis audio) play on every
+platform with no extra dependencies through the copies of
+[libogg](https://gitlab.xiph.org/xiph/ogg) and
+[libtheora](https://gitlab.xiph.org/xiph/theora) in `source/Libraries`.
+
+Other formats need FFmpeg. With CMake, turn on `USING_FFMPEG`
+and either have pkg-config find FFmpeg or set `FFMPEG_DIR` to a folder
+with `include/` and `lib/`. In Visual Studio, set the `FFMPEG_DIR`
+environment variable to an FFmpeg shared build (with `include/`, `lib/` and
+`bin/`) before opening the solution; the build then copies the FFmpeg DLLs
+next to the executable. Other build systems need `USING_FFMPEG` and
+`USING_LIBAV` defined and the `avcodec`, `avformat`, `avutil`,
+`swresample` and `swscale` libraries linked. Videos made this way have
+to ship with the FFmpeg libraries.

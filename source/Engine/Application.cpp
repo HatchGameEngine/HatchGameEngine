@@ -1813,6 +1813,8 @@ void Application::RunFrame(int runFrames) {
 	Scene::AfterScene();
 	Metrics.AfterScene.End();
 
+	bool stepped = false;
+
 	if (DoNothing) {
 		goto DO_NOTHING;
 	}
@@ -1823,6 +1825,8 @@ void Application::RunFrame(int runFrames) {
 		Metrics.Poll.Reset();
 		Metrics.Update.Reset();
 		if (((Stepper && Step) || !Stepper) && !Application::DevMenuActivated) {
+			stepped = true;
+
 			// Poll for inputs
 			Metrics.Poll.Begin();
 			InputManager::Poll();
@@ -1856,30 +1860,7 @@ void Application::RunFrame(int runFrames) {
 		}
 	}
 
-#ifdef USING_FFMPEG
-	AudioManager::Lock();
-	Uint8 audio_buffer[0x8000]; // <-- Should be larger than AudioManager::AudioQueueMaxSize
-	int needed = 0x8000; // AudioManager::AudioQueueMaxSize;
-	for (size_t i = 0, i_sz = Scene::MediaList.size(); i < i_sz; i++) {
-		if (!Scene::MediaList[i]) {
-			continue;
-		}
-
-		MediaBag* media = Scene::MediaList[i]->AsMedia;
-		int queued = (int)AudioManager::AudioQueueSize;
-		if (queued < needed) {
-			int ready_bytes =
-				media->Player->GetAudioData(audio_buffer, needed - queued);
-			if (ready_bytes > 0) {
-				memcpy(AudioManager::AudioQueue + AudioManager::AudioQueueSize,
-					audio_buffer,
-					ready_bytes);
-				AudioManager::AudioQueueSize += ready_bytes;
-			}
-		}
-	}
-	AudioManager::Unlock();
-#endif
+	Scene::UpdateMedia(Application::DevMenuActivated || (Stepper && !stepped));
 
 	// Rendering
 	Metrics.Render.Begin();

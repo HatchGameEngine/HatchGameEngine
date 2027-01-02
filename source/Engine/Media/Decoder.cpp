@@ -35,7 +35,7 @@ void Decoder::Create(MediaSource* src,
 
 	AVCodecContext* codec_ctx = NULL;
 	AVDictionary* codec_opts = NULL;
-	AVCodec* codec = NULL;
+	const AVCodec* codec = NULL;
 	AVFormatContext* format_ctx = (AVFormatContext*)src->FormatCtx;
 	int bsizes[2] = {BUFFER_IN_SIZE, outBufferLength};
 	FreePacketCallback free_hooks[2] = {Decoder::FreeInVideoPacketFunc, freeOutFunc};
@@ -133,7 +133,6 @@ exit_3:
 	for (int i = 0; i < KIT_DEC_BUF_COUNT; i++) {
 		delete Buffer[i];
 	}
-	avcodec_close(codec_ctx);
 exit_2:
 	av_dict_free(&codec_opts);
 	avcodec_free_context(&codec_ctx);
@@ -151,7 +150,6 @@ void Decoder::Close() {
 		delete Buffer[i];
 	}
 	SDL_DestroyMutex(OutputLock);
-	avcodec_close(CodecCtx);
 	avcodec_free_context(&CodecCtx);
 }
 Decoder::~Decoder() {

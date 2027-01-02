@@ -10,9 +10,9 @@ AFILE   :=
 
 # space-separated path list for #includes
 # <system> includes
-INCLUDES := source
+INCLUDES := source/Libraries source
 # "local" includes
-INCLUDEL := source
+INCLUDEL := source/Libraries source
 
 # space-separated library name list for linking
 # libraries
@@ -22,6 +22,21 @@ FWORKS    := Cocoa CoreFoundation CoreServices Foundation OpenGL
 FWORKDIRS :=
 
 CFILES := \
+	source/Libraries/ogg/bitwise.c \
+	source/Libraries/ogg/framing.c \
+	source/Libraries/theora/lib/apiwrapper.c \
+	source/Libraries/theora/lib/bitpack.c \
+	source/Libraries/theora/lib/decapiwrapper.c \
+	source/Libraries/theora/lib/decinfo.c \
+	source/Libraries/theora/lib/decode.c \
+	source/Libraries/theora/lib/dequant.c \
+	source/Libraries/theora/lib/fragment.c \
+	source/Libraries/theora/lib/huffdec.c \
+	source/Libraries/theora/lib/idct.c \
+	source/Libraries/theora/lib/info.c \
+	source/Libraries/theora/lib/internal.c \
+	source/Libraries/theora/lib/quant.c \
+	source/Libraries/theora/lib/state.c \
 	source/Libraries/miniz.c \
 	source/Libraries/spng.c \
 	source/Libraries/stb_vorbis.c
@@ -114,6 +129,9 @@ CPPFILES := \
 	source/Engine/Media/Decoders/VideoDecoder.cpp \
 	source/Engine/Media/MediaPlayer.cpp \
 	source/Engine/Media/MediaSource.cpp \
+	source/Engine/Media/TheoraPlayer.cpp \
+	source/Engine/Media/FFmpegPlayer.cpp \
+	source/Engine/Media/VideoPlayer.cpp \
 	source/Engine/Media/Utils/MediaPlayerState.cpp \
 	source/Engine/Media/Utils/PtrBuffer.cpp \
 	source/Engine/Media/Utils/RingBuffer.cpp \
@@ -421,6 +439,9 @@ PRVHFILES := \
 	source/Engine/Scene.h \
 	source/Engine/Media/MediaSource.h \
 	source/Engine/Media/MediaPlayer.h \
+	source/Engine/Media/VideoPlayer.h \
+	source/Engine/Media/TheoraPlayer.h \
+	source/Engine/Media/FFmpegPlayer.h \
 	source/Engine/Media/Decoder.h \
 	source/Engine/Media/Includes/AVCodec.h \
 	source/Engine/Media/Includes/AVUtils.h \
