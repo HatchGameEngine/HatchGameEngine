@@ -16982,6 +16982,7 @@ VMValue Sprite_SetFrameOffsetX(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ANIMFRAME_INDEX(animationID, frameID);
 
 	sprite->Animations[animationID].Frames[frameID].OffsetX = offsetX;
+	sprite->FrameBufferDirty = true;
 
 	return NULL_VAL;
 }
@@ -17005,6 +17006,7 @@ VMValue Sprite_SetFrameOffsetY(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ANIMFRAME_INDEX(animationID, frameID);
 
 	sprite->Animations[animationID].Frames[frameID].OffsetY = offsetY;
+	sprite->FrameBufferDirty = true;
 
 	return NULL_VAL;
 }
