@@ -3348,6 +3348,15 @@ void GLRenderer::DrawSprite(ISprite* sprite,
 	float scaleH,
 	float rotation,
 	int paletteID) {
+	if (Graphics::SpriteRangeCheck(sprite, animation, frame)) {
+		return;
+	}
+
+	// Sprite.SetFrameOffsetX/Y changed a frame since its position was buffered
+	if (sprite->FrameBufferDirty) {
+		sprite->RefreshGraphicsID();
+	}
+
 	AnimFrame animframe = sprite->Animations[animation].Frames[frame];
 	Graphics::Save();
 	Graphics::Translate(x, y, 0.0f);

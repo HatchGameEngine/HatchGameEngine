@@ -15,6 +15,7 @@ public:
 	vector<Animation> Animations;
 	int ID = 0;
 	int FrameCount = 0;
+	bool FrameBufferDirty = false;
 
 	ISprite();
 	ISprite(const char* filename);
