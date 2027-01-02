@@ -863,7 +863,7 @@ void Application::GetPerformanceSnapshot() {
 			padding = 1;
 		}
 		for (int j = 0; j < padding; j++) {
-			padStr[i] = ' ';
+			padStr[j] = ' ';
 		}
 		padStr[padding] = '\0';
 
