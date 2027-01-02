@@ -68,7 +68,9 @@ VFSMountStatus VirtualFileSystem::Mount(const char* name,
 		switch (type) {
 		case VFSType::HATCH: {
 			HatchVFS* hatchVfs = new HatchVFS(flags);
-			hatchVfs->Open(stream);
+			if (!hatchVfs->Open(stream)) {
+				stream->Close();
+			}
 			vfs = hatchVfs;
 			break;
 		}
@@ -80,6 +82,7 @@ VFSMountStatus VirtualFileSystem::Mount(const char* name,
 	}
 
 	if (vfs == nullptr || !vfs->IsOpen()) {
+		delete vfs;
 		return VFSMountStatus::COULD_NOT_MOUNT;
 	}
 
@@ -131,6 +134,28 @@ bool VirtualFileSystem::LoadFile(const char* filename, Uint8** out, size_t* size
 	}
 
 	return false;
+}
+// Loads a file from every mount that has it, starting with the highest priority
+// If there's more than one filename, each mount uses the first one that it has
+std::vector<VFSFile> VirtualFileSystem::LoadAllFiles(std::vector<const char*> filenames) {
+	std::vector<VFSFile> files;
+
+	for (size_t i = 0; i < LoadedVFS.size(); i++) {
+		VFSMount& mount = LoadedVFS[i];
+		VFSProvider* vfs = mount.VFSPtr;
+
+		for (size_t f = 0; f < filenames.size(); f++) {
+			Uint8* data = nullptr;
+			size_t size = 0;
+
+			if (vfs->ReadFile(GetFilename(mount, filenames[f]), &data, &size)) {
+				files.push_back({mount.Name, data, size});
+				break;
+			}
+		}
+	}
+
+	return files;
 }
 bool VirtualFileSystem::FileExists(const char* filename) {
 	for (size_t i = 0; i < LoadedVFS.size(); i++) {

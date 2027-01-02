@@ -10,6 +10,10 @@ Multiplatform engine powering projects and making ideas into reality.
 The documentation is available at https://hatchgameengine.github.io/docs/. If you would like to contribute to it, check out the [docs](docs/) folder.
 
 ## Building
+The scripting language is in a separate repository, [hsl](https://github.com/HatchGameEngine/hsl),
+which is included as a submodule.
+Clone this repository with `git clone --recurse-submodules`, or run `git submodule update --init` if you've already cloned it.
+
 ### Microsoft Windows
 Included in `/VisualC` is a Visual Studio 2019 solution. You'll need the
 x86 version of the [Microsoft Visual C++ Redistributable for Visual

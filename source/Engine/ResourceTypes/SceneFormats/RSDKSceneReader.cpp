@@ -6,7 +6,6 @@
 #include <Engine/Error.h>
 #include <Engine/Hashing/CRC32.h>
 #include <Engine/Hashing/CombinedHash.h>
-#include <Engine/IO/Compression/ZLibStream.h>
 #include <Engine/IO/MemoryStream.h>
 #include <Engine/IO/ResourceStream.h>
 #include <Engine/Includes/HashMap.h>
@@ -29,6 +28,7 @@ bool RSDKSceneReader::Initialized = false;
 
 static char* ObjectNames = NULL;
 static char* PropertyNames = NULL;
+static std::vector<char*> NameBuffers;
 static HashMap<const char*>* ObjectHashes = NULL;
 static HashMap<const char*>* PropertyHashes = NULL;
 
@@ -143,26 +143,29 @@ void RSDKSceneReader::GameConfig_GetColors(const char* filename) {
 		gameConfigReader->Close();
 	}
 }
-void RSDKSceneReader::LoadObjectList() {
-	// Object names
-	Stream* r = ResourceStream::New("ObjectList.txt");
-	if (!r) {
-		return;
+// Reads a name list from every mount that has it, so mods can add their own names
+static std::vector<char*> ReadNameLists(const char* filename) {
+	std::vector<char*> nameLists;
+
+	std::vector<VFSFile> files = ResourceManager::GetVFS()->LoadAllFiles({filename});
+	for (size_t i = 0; i < files.size(); i++) {
+		if (files[i].Size > 0) {
+			char* names = (char*)malloc(files[i].Size + 1);
+			memcpy(names, files[i].Data, files[i].Size);
+			names[files[i].Size] = 0;
+
+			nameLists.push_back(names);
+			NameBuffers.push_back(names);
+		}
+
+		Memory::Free(files[i].Data);
 	}
 
-	size_t sz = r->Length();
-	if (sz == 0) {
-		return;
-	}
-
-	ObjectNames = (char*)malloc(sz + 1);
-	r->ReadBytes(ObjectNames, sz);
-	ObjectNames[sz] = 0;
-
-	ObjectHashes = new HashMap<const char*>(CombinedHash::EncryptData, 1024);
-
-	char* nameHead = ObjectNames;
-	char* nameStart = ObjectNames;
+	return nameLists;
+}
+static void AddObjectNames(char* names) {
+	char* nameHead = names;
+	char* nameStart = names;
 	while (*nameHead) {
 		if (*nameHead == '\r') {
 			*nameHead = 0;
@@ -188,26 +191,10 @@ void RSDKSceneReader::LoadObjectList() {
 		nameHead++;
 	}
 	ObjectHashes->Put(nameStart, nameStart);
-	HACK_PlayerNameHash = ObjectHashes->HashFunction("Player", 6);
-
-	r->Close();
 }
-void RSDKSceneReader::LoadPropertyList() {
-	// Property Names
-	Stream* r = ResourceStream::New("PropertyList.txt");
-	if (!r) {
-		return;
-	}
-
-	size_t sz = r->Length();
-	PropertyNames = (char*)malloc(sz + 1);
-	r->ReadBytes(PropertyNames, sz);
-	PropertyNames[sz] = 0;
-
-	PropertyHashes = new HashMap<const char*>(CombinedHash::EncryptData, 512);
-
-	char* nameHead = PropertyNames;
-	char* nameStart = PropertyNames;
+static void AddPropertyNames(char* names) {
+	char* nameHead = names;
+	char* nameStart = names;
 	while (*nameHead) {
 		if (*nameHead == '\r') {
 			*nameHead = 0;
@@ -223,9 +210,49 @@ void RSDKSceneReader::LoadPropertyList() {
 		nameHead++;
 	}
 	PropertyHashes->Put(nameStart, nameStart);
-	FilterHash = PropertyHashes->HashFunction(ENTITY_FILTER_PROPERTY_NAME, strlen(ENTITY_FILTER_PROPERTY_NAME));
+}
+void RSDKSceneReader::LoadObjectList() {
+	ObjectHashes = new HashMap<const char*>(CombinedHash::EncryptData, 1024);
 
-	r->Close();
+	std::vector<char*> nameLists = ReadNameLists("ObjectList.txt");
+	for (size_t i = 0; i < nameLists.size(); i++) {
+		AddObjectNames(nameLists[i]);
+	}
+
+	if (nameLists.size() > 0) {
+		ObjectNames = nameLists[0];
+	}
+
+	HACK_PlayerNameHash = ObjectHashes->HashFunction("Player", 6);
+}
+void RSDKSceneReader::LoadPropertyList() {
+	PropertyHashes = new HashMap<const char*>(CombinedHash::EncryptData, 512);
+
+	std::vector<char*> nameLists = ReadNameLists("PropertyList.txt");
+	for (size_t i = 0; i < nameLists.size(); i++) {
+		AddPropertyNames(nameLists[i]);
+	}
+
+	if (nameLists.size() > 0) {
+		PropertyNames = nameLists[0];
+	}
+
+	FilterHash = PropertyHashes->HashFunction(ENTITY_FILTER_PROPERTY_NAME, strlen(ENTITY_FILTER_PROPERTY_NAME));
+}
+// Frees the name lists, so they're read again (with the active mods' names) the next time an RSDK scene loads
+void RSDKSceneReader::UnloadNameLists() {
+	for (size_t i = 0; i < NameBuffers.size(); i++) {
+		free(NameBuffers[i]);
+	}
+	NameBuffers.clear();
+
+	delete ObjectHashes;
+	delete PropertyHashes;
+	ObjectHashes = NULL;
+	PropertyHashes = NULL;
+	ObjectNames = NULL;
+	PropertyNames = NULL;
+	RSDKSceneReader::Initialized = false;
 }
 bool RSDKSceneReader::Read(const char* filename, const char* parentFolder) {
 	Stream* r = ResourceStream::New(filename);
@@ -597,6 +624,57 @@ bool RSDKSceneReader::ReadObjectDefinition(Stream* r, Entity** objSlots, const i
 
 	return true;
 }
+static void MoveObjectListsToEnd(MemoryStream* memoryReader) {
+	int objectNameCount = memoryReader->ReadByte();
+	for (int i = 0; i < objectNameCount; i++) {
+		char* objectName = memoryReader->ReadHeaderedString();
+		ObjectList* objectList = Scene::GetStaticObjectList(objectName);
+		if (objectList) {
+			Uint32 objectNameHash = Scene::ObjectLists->HashFunction(objectName, strlen(objectName));
+			Scene::ObjectLists->Remove(objectNameHash);
+			Scene::ObjectLists->Put(objectNameHash, objectList);
+		}
+		Memory::Free(objectName);
+	}
+}
+static void SortObjectLists(const char* parentFolder) {
+	char stageConfigFilename[MAX_RESOURCE_PATH_LENGTH];
+	snprintf(stageConfigFilename, sizeof stageConfigFilename, "%sStageConfig.bin", parentFolder);
+
+	ResourceStream* stageConfigReader = ResourceStream::New(stageConfigFilename);
+	if (!stageConfigReader) {
+		return;
+	}
+
+	MemoryStream* stageReader = MemoryStream::New(stageConfigReader);
+	if (stageReader && stageReader->ReadUInt32() == RSDKSceneReader::Magic) {
+		bool useGameObjects = stageReader->ReadByte();
+		if (useGameObjects) {
+			ResourceStream* gameConfigReader = ResourceStream::New("Game/GameConfig.bin");
+			if (gameConfigReader) {
+				MemoryStream* gameReader = MemoryStream::New(gameConfigReader);
+				if (gameReader && gameReader->ReadUInt32() == RSDKSceneReader::Magic) {
+					Memory::Free(gameReader->ReadHeaderedString());
+					Memory::Free(gameReader->ReadHeaderedString());
+					Memory::Free(gameReader->ReadHeaderedString());
+					gameReader->ReadByte();
+					gameReader->ReadUInt16();
+					MoveObjectListsToEnd(gameReader);
+				}
+				if (gameReader) {
+					gameReader->Close();
+				}
+				gameConfigReader->Close();
+			}
+		}
+
+		MoveObjectListsToEnd(stageReader);
+	}
+	if (stageReader) {
+		stageReader->Close();
+	}
+	stageConfigReader->Close();
+}
 bool RSDKSceneReader::Read(Stream* r, const char* parentFolder) {
 	// Load PropertyList and ObjectList and others
 	// (use regular malloc and calloc as this is technically a hack
@@ -686,6 +764,8 @@ bool RSDKSceneReader::Read(Stream* r, const char* parentFolder) {
 	}
 
 	free(objSlots);
+
+	SortObjectLists(parentFolder);
 
 	ticks = Clock::GetTicks() - ticks;
 	Log::Print(Log::LOG_VERBOSE, "Scene Object load took %.3f milliseconds.", ticks);

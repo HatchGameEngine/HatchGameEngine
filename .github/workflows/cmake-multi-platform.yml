@@ -39,6 +39,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        submodules: true
 
     - name: Set reusable strings
       id: strings
@@ -89,6 +91,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       # github.workspace doesn't work on container workflows so we use $GITHUB_WORKSPACE instead
       - name: Set reusable strings

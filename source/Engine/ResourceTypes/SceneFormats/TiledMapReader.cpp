@@ -2,7 +2,6 @@
 
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/Diagnostics/Memory.h>
-#include <Engine/IO/Compression/ZLibStream.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
 #include <Engine/Scene.h>
 #include <Engine/Scene/SceneLayer.h>
@@ -10,6 +9,10 @@
 #include <Engine/TextFormats/XML/XMLParser.h>
 #include <Engine/Types/Entity.h>
 #include <Engine/Utilities/StringUtils.h>
+
+#ifdef USE_ZLIB
+#include <Engine/IO/Compression/ZLibStream.h>
+#endif
 
 #define TILE_FLIPX_MASK 0x80000000U
 #define TILE_FLIPY_MASK 0x40000000U
@@ -643,6 +646,7 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 			}
 
 			if (data->attributes.Exists("compression")) {
+#ifdef USE_ZLIB
 				if (XMLParser::MatchToken(
 					    data->attributes.Get("compression"), "zlib")) {
 					int* decomp_tile_buffer =
@@ -655,7 +659,9 @@ bool TiledMapReader::ParseTileLayer(XMLNode* mapLayer, LayerGroup* group) {
 
 					tile_buffer = decomp_tile_buffer;
 				}
-				else {
+				else
+#endif
+				{
 					Log::Print(Log::LOG_ERROR,
 						"Unsupported tile layer compression format!");
 					return false;

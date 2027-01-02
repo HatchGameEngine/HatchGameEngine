@@ -22,6 +22,12 @@ struct VFSMount {
 	VFSProvider* VFSPtr;
 };
 
+struct VFSFile {
+	std::string MountName;
+	Uint8* Data;
+	size_t Size;
+};
+
 class VirtualFileSystem {
 private:
 	std::deque<VFSMount> LoadedVFS;
@@ -44,6 +50,7 @@ public:
 	const char* GetFilename(VFSMount mount, const char* filename);
 
 	bool LoadFile(const char* filename, Uint8** out, size_t* size);
+	std::vector<VFSFile> LoadAllFiles(std::vector<const char*> filenames);
 	bool FileExists(const char* filename);
 
 	Stream* OpenReadStream(const char* filename);

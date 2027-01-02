@@ -16,6 +16,8 @@ LOCAL_C_INCLUDES := \
     $(SDL_PATH) \
     \
     $(HCH_PATH)/source/ \
+    $(HCH_PATH)/source/Libraries/hsl/source/ \
+    $(HCH_PATH)/source/Libraries/hsl/third_party/ \
     $(HCH_PATH)/include/ \
     \
     $(HCH_LIBS)/include/ \
@@ -27,7 +29,7 @@ LOCAL_C_INCLUDES := \
 
 # Add your application source files here...
 LOCAL_SRC_FILES := \
-    $(call rwc, $(HCH_PATH)/source/, *.cpp) \
+    $(filter-out $(HCH_PATH)/source/Libraries/hsl/source/EntryPoint.cpp, $(call rwc, $(HCH_PATH)/source/, *.cpp)) \
     $(call rwc, $(HCH_PATH)/source/, *.c) \
     \
     $(call rwc, $(HCH_LIBS)/libogg/, *.c) \

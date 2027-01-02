@@ -1,8 +1,6 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
 #include <Engine/Bytecode/TypeImpl/AnimatorImpl.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Bytecode/Types.h>
 #include <Engine/ResourceTypes/ISprite.h>
 #include <Engine/Scene.h>
@@ -12,8 +10,6 @@
 * \desc Representation of a sprite animator.<br/>\
 Every Animator function accepts either an animator object or an animator index from Animator.Create.
 */
-
-ObjClass* AnimatorImpl::Class = nullptr;
 
 static Uint32 Hash_Sprite = 0;
 static Uint32 Hash_CurrentAnimation = 0;
@@ -28,10 +24,11 @@ static Uint32 Hash_RotationStyle = 0;
 static Uint32 Hash_IsLooping = 0;
 static Uint32 Hash_Ended = 0;
 
-void AnimatorImpl::Init() {
-	Class = NewClass(CLASS_ANIMATOR);
+AnimatorImpl::AnimatorImpl(ScriptManager* manager) {
+	Manager = manager;
+	Class = Manager->NewClass(CLASS_ANIMATOR);
 	Class->NewFn = Constructor;
-	Class->Initializer = OBJECT_VAL(NewNative(VM_Initializer));
+	Class->Initializer = OBJECT_VAL(Manager->NewNative(VM_Initializer));
 
 	/***
     * \field Sprite
@@ -39,96 +36,96 @@ void AnimatorImpl::Init() {
     * \ns Animator
     * \desc The sprite index of the animator.
     */
-	Hash_Sprite = Murmur::EncryptString("Sprite");
+	Hash_Sprite = hsl::ScriptHash::EncryptString("Sprite");
 	/***
     * \field CurrentAnimation
     * \type integer
     * \ns Animator
     * \desc The current animation ID of the animator.
     */
-	Hash_CurrentAnimation = Murmur::EncryptString("CurrentAnimation");
+	Hash_CurrentAnimation = hsl::ScriptHash::EncryptString("CurrentAnimation");
 	/***
     * \field CurrentFrame
     * \type integer
     * \ns Animator
     * \desc The current frame ID of the animator.
     */
-	Hash_CurrentFrame = Murmur::EncryptString("CurrentFrame");
+	Hash_CurrentFrame = hsl::ScriptHash::EncryptString("CurrentFrame");
 	/***
     * \field PrevAnimation
     * \type integer
     * \ns Animator
     * \desc The previous animation ID of the animator.
     */
-	Hash_PrevAnimation = Murmur::EncryptString("PrevAnimation");
+	Hash_PrevAnimation = hsl::ScriptHash::EncryptString("PrevAnimation");
 	/***
     * \field AnimationSpeed
     * \type integer
     * \ns Animator
     * \desc The animation speed of the animator.
     */
-	Hash_AnimationSpeed = Murmur::EncryptString("AnimationSpeed");
+	Hash_AnimationSpeed = hsl::ScriptHash::EncryptString("AnimationSpeed");
 	/***
     * \field AnimationTimer
     * \type integer
     * \ns Animator
     * \desc The animation timer of the animator.
     */
-	Hash_AnimationTimer = Murmur::EncryptString("AnimationTimer");
+	Hash_AnimationTimer = hsl::ScriptHash::EncryptString("AnimationTimer");
 	/***
     * \field Duration
     * \type integer
     * \ns Animator
     * \desc The duration of the animator's current frame.
     */
-	Hash_Duration = Murmur::EncryptString("Duration");
+	Hash_Duration = hsl::ScriptHash::EncryptString("Duration");
 	/***
     * \field FrameCount
     * \type integer
     * \ns Animator
     * \desc The frame count of the animator's current animation.
     */
-	Hash_FrameCount = Murmur::EncryptString("FrameCount");
+	Hash_FrameCount = hsl::ScriptHash::EncryptString("FrameCount");
 	/***
     * \field LoopIndex
     * \type integer
     * \ns Animator
     * \desc The frame the animator loops back to.
     */
-	Hash_LoopIndex = Murmur::EncryptString("LoopIndex");
+	Hash_LoopIndex = hsl::ScriptHash::EncryptString("LoopIndex");
 	/***
 	* \field RotationStyle
 	* \type <ref ROTSTYLE_*>
 	* \ns Animator
 	* \desc The rotation style of the animator's current animation.
 	*/
-	Hash_RotationStyle = Murmur::EncryptString("RotationStyle");
+	Hash_RotationStyle = hsl::ScriptHash::EncryptString("RotationStyle");
 	/***
 	* \field IsLooping
 	* \type boolean
 	* \ns Animator
 	* \desc Whether the animation should loop.
 	*/
-	Hash_IsLooping = Murmur::EncryptString("IsLooping");
+	Hash_IsLooping = hsl::ScriptHash::EncryptString("IsLooping");
 	/***
 	* \field Ended
 	* \type boolean
 	* \ns Animator
 	* \desc Whether the animation has finished playing.
 	*/
-	Hash_Ended = Murmur::EncryptString("Ended");
+	Hash_Ended = hsl::ScriptHash::EncryptString("Ended");
 
-	TypeImpl::RegisterClass(Class);
-	TypeImpl::ExposeClass(Class);
+	RegisterClass();
+	ExposeClass();
 }
 
-#define GET_ARG(argIndex, argFunction) (StandardLibrary::argFunction(args, argIndex, threadID))
+#define GET_ARG(argIndex, argFunction) (ScriptTypes::argFunction(args, argIndex, thread))
 
-Obj* AnimatorImpl::Constructor() {
-	return (Obj*)New(new Animator());
+Obj* AnimatorImpl::Constructor(VMThread* thread) {
+	return (Obj*)GetScriptManager(thread)->ImplAnimator->New(new Animator());
 }
 ObjAnimator* AnimatorImpl::New(Animator* animator) {
-	ObjAnimator* objAnimator = (ObjAnimator*)NewNativeInstance(sizeof(ObjAnimator));
+	ObjAnimator* objAnimator = (ObjAnimator*)Manager->NewNativeInstance(sizeof(ObjAnimator));
 	Memory::Track(objAnimator, "NewAnimator");
 	objAnimator->Object.Class = Class;
 	objAnimator->InstanceObj.PropertyGet = VM_PropertyGet;
@@ -154,8 +151,8 @@ void AnimatorImpl::Dispose(Obj* object) {
  * \paramOpt frameID (integer): Which frame to use.
  * \ns Animator
  */
-VMValue AnimatorImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckAtLeastArgCount(argCount, 1);
+VMValue AnimatorImpl::VM_Initializer(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_AT_LEAST_ARGCOUNT(1);
 
 	ObjAnimator* objAnimator = AS_ANIMATOR(args[0]);
 	int spriteIndex = argCount >= 2 ? GET_ARG(1, GetInteger) : -1;
@@ -178,7 +175,7 @@ VMValue AnimatorImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadI
 		return true; \
 	}
 
-bool AnimatorImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, Uint32 threadID) {
+bool AnimatorImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMThread* thread) {
 	Animator* animator = ((ObjAnimator*)object)->AnimatorPtr;
 	if (animator == nullptr) {
 		return false;
@@ -204,12 +201,12 @@ bool AnimatorImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, Uin
 
 #define SET_FIELD(name) \
 	if (hash == Hash_##name) { \
-		if (ScriptManager::DoIntegerConversion(value, threadID)) \
+		if (thread->DoIntegerConversion(value, hash)) \
 			animator->name = AS_INTEGER(value); \
 		return true; \
 	}
 
-bool AnimatorImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint32 threadID) {
+bool AnimatorImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, VMThread* thread) {
 	Animator* animator = ((ObjAnimator*)object)->AnimatorPtr;
 	if (animator == nullptr) {
 		return false;

@@ -13,6 +13,10 @@ private:
 	static SceneListCategory* NewCategory(std::string name);
 	static SceneListEntry ParseEntry(XMLNode* node, size_t id);
 	static void FillAttributesHashMap(XMLAttributes* attr, HashMap<char*>* map);
+#ifdef ENABLE_MODS
+	static int MoveCategory(int categoryID, int index);
+	static int MoveEntry(int categoryID, int entryID, int index);
+#endif
 
 public:
 	static vector<SceneListCategory> Categories;
@@ -39,6 +43,9 @@ public:
 	static bool HasEntryProperty(int categoryID, int entryID, char* property);
 	static bool HasCategoryProperty(int categoryID, char* property);
 	static bool Load(XMLNode* node);
+#ifdef ENABLE_MODS
+	static void LoadMod(XMLNode* node, const char* modName);
+#endif
 };
 
 #endif /* ENGINE_SCENE_SCENEINFO_H */

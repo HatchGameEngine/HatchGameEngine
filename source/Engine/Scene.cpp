@@ -13,7 +13,6 @@
 #include <Engine/Hashing/CombinedHash.h>
 #include <Engine/Hashing/FNV1A.h>
 #include <Engine/Hashing/MD5.h>
-#include <Engine/IO/Compression/ZLibStream.h>
 #include <Engine/IO/FileStream.h>
 #include <Engine/IO/MemoryStream.h>
 #include <Engine/IO/ResourceStream.h>
@@ -169,13 +168,13 @@ void ObjectList_CallLoads(Uint32 key, ObjectList* list) {
 		return;
 	}
 
-	ScriptManager::CallGlobalFunction(list->LoadFunctionName.c_str());
+	Application::GlobalScriptManager->CallGlobalFunction(list->LoadFunctionName.c_str());
 }
 void ObjectList_CallUpdateFunction(ObjectList* list, const char* functionName) {
 	if (list->Activity == ACTIVE_ALWAYS ||
 		(list->Activity == ACTIVE_NORMAL && !Scene::Paused) ||
 		(list->Activity == ACTIVE_PAUSED && Scene::Paused)) {
-		ScriptManager::CallGlobalFunction(functionName);
+		Application::GlobalScriptManager->CallGlobalFunction(functionName);
 	}
 }
 void ObjectList_CallGlobalUpdates(Uint32, ObjectList* list) {
@@ -796,7 +795,7 @@ void Scene::Update() {
 	Scene::OnScreenObjects->Clear();
 
 	// Call Scene.UpdateStart
-	ScriptManager::CallStaticClassFunction("Scene", "UpdateStart");
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateStart");
 
 	// Call global updates
 	if (Scene::ObjectLists) {
@@ -804,7 +803,7 @@ void Scene::Update() {
 	}
 
 	// Call Scene.UpdateEarly
-	ScriptManager::CallStaticClassFunction("Scene", "UpdateEarly");
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateEarly");
 
     // Early Update and populate AllObjects
 	for (Entity *ent = Scene::ObjectFirst, *next; ent; ent = next) {
@@ -821,7 +820,7 @@ void Scene::Update() {
 	}
 
 	// Call Scene.Update
-	ScriptManager::CallStaticClassFunction("Scene", "Update");
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "Update");
 
 	// Update objects
 	for (Entity *ent = Scene::ObjectFirst, *next; ent; ent = next) {
@@ -834,7 +833,7 @@ void Scene::Update() {
 	}
 
 	// Call Scene.UpdateLate
-	ScriptManager::CallStaticClassFunction("Scene", "UpdateLate");
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateLate");
 
 	// Late Update
 	for (Entity *ent = Scene::ObjectFirst, *next; ent; ent = next) {
@@ -843,7 +842,7 @@ void Scene::Update() {
 	}
 
 	// Call Scene.UpdateFinish
-	ScriptManager::CallStaticClassFunction("Scene", "UpdateFinish");
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateFinish");
 }
 void Scene::FixedUpdate() {
 	// Clear AllObjects
@@ -853,10 +852,10 @@ void Scene::FixedUpdate() {
 
 	// Call Scene.FixedUpdateStart
 	if (!Application::UseFixedTimestep) {
-		ScriptManager::CallStaticClassFunction("Scene", "FixedUpdateStart");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdateStart");
 	}
 	else {
-		ScriptManager::CallStaticClassFunction("Scene", "UpdateStart");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateStart");
 	}
 
 	// Animate tiles
@@ -871,10 +870,10 @@ void Scene::FixedUpdate() {
 
 	// Call Scene.FixedUpdateEarly
 	if (!Application::UseFixedTimestep) {
-		ScriptManager::CallStaticClassFunction("Scene", "FixedUpdateEarly");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdateEarly");
 	}
 	else {
-		ScriptManager::CallStaticClassFunction("Scene", "UpdateEarly");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateEarly");
 	}
 
     // Early Update and populate AllObjects
@@ -893,10 +892,10 @@ void Scene::FixedUpdate() {
 
 	// Call Scene.FixedUpdate
 	if (!Application::UseFixedTimestep) {
-		ScriptManager::CallStaticClassFunction("Scene", "FixedUpdate");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdate");
 	}
 	else {
-		ScriptManager::CallStaticClassFunction("Scene", "Update");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "Update");
 	}
 
 	// Update objects
@@ -911,10 +910,10 @@ void Scene::FixedUpdate() {
 
 	// Call Scene.FixedUpdateLate
 	if (!Application::UseFixedTimestep) {
-		ScriptManager::CallStaticClassFunction("Scene", "FixedUpdateLate");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdateLate");
 	}
 	else {
-		ScriptManager::CallStaticClassFunction("Scene", "UpdateLate");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateLate");
 	}
 
 	// Late Update
@@ -938,10 +937,10 @@ void Scene::FixedUpdate() {
 
 	// Call Scene.FixedUpdateFinish
 	if (!Application::UseFixedTimestep) {
-		ScriptManager::CallStaticClassFunction("Scene", "FixedUpdateFinish");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "FixedUpdateFinish");
 	}
 	else {
-		ScriptManager::CallStaticClassFunction("Scene", "UpdateFinish");
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "UpdateFinish");
 	}
 }
 void Scene::RunTileAnimations() {
@@ -1161,13 +1160,13 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 	// RenderEarly
 	PERF_START(ObjectRenderEarlyTime);
 	// Call Scene.RenderStart
-	ScriptManager::CallStaticClassFunction("Scene", "RenderStart");
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderStart");
 	for (int l = 0; l < Scene::PriorityPerLayer; l++) {
 		Scene::CurrentDrawGroup = l;
 
 		// Call Scene.RenderEarlyDrawGroupStart
 		args[0] = INTEGER_VAL(Scene::CurrentDrawGroup);
-		ScriptManager::CallStaticClassFunction("Scene", "RenderEarlyDrawGroupStart", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderEarlyDrawGroupStart", args);
 
 		if (!DEV_NoObjectRender) {
 			drawGroupList = PriorityLists[l];
@@ -1185,7 +1184,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 		}
 
 		// Call Scene.RenderEarlyDrawGroupFinish
-		ScriptManager::CallStaticClassFunction("Scene", "RenderEarlyDrawGroupFinish", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderEarlyDrawGroupFinish", args);
 	}
 	PERF_END(ObjectRenderEarlyTime);
 
@@ -1202,7 +1201,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 
 		// Call Scene.RenderDrawGroupStart
 		args[0] = INTEGER_VAL(Scene::CurrentDrawGroup);
-		ScriptManager::CallStaticClassFunction("Scene", "RenderDrawGroupStart", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderDrawGroupStart", args);
 
 		if (DEV_NoObjectRender) {
 			goto DEV_NoTilesCheck;
@@ -1418,7 +1417,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 
 	finish_tile_render:
 		// Call Scene.RenderDrawGroupFinish
-		ScriptManager::CallStaticClassFunction("Scene", "RenderDrawGroupFinish", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderDrawGroupFinish", args);
 	}
 	if (viewPerf) {
 		viewPerf->ObjectRenderTime = objectTimeTotal;
@@ -1431,7 +1430,7 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 
 		// Call Scene.RenderLateDrawGroupStart
 		args[0] = INTEGER_VAL(Scene::CurrentDrawGroup);
-		ScriptManager::CallStaticClassFunction("Scene", "RenderLateDrawGroupStart", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderLateDrawGroupStart", args);
 
 		if (!DEV_NoObjectRender) {
 			drawGroupList = PriorityLists[l];
@@ -1449,10 +1448,10 @@ void Scene::RenderView(int viewIndex, bool doPerf) {
 		}
 
 		// Call Scene.RenderLateDrawGroupFinish
-		ScriptManager::CallStaticClassFunction("Scene", "RenderLateDrawGroupFinish", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderLateDrawGroupFinish", args);
 	}
 	// Call Scene.RenderFinish
-	ScriptManager::CallStaticClassFunction("Scene", "RenderFinish");
+	Application::GlobalScriptManager->CallStaticClassFunction("Scene", "RenderFinish");
 
 	DrawDebugHitboxes();
 	DrawDebugSensors();
@@ -1736,20 +1735,20 @@ void Scene::Render() {
 }
 
 void Scene::AfterScene() {
-	ScriptManager::ResetStack();
-	ScriptManager::RequestGarbageCollection();
+	Application::GlobalScriptManager->ResetStack();
+	Application::GlobalScriptManager->RequestGarbageCollection(true);
 
 	bool& doRestart = Scene::DoRestart;
 
 	if (Scene::NextScene[0]) {
 		// Call Scene.OnChange
 		std::vector<VMValue> args;
-		if (ScriptManager::Lock()) {
-			args.push_back(OBJECT_VAL(CopyString(Scene::NextScene)));
+		if (Application::GlobalScriptManager->Lock()) {
+			args.push_back(OBJECT_VAL(Application::GlobalScriptManager->CopyString(Scene::NextScene)));
 		}
-		ScriptManager::CallStaticClassFunction("Scene", "OnChange", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "OnChange", args);
 
-		ScriptManager::ForceGarbageCollection();
+		Application::GlobalScriptManager->ForceGarbageCollection(true);
 
 		Scene::LoadScene(Scene::NextScene);
 		Scene::NextScene[0] = '\0';
@@ -2048,18 +2047,18 @@ void Scene::Restart() {
 void Scene::FinishLoad() {
 	// Call Scene.OnLoad or Scene.OnRestart
 	std::vector<VMValue> args;
-	if (Scene::CurrentScene[0] && ScriptManager::Lock()) {
-		args.push_back(OBJECT_VAL(CopyString(Scene::CurrentScene)));
+	if (Scene::CurrentScene[0] && Application::GlobalScriptManager->Lock()) {
+		args.push_back(OBJECT_VAL(Application::GlobalScriptManager->CopyString(Scene::CurrentScene)));
 	}
 	else {
 		args.push_back(NULL_VAL);
 	}
 
 	if (Scene::Loaded) {
-		ScriptManager::CallStaticClassFunction("Scene", "OnRestart", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "OnRestart", args);
 	}
 	else {
-		ScriptManager::CallStaticClassFunction("Scene", "OnLoad", args);
+		Application::GlobalScriptManager->CallStaticClassFunction("Scene", "OnLoad", args);
 	}
 
 	// Run "OnSceneLoad" or "OnSceneRestart" on all objects
@@ -2075,8 +2074,8 @@ void Scene::FinishLoad() {
 	Scene::Loaded = true;
 	Scene::Initializing = false;
 
-	ScriptManager::ResetStack();
-	ScriptManager::RequestGarbageCollection();
+	Application::GlobalScriptManager->ResetStack();
+	Application::GlobalScriptManager->RequestGarbageCollection(true);
 
 	Application::FirstFrame = true;
 }
@@ -2203,8 +2202,8 @@ void Scene::LoadScene(const char* sceneFilename) {
 	Scene::Unload();
 
 	// Force garbage collect
-	ScriptManager::ResetStack();
-	ScriptManager::ForceGarbageCollection();
+	Application::GlobalScriptManager->ResetStack();
+	Application::GlobalScriptManager->ForceGarbageCollection(true);
 
 #if 0
     MemoryPools::RunGC(MemoryPools::MEMPOOL_HASHMAP);
@@ -2380,7 +2379,7 @@ void Scene::ProcessSceneTimer() {
 //      - Call it, and return the entity
 //    - else, return nullptr
 Entity* Scene::SpawnObject(ObjectList* list, float x, float y) {
-	Entity* entity = list->Spawn();
+	Entity* entity = list->Spawn(Application::GlobalScriptManager);
 	if (!entity) {
 		char error[128];
 		snprintf(error,
@@ -2431,14 +2430,16 @@ Entity* Scene::TrySpawnObject(const char* objectName, float x, float y) {
 
 ObjectList* Scene::NewObjectList(const char* objectName) {
 #ifdef SCRIPTABLE_ENTITY
+	ScriptManager* manager = Application::GlobalScriptManager;
+
 	// Load the bytecode for this class if it exists
-	if (ScriptManager::ClassExists(objectName) && !ScriptManager::IsClassLoaded(objectName)) {
-		ScriptManager::LoadObjectClass(objectName);
+	if (manager->ClassExists(objectName) && !manager->IsClassLoaded(objectName)) {
+		manager->LoadObjectClass(&manager->Threads[0], objectName);
 	}
 
 	// The above must have loaded the given scripted class if there is one.
 	// If there is still no class, then it doesn't exist natively or script-side.
-	if (!ScriptManager::GetClass(objectName)) {
+	if (!manager->GetObjectClass(objectName)) {
 		return nullptr;
 	}
 #endif
@@ -2457,7 +2458,8 @@ ObjectList* Scene::NewObjectList(const char* objectName) {
 	return objectList;
 }
 void Scene::AddStaticClass() {
-	if (StaticObject != nullptr || !ScriptManager::ClassExists("Static")) {
+	ScriptManager* manager = Application::GlobalScriptManager;
+	if (StaticObject != nullptr || !manager->ClassExists("Static")) {
 		return;
 	}
 
@@ -2466,7 +2468,7 @@ void Scene::AddStaticClass() {
 		return;
 	}
 
-	Entity* obj = StaticObjectList->Spawn();
+	Entity* obj = StaticObjectList->Spawn(manager);
 	if (obj) {
 		obj->X = 0.0f;
 		obj->Y = 0.0f;
@@ -2475,14 +2477,14 @@ void Scene::AddStaticClass() {
 		obj->List = StaticObjectList;
 		obj->Persistence = Persistence_GAME;
 
-		ScriptManager::Globals->Put("global", OBJECT_VAL(((ScriptEntity*)obj)->Instance));
+		manager->Globals->Put("global", OBJECT_VAL(((ScriptEntity*)obj)->Instance));
 	}
 
 	StaticObject = obj;
 }
 void Scene::CallGameStart() {
-	ObjClass* klass = ScriptManager::GetGlobalClass("Application");
-	if (ScriptManager::CallStaticClassFunction(klass, "OnGameStart")) {
+	ObjClass* klass = Application::GlobalScriptManager->GetGlobalClass("Application");
+	if (Application::GlobalScriptManager->CallStaticClassFunction(klass, "OnGameStart")) {
 		return;
 	}
 
@@ -2506,7 +2508,7 @@ ObjectList* Scene::GetObjectList(const char* objectName, bool callListLoadFuncti
 		Scene::ObjectLists->Put(objectNameHash, objectList);
 
 		if (callListLoadFunction) {
-			ScriptManager::CallGlobalFunction(objectList->LoadFunctionName.c_str());
+			Application::GlobalScriptManager->CallGlobalFunction(objectList->LoadFunctionName.c_str());
 		}
 	}
 

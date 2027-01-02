@@ -1,6 +1,8 @@
 #ifndef ENGINE_PLATFORMS_CAPABILITY_H
 #define ENGINE_PLATFORMS_CAPABILITY_H
 
+#include <Engine/Diagnostics/Memory.h>
+
 class Capability {
 public:
 	Capability() { Type = TYPE_NULL; }

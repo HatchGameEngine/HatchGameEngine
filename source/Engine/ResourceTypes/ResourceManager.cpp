@@ -7,6 +7,7 @@
 #include <Engine/Filesystem/File.h>
 #include <Engine/Filesystem/VFS/VirtualFileSystem.h>
 #include <Engine/IO/FileStream.h>
+#include <Engine/ResourceTypes/ModLoader.h>
 
 #define RESOURCES_VFS_NAME "main"
 
@@ -198,6 +199,10 @@ bool ResourceManager::Init(const char* dataFilePath, bool useResourcesFolder) {
 		Log::Print(Log::LOG_WARN, "Resources directory is empty.", RESOURCES_DIR_PATH);
 	}
 
+#ifdef ENABLE_MODS
+	ModLoader::Init();
+#endif
+
 	return true;
 }
 bool ResourceManager::Mount(const char* name,
@@ -268,6 +273,10 @@ bool ResourceManager::ResourceExists(const char* filename) {
 	return false;
 }
 void ResourceManager::Dispose() {
+#ifdef ENABLE_MODS
+	ModLoader::Dispose();
+#endif
+
 	delete vfs;
 	vfs = nullptr;
 	mainResource = nullptr;

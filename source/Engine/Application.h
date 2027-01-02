@@ -27,6 +27,8 @@
 
 #define DEFAULT_SAVES_DIR "saves"
 
+class ScriptManager;
+
 class Application {
 private:
 	static char GameIdentifier[256];
@@ -61,6 +63,7 @@ private:
 	static void EndGame();
 	static void UnloadGame();
 	static void Restart(bool keepScene);
+	static void StopAudioAndRumble();
 	static void LoadVideoSettings();
 	static void LoadAudioSettings();
 	static void LoadKeyBinds();
@@ -85,6 +88,8 @@ private:
 	static int HandleAppEvents(void* data, SDL_Event* event);
 	static bool IsResourcesBrowserAvailable();
 	static void DrawDevString(const char* string, int x, int y, int align, bool isSelected);
+	static float MeasureDevString(const char* string);
+	static std::string FitDevString(std::string string, float maxWidth);
 	static void OpenDevMenu();
 	static void CloseDevMenu();
 	static void SetBlendColor(int color);
@@ -112,6 +117,9 @@ private:
 	static void DevMenu_SettingsMenu();
 	static void DevMenu_VideoMenu();
 	static void DevMenu_AudioMenu();
+#ifdef ENABLE_MODS
+	static void DevMenu_ModsMenu();
+#endif
 
 public:
 	static vector<std::string> CmdLineArgs;
@@ -153,10 +161,12 @@ public:
 	static int MasterVolume;
 	static int MusicVolume;
 	static int SoundVolume;
+	static ScriptManager* GlobalScriptManager;
 	static bool DevMode;
 	static bool DevConvertModels;
 	static bool AllowCmdLineSceneLoad;
 	static bool DisableDefaultActions;
+	static bool EngineMenuEnabled;
 
 	static bool DevMenuActivated;
 	static DeveloperMenu DevMenu;
@@ -171,6 +181,9 @@ public:
 	static std::string GetCmdLineOption(size_t index);
 	static void ParseCommandLineArgs();
 	static size_t ProcessCommandLineOption(std::string arg, size_t i);
+#ifdef HSL_COMPILER
+	static void InitScriptCompiler();
+#endif
 	static void InitScripting();
 	static void SetTargetFrameRate(int targetFPS);
 	static bool IsPC();
