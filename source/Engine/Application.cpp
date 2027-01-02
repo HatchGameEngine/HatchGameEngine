@@ -2916,7 +2916,7 @@ void Application::InitSettings() {
 	Application::Settings->SetBool("display", "borderless", false);
 	Application::Settings->SetInteger("display", "defaultMonitor", 0);
 	Application::Settings->SetBool("display", "retina", false);
-	Application::Settings->SetInteger("display", "multisample", 0);
+	Application::Settings->SetInteger("graphics", "multisample", 0);
 	Application::Settings->SetInteger("display", "frameSkip", DEFAULT_MAX_FRAMESKIP);
 
 #ifdef DEVELOPER_MODE
