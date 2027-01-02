@@ -16274,7 +16274,7 @@ VMValue Sound_IsChannelFree(int argCount, VMValue* args, VMThread* thread) {
  * \return boolean Returns a boolean value.
  * \ns Sound
  */
-VMValue Sound_IsChannelPlaying(int argCount, VMValue* args, Uint32 threadID) {
+VMValue Sound_IsChannelPlaying(int argCount, VMValue* args, VMThread* thread) {
 	CHECK_ARGCOUNT(2);
 	int channel = GET_ARG(0, GetInteger);
 	ISound* audio = GET_ARG(1, GetSound);
