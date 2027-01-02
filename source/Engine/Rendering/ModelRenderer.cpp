@@ -457,12 +457,13 @@ void ModelRenderer::DrawModel(IModel* model, Uint16 animation, Uint32 frame) {
 	}
 
 	if (!model->UseVertexAnimation) {
+		// A given armature (Draw3D.ModelSkinned) was already posed by Model.PoseArmature, so only the base armature is animated here
 		if (ArmaturePtr == nullptr) {
 			ArmaturePtr = model->BaseArmature;
-		}
 
-		if (numAnims > 0) {
-			model->Animate(ArmaturePtr, model->Animations[animation], frame);
+			if (numAnims > 0) {
+				model->Animate(ArmaturePtr, model->Animations[animation], frame);
+			}
 		}
 	}
 
