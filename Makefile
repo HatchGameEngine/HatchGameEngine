@@ -10,9 +10,9 @@ AFILE   :=
 
 # space-separated path list for #includes
 # <system> includes
-INCLUDES := source
+INCLUDES := source source/Libraries/hsl/source source/Libraries/hsl/third_party
 # "local" includes
-INCLUDEL := source
+INCLUDEL := source source/Libraries/hsl/source source/Libraries/hsl/third_party
 
 # space-separated library name list for linking
 # libraries
@@ -29,32 +29,16 @@ CPPFILES := \
 	source/Engine/Application.cpp \
 	source/Engine/Audio/AudioManager.cpp \
 	source/Engine/Audio/AudioPlayback.cpp \
-	source/Engine/Bytecode/Bytecode.cpp \
-	source/Engine/Bytecode/BytecodeDebugger.cpp \
-	source/Engine/Bytecode/Compiler.cpp \
-	source/Engine/Bytecode/GarbageCollector.cpp \
 	source/Engine/Bytecode/ScriptEntity.cpp \
 	source/Engine/Bytecode/ScriptManager.cpp \
 	source/Engine/Bytecode/SourceFileMap.cpp \
 	source/Engine/Bytecode/StandardLibrary.cpp \
 	source/Engine/Bytecode/TypeImpl/AnimatorImpl.cpp \
-	source/Engine/Bytecode/TypeImpl/ArrayImpl.cpp \
 	source/Engine/Bytecode/TypeImpl/EntityImpl.cpp \
 	source/Engine/Bytecode/TypeImpl/FontImpl.cpp \
-	source/Engine/Bytecode/TypeImpl/FunctionImpl.cpp \
-	source/Engine/Bytecode/TypeImpl/InstanceImpl.cpp \
-	source/Engine/Bytecode/TypeImpl/MapImpl.cpp \
 	source/Engine/Bytecode/TypeImpl/MaterialImpl.cpp \
 	source/Engine/Bytecode/TypeImpl/ShaderImpl.cpp \
-	source/Engine/Bytecode/TypeImpl/StreamImpl.cpp \
-	source/Engine/Bytecode/TypeImpl/StringImpl.cpp \
 	source/Engine/Bytecode/TypeImpl/TextureImpl.cpp \
-	source/Engine/Bytecode/TypeImpl/TypeImpl.cpp \
-	source/Engine/Bytecode/Types.cpp \
-	source/Engine/Bytecode/Value.cpp \
-	source/Engine/Bytecode/ValuePrinter.cpp \
-	source/Engine/Bytecode/VMThread.cpp \
-	source/Engine/Bytecode/VMThreadDebugger.cpp \
 	source/Engine/Data/DefaultFonts.cpp \
 	source/Engine/Diagnostics/Clock.cpp \
 	source/Engine/Diagnostics/Log.cpp \
@@ -96,7 +80,6 @@ CPPFILES := \
 	source/Engine/IO/NetworkStream.cpp \
 	source/Engine/IO/ResourceStream.cpp \
 	source/Engine/IO/SDLStream.cpp \
-	source/Engine/IO/Serializer.cpp \
 	source/Engine/IO/StandardIOStream.cpp \
 	source/Engine/IO/Stream.cpp \
 	source/Engine/IO/TextStream.cpp \
@@ -150,6 +133,7 @@ CPPFILES := \
 	source/Engine/ResourceTypes/ModelFormats/Importer.cpp \
 	source/Engine/ResourceTypes/ModelFormats/MD3Model.cpp \
 	source/Engine/ResourceTypes/ModelFormats/RSDKModel.cpp \
+	source/Engine/ResourceTypes/ModLoader.cpp \
 	source/Engine/ResourceTypes/ResourceManager.cpp \
 	source/Engine/ResourceTypes/SceneFormats/HatchSceneReader.cpp \
 	source/Engine/ResourceTypes/SceneFormats/RSDKSceneReader.cpp \
@@ -171,16 +155,69 @@ CPPFILES := \
 	source/Engine/Types/ObjectList.cpp \
 	source/Engine/Types/ObjectRegistry.cpp \
 	source/Engine/Types/Property.cpp \
+	source/Engine/Types/PropertyMap.cpp \
 	source/Engine/Types/Tileset.cpp \
 	source/Engine/Utilities/ColorUtils.cpp \
-	source/Engine/Utilities/PrintBuffer.cpp \
 	source/Engine/Utilities/Screenshot.cpp \
 	source/Engine/Utilities/StringUtils.cpp \
 	source/Libraries/Clipper2/clipper.engine.cpp \
 	source/Libraries/Clipper2/clipper.offset.cpp \
 	source/Libraries/Clipper2/clipper.rectclip.cpp \
-	source/Libraries/linenoise-ng/linenoise.cpp \
-	source/Libraries/linenoise-ng/wcwidth.cpp \
+	source/Libraries/hsl/source/Hashing/CRC32.cpp \
+	source/Libraries/hsl/source/Hashing/MD5.cpp \
+	source/Libraries/hsl/source/Hashing/Murmur.cpp \
+	source/Libraries/hsl/source/HSL/API/API.cpp \
+	source/Libraries/hsl/source/HSL/API/Array.cpp \
+	source/Libraries/hsl/source/HSL/API/Call.cpp \
+	source/Libraries/hsl/source/HSL/API/Callable.cpp \
+	source/Libraries/hsl/source/HSL/API/Class.cpp \
+	source/Libraries/hsl/source/HSL/API/Compiler.cpp \
+	source/Libraries/hsl/source/HSL/API/Context.cpp \
+	source/Libraries/hsl/source/HSL/API/Global.cpp \
+	source/Libraries/hsl/source/HSL/API/Instance.cpp \
+	source/Libraries/hsl/source/HSL/API/Module.cpp \
+	source/Libraries/hsl/source/HSL/API/Native.cpp \
+	source/Libraries/hsl/source/HSL/API/Object.cpp \
+	source/Libraries/hsl/source/HSL/API/Script.cpp \
+	source/Libraries/hsl/source/HSL/API/Stack.cpp \
+	source/Libraries/hsl/source/HSL/API/Thread.cpp \
+	source/Libraries/hsl/source/HSL/API/Value.cpp \
+	source/Libraries/hsl/source/HSL/Bytecode.cpp \
+	source/Libraries/hsl/source/HSL/BytecodeDebugger.cpp \
+	source/Libraries/hsl/source/HSL/Compiler.cpp \
+	source/Libraries/hsl/source/HSL/GarbageCollector.cpp \
+	source/Libraries/hsl/source/HSL/HSL.cpp \
+	source/Libraries/hsl/source/HSL/ScriptHash.cpp \
+	source/Libraries/hsl/source/HSL/ScriptManager.cpp \
+	source/Libraries/hsl/source/HSL/ScriptREPL.cpp \
+	source/Libraries/hsl/source/HSL/Serializer.cpp \
+	source/Libraries/hsl/source/HSL/StandardLibrary/File.cpp \
+	source/Libraries/hsl/source/HSL/StandardLibrary/Number.cpp \
+	source/Libraries/hsl/source/HSL/StandardLibrary/Serializer.cpp \
+	source/Libraries/hsl/source/HSL/StandardLibrary/StandardLibrary.cpp \
+	source/Libraries/hsl/source/HSL/TypeImpl/ArrayImpl.cpp \
+	source/Libraries/hsl/source/HSL/TypeImpl/FunctionImpl.cpp \
+	source/Libraries/hsl/source/HSL/TypeImpl/InstanceImpl.cpp \
+	source/Libraries/hsl/source/HSL/TypeImpl/MapImpl.cpp \
+	source/Libraries/hsl/source/HSL/TypeImpl/NativeFunctionImpl.cpp \
+	source/Libraries/hsl/source/HSL/TypeImpl/StreamImpl.cpp \
+	source/Libraries/hsl/source/HSL/TypeImpl/StringImpl.cpp \
+	source/Libraries/hsl/source/HSL/TypeImpl/TypeImpl.cpp \
+	source/Libraries/hsl/source/HSL/Types.cpp \
+	source/Libraries/hsl/source/HSL/Value.cpp \
+	source/Libraries/hsl/source/HSL/ValuePrinter.cpp \
+	source/Libraries/hsl/source/HSL/VMThread.cpp \
+	source/Libraries/hsl/source/HSL/VMThreadDebugger.cpp \
+	source/Libraries/hsl/source/IO/FileStream.cpp \
+	source/Libraries/hsl/source/IO/MemoryStream.cpp \
+	source/Libraries/hsl/source/IO/Stream.cpp \
+	source/Libraries/hsl/source/IO/TerminalInput.cpp \
+	source/Libraries/hsl/source/Main.cpp \
+	source/Libraries/hsl/source/Utilities/Clock.cpp \
+	source/Libraries/hsl/source/Utilities/Log.cpp \
+	source/Libraries/hsl/source/Utilities/Memory.cpp \
+	source/Libraries/hsl/source/Utilities/PrintBuffer.cpp \
+	source/Libraries/hsl/source/Utilities/StringUtils.cpp \
 	source/Libraries/poly2tri/common/shapes.cpp \
 	source/Libraries/poly2tri/sweep/advancing_front.cpp \
 	source/Libraries/poly2tri/sweep/cdt.cpp \
@@ -213,7 +250,6 @@ PRVHFILES := \
 	source/Libraries/stb_image.h \
 	source/Libraries/miniz.h \
 	source/Libraries/stb_truetype.h \
-	source/Libraries/linenoise-ng/linenoise.h \
 	source/Libraries/poly2tri/poly2tri.h \
 	source/Libraries/poly2tri/common/utils.h \
 	source/Libraries/poly2tri/common/dll_symbol.h \
@@ -253,7 +289,6 @@ PRVHFILES := \
 	source/Engine/IO/ResourceStream.h \
 	source/Engine/IO/NetworkStream.h \
 	source/Engine/IO/StandardIOStream.h \
-	source/Engine/IO/Serializer.h \
 	source/Engine/IO/SDLStream.h \
 	source/Engine/IO/VirtualFileStream.h \
 	source/Engine/IO/FileStream.h \
@@ -301,6 +336,7 @@ PRVHFILES := \
 	source/Engine/ResourceTypes/ImageFormats/JPEG.h \
 	source/Engine/ResourceTypes/ImageFormats/ImageFormat.h \
 	source/Engine/ResourceTypes/Font.h \
+	source/Engine/ResourceTypes/ModLoader.h \
 	source/Engine/ResourceTypes/ResourceManager.h \
 	source/Engine/ResourceTypes/Image.h \
 	source/Engine/ResourceTypes/ModelFormats/RSDKModel.h \
@@ -312,8 +348,6 @@ PRVHFILES := \
 	source/Engine/Hashing/FNV1A.h \
 	source/Engine/Hashing/CombinedHash.h \
 	source/Engine/Hashing/CRC32.h \
-	source/Engine/Exceptions/ScriptException.h \
-	source/Engine/Exceptions/CompilerErrorException.h \
 	source/Engine/Math/Matrix4x4.h \
 	source/Engine/Math/Ease.h \
 	source/Engine/Math/VectorTypes.h \
@@ -328,7 +362,6 @@ PRVHFILES := \
 	source/Engine/Utilities/Screenshot.h \
 	source/Engine/Utilities/StringUtils.h \
 	source/Engine/Utilities/ColorUtils.h \
-	source/Engine/Utilities/PrintBuffer.h \
 	source/Engine/Audio/AudioManager.h \
 	source/Engine/Audio/AudioIncludes.h \
 	source/Engine/Audio/AudioChannel.h \
@@ -341,33 +374,17 @@ PRVHFILES := \
 	source/Engine/Diagnostics/PerformanceTypes.h \
 	source/Engine/Diagnostics/Clock.h \
 	source/Engine/Diagnostics/PerformanceMeasure.h \
-	source/Engine/Bytecode/BytecodeDebugger.h \
-	source/Engine/Bytecode/Compiler.h \
 	source/Engine/Bytecode/Types.h \
 	source/Engine/Bytecode/StandardLibrary.h \
-	source/Engine/Bytecode/GarbageCollector.h \
 	source/Engine/Bytecode/SourceFileMap.h \
 	source/Engine/Bytecode/ScriptEntity.h \
-	source/Engine/Bytecode/Value.h \
-	source/Engine/Bytecode/TypeImpl/StringImpl.h \
 	source/Engine/Bytecode/TypeImpl/ShaderImpl.h \
 	source/Engine/Bytecode/TypeImpl/MaterialImpl.h \
 	source/Engine/Bytecode/TypeImpl/AnimatorImpl.h \
-	source/Engine/Bytecode/TypeImpl/InstanceImpl.h \
 	source/Engine/Bytecode/TypeImpl/TextureImpl.h \
 	source/Engine/Bytecode/TypeImpl/FontImpl.h \
-	source/Engine/Bytecode/TypeImpl/FunctionImpl.h \
-	source/Engine/Bytecode/TypeImpl/MapImpl.h \
 	source/Engine/Bytecode/TypeImpl/EntityImpl.h \
-	source/Engine/Bytecode/TypeImpl/ArrayImpl.h \
-	source/Engine/Bytecode/TypeImpl/StreamImpl.h \
-	source/Engine/Bytecode/TypeImpl/TypeImpl.h \
-	source/Engine/Bytecode/VMThread.h \
-	source/Engine/Bytecode/VMThreadDebugger.h \
-	source/Engine/Bytecode/Bytecode.h \
-	source/Engine/Bytecode/ValuePrinter.h \
 	source/Engine/Bytecode/ScriptManager.h \
-	source/Engine/Bytecode/CompilerEnums.h \
 	source/Engine/Rendering/TextureReference.h \
 	source/Engine/Rendering/Shader.h \
 	source/Engine/Rendering/Metal/MetalFuncs.h \
@@ -437,8 +454,17 @@ PRVHFILES := \
 DEFINES := \
 	_THREAD_SAFE \
 	GL_SILENCE_DEPRECATION \
+	HSL_LIBRARY \
+	HSL_STANDALONE_RUNNER \
+	HSL_VM \
+	HSL_COMPILER \
+	HSL_STDLIB \
 	MACOSX \
 	TARGET_NAME=\"$(PROJECT)\" \
+	ENABLE_MODS \
+	USE_CLOCK \
+	USE_MEMORY_CACHE \
+	USE_ZLIB \
 	USING_ASSIMP \
 	USING_OPENGL
 

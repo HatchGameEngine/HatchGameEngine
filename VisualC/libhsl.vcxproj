@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>16.0</VCProjectVersion>
+    <ProjectGuid>{7B0B4C0E-3C57-4E0B-9D8F-5F2E6C1A9D41}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <IntDir>$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IncludePath>$(SolutionDir)..\source\Libraries\hsl\source;$(SolutionDir)..\source\Libraries\hsl\third_party;$(IncludePath)</IncludePath>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <ClCompile>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <PreprocessorDefinitions>WIN32;TARGET_NAME="libhsl";DEVELOPER_MODE;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;HSL_STANDALONE_RUNNER;NO_SCRIPT_COMPILING;USE_CLOCK;VM_DEBUG;DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WarningLevel>Level3</WarningLevel>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <ClCompile>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <PreprocessorDefinitions>WIN32;TARGET_NAME="libhsl";DEVELOPER_MODE;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;HSL_STANDALONE_RUNNER;NO_SCRIPT_COMPILING;USE_CLOCK;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WarningLevel>Level3</WarningLevel>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <PreprocessorDefinitions>WIN32;TARGET_NAME="libhsl";DEVELOPER_MODE;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;HSL_STANDALONE_RUNNER;NO_SCRIPT_COMPILING;USE_CLOCK;VM_DEBUG;DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WarningLevel>Level3</WarningLevel>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <PreprocessorDefinitions>WIN32;TARGET_NAME="libhsl";DEVELOPER_MODE;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;HSL_STANDALONE_RUNNER;NO_SCRIPT_COMPILING;USE_CLOCK;NDEBUG;USING_VM_FUNCPTRS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WarningLevel>Level3</WarningLevel>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\source\Libraries\hsl\source\Hashing\CRC32.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\Hashing\MD5.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\Hashing\Murmur.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\API.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Array.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Call.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Callable.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Class.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Compiler.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Context.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Global.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Instance.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Module.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Native.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Object.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Script.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Stack.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Thread.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\API\Value.cpp">
+      <ObjectFileName>$(IntDir)API\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\Bytecode.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\BytecodeDebugger.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\Compiler.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\GarbageCollector.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\HSL.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptHash.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptManager.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\ScriptREPL.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\Serializer.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\File.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\Number.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\Serializer.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\StandardLibrary.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\ArrayImpl.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\FunctionImpl.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\InstanceImpl.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\MapImpl.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\NativeFunctionImpl.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\StreamImpl.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\StringImpl.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\TypeImpl\TypeImpl.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\Types.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\Value.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\ValuePrinter.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\VMThread.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\HSL\VMThreadDebugger.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\IO\FileStream.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\IO\MemoryStream.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\IO\Stream.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\IO\TerminalInput.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\Main.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\Utilities\Clock.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\Utilities\Log.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\Utilities\Memory.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\Utilities\PrintBuffer.cpp" />
+    <ClCompile Include="..\source\Libraries\hsl\source\Utilities\StringUtils.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\source\Libraries\hsl\source\Hashing\CRC32.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Hashing\MD5.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Hashing\Murmur.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\API.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\API\libhsl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Bytecode.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\BytecodeDebugger.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Compiler.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\CompilerSettings.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Exceptions\CompilerErrorException.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Exceptions\ScriptException.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Exceptions\ScriptREPLException.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\GarbageCollector.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\HashMap.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\HSL.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\OrderedHashMap.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\ScriptHash.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\ScriptManager.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\ScriptREPL.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\File.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\Number.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\StandardLibrary\StandardLibrary.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Token.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\TypeImpl\ArrayImpl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\TypeImpl\FunctionImpl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\TypeImpl\InstanceImpl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\TypeImpl\MapImpl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\TypeImpl\NativeFunctionImpl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\TypeImpl\StreamImpl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\TypeImpl\StringImpl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\TypeImpl\TypeImpl.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Types.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Value.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\ValuePrinter.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\Version.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\VMThread.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\HSL\VMThreadDebugger.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Includes\Endian.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Includes\Types.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\IO\FileStream.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\IO\MemoryStream.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\IO\Stream.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\IO\TerminalInput.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Main.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Utilities\Clock.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Utilities\Log.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Utilities\Memory.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Utilities\PrintBuffer.h" />
+    <ClInclude Include="..\source\Libraries\hsl\source\Utilities\StringUtils.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

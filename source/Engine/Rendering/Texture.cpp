@@ -1,3 +1,4 @@
+#include <Engine/Application.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Diagnostics/Memory.h>
 #include <Engine/Graphics.h>
@@ -909,7 +910,10 @@ void Texture::Dispose() {
 	Memory::Free(Pixels);
 	Memory::Free(DriverPixelData);
 
-	ScriptManager::RegistryRemove(this);
+	// Textures can outlive the script manager
+	if (Application::GlobalScriptManager) {
+		Application::GlobalScriptManager->RegistryRemove(this);
+	}
 
 	PaletteColors = nullptr;
 	Pixels = nullptr;

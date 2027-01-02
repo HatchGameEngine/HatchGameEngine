@@ -1,150 +1,28 @@
-#include <Engine/Bytecode/Bytecode.h>
-#include <Engine/Bytecode/GarbageCollector.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/SourceFileMap.h>
 #include <Engine/Bytecode/StandardLibrary.h>
-#include <Engine/Bytecode/TypeImpl/ArrayImpl.h>
-#include <Engine/Bytecode/TypeImpl/EntityImpl.h>
-#include <Engine/Bytecode/TypeImpl/FunctionImpl.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
-#include <Engine/Bytecode/TypeImpl/MapImpl.h>
-#include <Engine/Bytecode/TypeImpl/StringImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
-#include <Engine/Bytecode/Value.h>
-#include <Engine/Bytecode/ValuePrinter.h>
+#include <Engine/Application.h>
+#include <Engine/Audio/AudioManager.h>
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/Hashing/CombinedHash.h>
-#include <Engine/Hashing/FNV1A.h>
+#include <Engine/Includes/StandardSDL2.h>
+#include <Engine/IO/ResourceStream.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
-#include <Engine/TextFormats/XML/XMLParser.h>
+#include <Engine/Scene.h>
 
-#include <Engine/Bytecode/Compiler.h>
-
-bool ScriptManager::LoadAllClasses = false;
-#ifdef VM_DEBUG
-bool ScriptManager::BreakpointsEnabled = false;
-#endif
-
-VMThread ScriptManager::Threads[8];
-Uint32 ScriptManager::ThreadCount = 1;
-
-HashMap<VMValue>* ScriptManager::Globals = NULL;
-HashMap<VMValue>* ScriptManager::Constants = NULL;
-ankerl::unordered_dense::map<std::string_view, ObjString*>* ScriptManager::Strings = NULL;
-
-vector<ObjModule*> ScriptManager::ModuleList;
-vector<ObjModule*> ScriptManager::TempModuleList;
-
-HashMap<BytecodeContainer>* ScriptManager::Sources = NULL;
-HashMap<ObjClass*>* ScriptManager::Classes = NULL;
-HashMap<ObjModule*>* ScriptManager::Modules = NULL;
-HashMap<char*>* ScriptManager::Tokens = NULL;
-vector<ObjNamespace*> ScriptManager::AllNamespaces;
-vector<ObjClass*> ScriptManager::ClassImplList;
-
-std::unordered_map<void*, Obj*> ScriptManager::Registry;
-std::unordered_map<Obj*, void*> ScriptManager::UserdataMap;
-
-SDL_mutex* ScriptManager::GlobalLock = NULL;
-
-#ifdef VM_DEBUG
-static HashMap<SourceFile*>* SourceFiles = nullptr;
-#endif
-
-// #define DEBUG_STRESS_GC
-
-void ScriptManager::RequestGarbageCollection() {
-#ifndef DEBUG_STRESS_GC
-	if (GarbageCollector::GarbageSize > GarbageCollector::NextGC)
-#endif
-	{
-		size_t startSize = GarbageCollector::GarbageSize;
-
-		ForceGarbageCollection();
-
-		// startSize = GarbageCollector::GarbageSize -
-		// startSize;
-		Log::Print(Log::LOG_INFO,
-			"%04X: Freed garbage from %u to %u (%d), next GC at %d",
-			Scene::Frame,
-			(Uint32)startSize,
-			(Uint32)GarbageCollector::GarbageSize,
-			GarbageCollector::GarbageSize - startSize,
-			GarbageCollector::NextGC);
-	}
-}
-void ScriptManager::ForceGarbageCollection() {
-	if (ScriptManager::Lock()) {
-		if (ScriptManager::ThreadCount > 1) {
-			ScriptManager::Unlock();
-			return;
-		}
-
-		GarbageCollector::Collect();
-
-		ScriptManager::Unlock();
-	}
-}
-
-void ScriptManager::ResetStack() {
-	Threads[0].ResetStack();
-}
+#include <HSL/GarbageCollector.h>
+#include <HSL/TypeImpl/TypeImpl.h>
 
 // #region Life Cycle
-void ScriptManager::Init() {
-	if (Globals == NULL) {
-		Globals = new HashMap<VMValue>(NULL, 8);
-	}
-	if (Constants == NULL) {
-		Constants = new HashMap<VMValue>(NULL, 8);
-	}
-	if (Strings == NULL) {
-		Strings = new ankerl::unordered_dense::map<std::string_view, ObjString*>();
-	}
-	if (Sources == NULL) {
-		Sources = new HashMap<BytecodeContainer>(NULL, 8);
-	}
-	if (Classes == NULL) {
-		Classes = new HashMap<ObjClass*>(NULL, 8);
-	}
-	if (Modules == NULL) {
-		Modules = new HashMap<ObjModule*>(NULL, 8);
-	}
-	if (Tokens == NULL) {
-		Tokens = new HashMap<char*>(NULL, 64);
-	}
-
-	memset(VMThread::InstructionIgnoreMap, 0, sizeof(VMThread::InstructionIgnoreMap));
-
-	GlobalLock = SDL_CreateMutex();
-
-#ifdef VM_DEBUG
-	int branchLimit = GetBranchLimit();
-	SourceFiles = new HashMap<SourceFile*>(NULL, 8);
-#endif
-
-	for (Uint32 i = 0; i < sizeof(Threads) / sizeof(VMThread); i++) {
-		memset(&Threads[i].Stack, 0, sizeof(Threads[i].Stack));
-		memset(&Threads[i].RegisterValue, 0, sizeof(Threads[i].RegisterValue));
-		memset(&Threads[i].Frames, 0, sizeof(Threads[i].Frames));
-		memset(&Threads[i].Name, 0, sizeof(Threads[i].Name));
-
-		Threads[i].FrameCount = 0;
-		Threads[i].ReturnFrame = 0;
-
-		Threads[i].ID = i;
-		Threads[i].StackTop = Threads[i].Stack;
-
-#ifdef VM_DEBUG
-		Threads[i].DebugInfo = false;
-		Threads[i].AttachedDebuggerCount = 0;
-		Threads[i].CurrentBreakpointIndex = 0;
-		Threads[i].BranchLimit = branchLimit;
-#endif
-	}
-	ThreadCount = 1;
+ScriptManager::ScriptManager() {
+	ImplAnimator = new AnimatorImpl(this);
+	ImplFont = new FontImpl(this);
+	ImplEntity = new EntityImpl(this);
+	ImplMaterial = new MaterialImpl(this);
+	ImplShader = new ShaderImpl(this);
+	ImplTexture = new TextureImpl(this);
 
 #if defined(DEVELOPER_MODE) && defined(VM_DEBUG)
 #if defined(WIN32) || defined(LINUX) || defined(MACOSX)
@@ -152,177 +30,78 @@ void ScriptManager::Init() {
 #endif
 	Application::Settings->GetBool("dev", "enableScriptBreakpoints", &BreakpointsEnabled);
 #endif
+}
+ScriptManager::~ScriptManager() {
+	Registry.clear();
+	UserdataMap.clear();
+
+	// This has to be done here because it uses functions that are overridden by this class
+	Clear();
+
+	if (ImplAnimator) {
+		delete ImplAnimator;
+		ImplAnimator = nullptr;
+	}
+	if (ImplFont) {
+		delete ImplFont;
+		ImplFont = nullptr;
+	}
+	if (ImplEntity) {
+		delete ImplEntity;
+		ImplEntity = nullptr;
+	}
+	if (ImplMaterial) {
+		delete ImplMaterial;
+		ImplMaterial = nullptr;
+	}
+	if (ImplShader) {
+		delete ImplShader;
+		ImplShader = nullptr;
+	}
+	if (ImplTexture) {
+		delete ImplTexture;
+		ImplTexture = nullptr;
+	}
+}
+void ScriptManager::Init() {
+	hsl::ScriptManager::Init();
 
 	ScriptEntity::Init();
 
-	TypeImpl::Init();
+	StandardLibrary::Init();
 }
-#ifdef VM_DEBUG
-Uint32 ScriptManager::GetBranchLimit() {
-	int branchLimit = 0;
-
-	if (Application::Settings->GetInteger("dev", "branchLimit", &branchLimit) == true) {
-		if (branchLimit < 0) {
-			branchLimit = 0;
-		}
-	}
-	else {
-		bool useBranchLimit = false;
-		if (Application::Settings->GetBool("dev", "branchLimit", &useBranchLimit) &&
-			useBranchLimit == true) {
-			branchLimit = DEFAULT_BRANCH_LIMIT;
-		}
-	}
-
-	return (Uint32)branchLimit;
-}
-#endif
 void ScriptManager::Dispose() {
-	if (Globals) {
-		Globals->Clear();
-		delete Globals;
-		Globals = nullptr;
+	hsl::ScriptManager::Dispose();
+}
+bool ScriptManager::ShouldLogGarbageCollection() {
+	return true;
+}
+void ScriptManager::LogGarbageCollection(size_t startSize) {
+	Log::Print(Log::LOG_INFO,
+		"%04X: Freed garbage from %u to %u (%d), next GC at %d",
+		Scene::Frame,
+		(Uint32)startSize,
+		(Uint32)GC->GarbageSize,
+		(int)(GC->GarbageSize - startSize),
+		(int)GC->NextGC);
+}
+void ScriptManager::MarkRoots(hsl::GarbageCollector* gc) {
+	// Mark objects
+	for (Entity* ent = Scene::ObjectFirst; ent; ent = ent->NextSceneEntity) {
+		ScriptEntity* scriptEntity = (ScriptEntity*)ent;
+		gc->GrayObject(scriptEntity->Instance);
 	}
 
-	if (Constants) {
-		Constants->Clear();
-		delete Constants;
-		Constants = nullptr;
-	}
-
-	if (Strings) {
-		delete Strings;
-		Strings = nullptr;
-	}
-
-	Registry.clear();
-	UserdataMap.clear();
-	ClassImplList.clear();
-	AllNamespaces.clear();
-	ModuleList.clear();
-	TempModuleList.clear();
-
-	if (ThreadCount) {
-#ifdef VM_DEBUG
-		for (Uint32 i = 0; i < ThreadCount; i++) {
-			Threads[i].DisposeBreakpoints();
-		}
-#endif
-
-		Threads[0].FrameCount = 0;
-		Threads[0].ResetStack();
-	}
-	ThreadCount = 0;
-
-	ForceGarbageCollection();
-
-	if (Sources) {
-		Sources->WithAll([](Uint32, BytecodeContainer bytecode) -> void {
-			Memory::Free(bytecode.Data);
-		});
-		Sources->Clear();
-		delete Sources;
-		Sources = NULL;
-	}
-	if (Classes) {
-		Classes->Clear();
-		delete Classes;
-		Classes = NULL;
-	}
-	if (Modules) {
-		Modules->Clear();
-		delete Modules;
-		Modules = NULL;
-	}
-	if (Tokens) {
-		Tokens->WithAll([](Uint32, char* token) -> void {
-			Memory::Free(token);
-		});
-		Tokens->Clear();
-		delete Tokens;
-		Tokens = NULL;
-	}
-
-#ifdef VM_DEBUG
-	if (SourceFiles) {
-		SourceFiles->WithAll([](Uint32, SourceFile* sourceFile) -> void {
-			Memory::Free(sourceFile->Text);
-			delete sourceFile;
-		});
-		SourceFiles->Clear();
-		delete SourceFiles;
-		SourceFiles = NULL;
-	}
-#endif
-
-	if (GlobalLock) {
-		SDL_DestroyMutex(GlobalLock);
-		GlobalLock = NULL;
+	// Mark model materials
+	for (size_t i = 0; i < Material::List.size(); i++) {
+		gc->GrayObject(Material::List[i]->Object);
 	}
 }
-void ScriptManager::FreeFunction(Obj* object) {
-	ObjFunction* function = (ObjFunction*)object;
-
-	Memory::Free(function->Name);
-
-	function->Chunk.Free();
-}
-void ScriptManager::FreeModule(Obj* object) {
-	ObjModule* module = (ObjModule*)object;
-
-	for (size_t i = 0; i < module->Functions->size(); i++) {
-		FreeFunction((Obj*)(*module->Functions)[i]);
+void ScriptManager::MarkEntity(hsl::GarbageCollector* gc, Obj* object) {
+	ObjEntity* entity = (ObjEntity*)object;
+	if (entity->EntityPtr) {
+		((ScriptEntity*)entity->EntityPtr)->MarkForGarbageCollection();
 	}
-
-	Memory::Free(module->SourceFilename);
-
-	delete module->Functions;
-	delete module->Locals;
-}
-void ScriptManager::FreeClass(Obj* object) {
-	ObjClass* klass = (ObjClass*)object;
-
-	Memory::Free(klass->Name);
-
-	delete klass->Methods;
-	delete klass->Fields;
-}
-void ScriptManager::FreeEnumeration(Obj* object) {
-	ObjEnum* enumeration = (ObjEnum*)object;
-
-	Memory::Free(enumeration->Name);
-
-	delete enumeration->Fields;
-}
-void ScriptManager::FreeNamespace(Obj* object) {
-	ObjNamespace* ns = (ObjNamespace*)object;
-
-	Memory::Free(ns->Name);
-
-	delete ns->Fields;
-}
-void ScriptManager::FreeBoundMethod(Obj* object) {
-	ObjBoundMethod* boundMethod = (ObjBoundMethod*)object;
-
-	Memory::Free(boundMethod->Arguments);
-}
-void ScriptManager::RemoveTemporaryModules() {
-	for (size_t i = 0; i < TempModuleList.size(); i++) {
-		ObjModule* module = TempModuleList[i];
-
-#ifdef VM_DEBUG
-		for (Uint32 j = 0; j < ThreadCount; j++) {
-			Threads[j].RemoveBreakpointsForModule(module);
-		}
-#endif
-
-		auto it = std::find(ModuleList.begin(), ModuleList.end(), module);
-		if (it != ModuleList.end()) {
-			ModuleList.erase(it);
-		}
-	}
-
-	TempModuleList.clear();
 }
 // #endregion
 
@@ -367,311 +146,284 @@ void ScriptManager::RegistryRemove(Obj* obj) {
 		UserdataMap.erase(obj);
 	}
 }
+void ScriptManager::OnDestroyObject(Obj* object) {
+	RegistryRemove(object);
+}
 // #endregion
 
-// #region ValueFuncs
-bool ScriptManager::DoIntegerConversion(VMValue& value, Uint32 threadID) {
-	VMValue result = Value::CastAsInteger(value);
-	if (IS_NULL(result)) {
-		// Conversion failed
-		ScriptManager::Threads[threadID].ThrowRuntimeError(false,
-			"Expected value to be of type %s; value was of type %s.",
-			GetTypeString(VAL_INTEGER),
-			GetValueTypeString(value));
-		return false;
-	}
-	value = result;
-	return true;
+// #region Errors and Debugging
+void ScriptManager::Print(const char* text) {
+	Log::Print(Log::LOG_INFO, "%s", text);
 }
-bool ScriptManager::DoDecimalConversion(VMValue& value, Uint32 threadID) {
-	VMValue result = Value::CastAsDecimal(value);
-	if (IS_NULL(result)) {
-		// Conversion failed
-		ScriptManager::Threads[threadID].ThrowRuntimeError(false,
-			"Expected value to be of type %s; value was of type %s.",
-			GetTypeString(VAL_DECIMAL),
-			GetValueTypeString(value));
-		return false;
-	}
-	value = result;
-	return true;
-}
-bool ScriptManager::DoIntegerConversion(VMValue& value, Uint32 hash, Uint32 threadID) {
-	VMValue result = Value::CastAsInteger(value);
-	if (IS_NULL(result)) {
-		// Conversion failed
-		VMThread* thread = &ScriptManager::Threads[threadID];
-		const char* name = thread->GetVariableOrMethodName(hash);
-		thread->ThrowRuntimeError(false,
-			"Expected %s to be assigned a value of type %s; value was of type %s.",
-			name,
-			GetTypeString(VAL_INTEGER),
-			GetValueTypeString(value));
-		return false;
-	}
-	value = result;
-	return true;
-}
-bool ScriptManager::DoDecimalConversion(VMValue& value, Uint32 hash, Uint32 threadID) {
-	VMValue result = Value::CastAsDecimal(value);
-	if (IS_NULL(result)) {
-		// Conversion failed
-		VMThread* thread = &ScriptManager::Threads[threadID];
-		const char* name = thread->GetVariableOrMethodName(hash);
-		thread->ThrowRuntimeError(false,
-			"Expected %s to be assigned a value of type %s; value was of type %s.",
-			name,
-			GetTypeString(VAL_DECIMAL),
-			GetValueTypeString(value));
-		return false;
-	}
-	value = result;
-	return true;
-}
+hsl_ErrorResponse ScriptManager::HandleRuntimeError(VMThread* thread, hsl_Result error, const char* text) {
+	bool isBranchLimit = error == HSL_HIT_BRANCH_LIMIT;
 
-void ScriptManager::DestroyObject(Obj* object) {
-	switch (object->Type) {
-	case OBJ_STRING:
-		StringImpl::Dispose(object);
-		break;
-	case OBJ_ARRAY:
-		ArrayImpl::Dispose(object);
-		break;
-	case OBJ_MAP:
-		MapImpl::Dispose(object);
-		break;
-	case OBJ_MODULE:
-		FreeModule(object);
-		break;
-	case OBJ_CLASS:
-		FreeClass(object);
-		break;
-	case OBJ_NAMESPACE:
-		FreeNamespace(object);
-		break;
-	case OBJ_ENUM:
-		FreeEnumeration(object);
-		break;
-	case OBJ_BOUND_METHOD:
-		FreeBoundMethod(object);
-		break;
-	case OBJ_INSTANCE:
-	case OBJ_NATIVE_INSTANCE:
-	case OBJ_ENTITY: {
-		ObjInstance* instance = (ObjInstance*)object;
-		if (instance->Destructor != nullptr) {
-			instance->Destructor(object);
-		}
-		break;
+	Log::Print(isBranchLimit ? Log::LOG_WARN : Log::LOG_ERROR, "%s", text);
+
+	if (thread->InREPL()) {
+		return HSL_ERROR_RES_CONTINUE;
 	}
+
+	if (error != HSL_SCRIPT_ERROR) {
+		thread->PrintStack();
+
+		if (thread->InstructionIgnoreMap[isBranchLimit ? 1 : 0]) {
+			return isBranchLimit ? HSL_ERROR_RES_EXIT : HSL_ERROR_RES_CONTINUE;
+		}
+	}
+
+	const SDL_MessageBoxButtonData buttonsError[] = {
+		{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "Exit Game"},
+		{0, 2, "Ignore All"},
+		{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Continue"},
+	};
+	const SDL_MessageBoxButtonData buttonsFatal[] = {
+		{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "Exit Game"},
+	};
+	const SDL_MessageBoxButtonData buttonsScriptError[] = {
+		{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "Exit Game"},
+		{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Continue"},
+	};
+	const SDL_MessageBoxButtonData buttonsBranchLimit[] = {
+		{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "Exit Game"},
+		{0, 2, "Ignore All"},
+		{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Exit Frame"},
+	};
+
+	SDL_MessageBoxData messageBoxData = {SDL_MESSAGEBOX_ERROR,
+		nullptr,
+		"Script Error",
+		text,
+		(int)SDL_arraysize(buttonsError),
+		buttonsError,
+		nullptr};
+
+	int defaultButton = 2;
+
+	switch (error) {
+	case HSL_FATAL_ERROR:
+		messageBoxData.numbuttons = (int)SDL_arraysize(buttonsFatal);
+		messageBoxData.buttons = buttonsFatal;
+		break;
+	case HSL_SCRIPT_ERROR:
+		messageBoxData.numbuttons = (int)SDL_arraysize(buttonsScriptError);
+		messageBoxData.buttons = buttonsScriptError;
+		defaultButton = 0;
+		break;
+	case HSL_HIT_BRANCH_LIMIT:
+		messageBoxData.title = "VM Debug";
+		messageBoxData.numbuttons = (int)SDL_arraysize(buttonsBranchLimit);
+		messageBoxData.buttons = buttonsBranchLimit;
+		defaultButton = 0;
+		break;
 	default:
 		break;
 	}
 
-	ScriptManager::RegistryRemove(object);
+	int buttonClicked;
+	if (SDL_ShowMessageBox(&messageBoxData, &buttonClicked) < 0) {
+		buttonClicked = defaultButton;
+	}
 
-	FREE_OBJ(object);
+	switch (buttonClicked) {
+	// Exit Game
+	case 1:
+		Application::Cleanup();
+		exit(-1);
+		// NOTE: This is for later, this doesn't actually execute.
+		return HSL_ERROR_RES_EXIT;
+	// Ignore All
+	case 2:
+		thread->InstructionIgnoreMap[isBranchLimit ? 1 : 0] = true;
+		break;
+	}
+
+	// For the branch limit, this exits the frame
+	return isBranchLimit ? HSL_ERROR_RES_EXIT : HSL_ERROR_RES_CONTINUE;
+}
+void ScriptManager::OnImportFailure(VMThread* thread, const char* scriptName) {
+	Log::Print(Log::LOG_ERROR, "Could not import \"%s\"!", scriptName);
+}
+#ifdef VM_DEBUG
+void ScriptManager::OnBreakpointEnter(VMThread* thread) {
+	WasInterrupted = AudioManager::Interrupted;
+	if (!WasInterrupted) {
+		AudioManager::SetInterrupted(true);
+	}
+}
+void ScriptManager::OnBreakpointExit(VMThread* thread) {
+	if (!WasInterrupted) {
+		AudioManager::SetInterrupted(false);
+	}
+}
+Uint32 ScriptManager::GetBranchLimit() {
+	int branchLimit = 0;
+
+	if (Application::Settings->GetInteger("dev", "branchLimit", &branchLimit) == true) {
+		if (branchLimit < 0) {
+			branchLimit = 0;
+		}
+	}
+	else {
+		bool useBranchLimit = false;
+		if (Application::Settings->GetBool("dev", "branchLimit", &useBranchLimit) &&
+			useBranchLimit == true) {
+			branchLimit = DEFAULT_BRANCH_LIMIT;
+		}
+	}
+
+	return (Uint32)branchLimit;
+}
+char* ScriptManager::ReadSourceFile(const char* sourceFilename) {
+	if (!File::Exists(sourceFilename)) {
+		return nullptr;
+	}
+
+	Stream* stream = File::Open(sourceFilename, File::READ_ACCESS);
+	if (!stream) {
+		return nullptr;
+	}
+
+	size_t size = stream->Length();
+	char* text = (char*)Memory::Calloc(size + 1, sizeof(char));
+	stream->ReadBytes(text, size);
+	stream->Close();
+
+	return text;
+}
+#endif
+// #endregion
+
+// #region With Iteration
+bool ScriptManager::IterateWith(VMThread* thread, int state, VMValue receiver, WithIter* it, VMValue* newReceiver) {
+	switch (state) {
+	case WITH_STATE_INIT:
+		return StartWithIterator(thread, receiver, it, newReceiver);
+	case WITH_STATE_ITERATE:
+		return AdvanceWithIterator(it, newReceiver);
+	default:
+		return false;
+	}
+}
+bool ScriptManager::StartWithIterator(VMThread* thread, VMValue receiver, WithIter* it, VMValue* newReceiver) {
+	if (IS_NULL(receiver)) {
+		return false;
+	}
+
+	if (!IS_STRING(receiver)) {
+		thread->ThrowRuntimeError("Not a valid value for 'with'!");
+		return false;
+	}
+
+	// iterate through objectlist
+	char* objectNameChar = AS_CSTRING(receiver);
+	ObjectList* objectList = NULL;
+	ObjectRegistry* registry = NULL;
+	if (Scene::ObjectRegistries->Exists(objectNameChar)) {
+		registry = Scene::ObjectRegistries->Get(objectNameChar);
+	}
+	else if (Scene::ObjectLists->Exists(objectNameChar)) {
+		objectList = Scene::ObjectLists->Get(objectNameChar);
+	}
+
+	ScriptEntity* objectStart = NULL;
+
+	// If in list,
+	if (objectList) {
+		for (Entity* ent = objectList->EntityFirst; ent; ent = ent->NextEntityInList) {
+			if (ent->Active && ent->Interactable) {
+				objectStart = (ScriptEntity*)ent;
+				break;
+			}
+		}
+
+		if (objectStart) {
+			it->entity = objectStart;
+			it->entityNext = objectStart->NextEntityInList;
+		}
+	}
+	// Otherwise in registry,
+	else if (registry) {
+		int count = registry->Count();
+		for (int o = 0; o < count; o++) {
+			Entity* ent = registry->GetNth(o);
+			if (ent && ent->Active && ent->Interactable) {
+				objectStart = (ScriptEntity*)ent;
+				it->index = o;
+				it->registry = registry;
+				break;
+			}
+		}
+	}
+
+	if (!objectStart) {
+		return false;
+	}
+
+	*newReceiver = OBJECT_VAL(objectStart->Instance);
+
+	return true;
+}
+bool ScriptManager::AdvanceWithIterator(WithIter* it, VMValue* newReceiver) {
+	// If in list,
+	if (it->entity) {
+		for (Entity* ent = (Entity*)it->entityNext; ent; ent = ent->NextEntityInList) {
+			if (ent->Active && ent->Interactable) {
+				it->entity = ent;
+				it->entityNext = ent->NextEntityInList;
+
+				*newReceiver = OBJECT_VAL(((ScriptEntity*)ent)->Instance);
+				return true;
+			}
+		}
+	}
+	// Otherwise in registry,
+	else if (it->registry) {
+		ObjectRegistry* registry = (ObjectRegistry*)it->registry;
+		if (++it->index < registry->Count()) {
+			ScriptEntity* object = (ScriptEntity*)registry->GetNth(it->index);
+
+			*newReceiver = OBJECT_VAL(object->Instance);
+			return true;
+		}
+	}
+
+	return false;
 }
 // #endregion
 
 // #region GlobalFuncs
-bool ScriptManager::Lock() {
-	if (ScriptManager::ThreadCount == 1) {
-		return true;
-	}
-
-	return SDL_LockMutex(GlobalLock) == 0;
-}
-void ScriptManager::Unlock() {
-	if (ScriptManager::ThreadCount > 1) {
-		SDL_UnlockMutex(GlobalLock);
-	}
-}
-
-void ScriptManager::DefineMethod(VMThread* thread, ObjFunction* function, Uint32 hash) {
-	VMValue methodValue = OBJECT_VAL(function);
-
-	ObjClass* klass = AS_CLASS(thread->Peek(0));
-	klass->Methods->Put(hash, methodValue);
-
-	if (hash == klass->Hash) {
-		klass->Initializer = methodValue;
-	}
-
-	function->Class = klass;
-
-	thread->Pop();
-}
-void ScriptManager::DefineNative(ObjClass* klass, const char* name, NativeFn function) {
-	if (function == NULL || klass == NULL || name == NULL) {
-		return;
-	}
-
-	klass->Methods->Put(name, OBJECT_VAL(NewNative(function)));
-}
-void ScriptManager::GlobalLinkInteger(ObjClass* klass, const char* name, int* value) {
-	if (name == NULL) {
-		return;
-	}
-
-	if (klass == NULL) {
-		Globals->Put(name, INTEGER_LINK_VAL(value));
-	}
-	else {
-		klass->Methods->Put(name, INTEGER_LINK_VAL(value));
-	}
-}
-void ScriptManager::GlobalLinkDecimal(ObjClass* klass, const char* name, float* value) {
-	if (name == NULL) {
-		return;
-	}
-
-	if (klass == NULL) {
-		Globals->Put(name, DECIMAL_LINK_VAL(value));
-	}
-	else {
-		klass->Methods->Put(name, DECIMAL_LINK_VAL(value));
-	}
-}
-void ScriptManager::GlobalConstInteger(ObjClass* klass, const char* name, int value) {
-	if (name == NULL) {
-		return;
-	}
-	if (klass == NULL) {
-		Constants->Put(name, INTEGER_VAL(value));
-	}
-	else {
-		klass->Methods->Put(name, INTEGER_VAL(value));
-	}
-}
-void ScriptManager::GlobalConstDecimal(ObjClass* klass, const char* name, float value) {
-	if (name == NULL) {
-		return;
-	}
-	if (klass == NULL) {
-		Constants->Put(name, DECIMAL_VAL(value));
-	}
-	else {
-		klass->Methods->Put(name, DECIMAL_VAL(value));
-	}
-}
-bool ScriptManager::GetClassMethod(ObjClass* klass, Uint32 hash, VMValue* callable) {
-	while (klass != nullptr) {
-		// Look for a field in the class which may shadow a method.
-		if (klass->Fields->GetIfExists(hash, callable)) {
-			return true;
-		}
-
-		// There is no field with that name, so look for methods.
-		if (klass->Methods->GetIfExists(hash, callable)) {
-			return true;
-		}
-
-		// Otherwise, walk up the inheritance chain until we find the method.
-		klass = klass->Parent;
-	}
-
-	return false;
-}
-bool ScriptManager::GetClassMethod(Obj* object, ObjClass* klass, Uint32 hash, VMValue* callable) {
-	while (klass != nullptr) {
-		// Look for a field in the class which may shadow a method.
-		if (klass->Fields->GetIfExists(hash, callable)) {
-			return true;
-		}
-
-		// There is no field with that name, so look for methods.
-		if (klass->Methods->GetIfExists(hash, callable)) {
-			return true;
-		}
-
-		// Otherwise, walk up the inheritance chain until we find the method.
-		klass = GetClassParent(object, klass);
-	}
-
-	return false;
-}
 ObjClass* ScriptManager::GetClassParent(Obj* object, ObjClass* klass) {
 	if (klass->Parent == nullptr && object->Type == OBJ_ENTITY) {
 		ObjEntity* entity = (ObjEntity*)object;
-		if (entity->EntityPtr && klass != EntityImpl::ParentClass) {
-			return EntityImpl::Class;
+		if (entity->EntityPtr && klass != ImplEntity->ParentClass) {
+			return ImplEntity->Class;
 		}
 	}
-
 	return klass->Parent;
 }
-bool ScriptManager::ClassHasMethod(ObjClass* klass, Uint32 hash) {
-	VMValue callable;
-	return GetClassMethod(klass, hash, &callable);
-}
+void ScriptManager::LinkHatchStandardLibrary() {
+	LinkStandardLibrary();
 
-void ScriptManager::LinkStandardLibrary() {
-	StandardLibrary::Link();
+	StandardLibrary::Link(this);
 }
-void ScriptManager::LinkExtensions() {}
 // #endregion
 
 // #region ObjectFuncs
-ObjModule* ScriptManager::LoadBytecode(VMThread* thread, BytecodeContainer bytecodeContainer, Uint32 filenameHash) {
-	Bytecode* bytecode = new Bytecode();
-	if (!bytecode->Read(bytecodeContainer, Tokens)) {
-		delete bytecode;
-		return nullptr;
-	}
-
-	ObjModule* module = NewModule();
-
-	for (size_t i = 0; i < bytecode->Functions.size(); i++) {
-		ObjFunction* function = bytecode->Functions[i];
-		Chunk* chunk = &function->Chunk;
-
-		module->Functions->push_back(function);
-
-		function->Module = module;
-#if USING_VM_FUNCPTRS
-		chunk->SetupOpfuncs();
-#endif
-
-#ifdef VM_DEBUG
-		if (BreakpointsEnabled) {
-			thread->AddFunctionBreakpoints(function);
-		}
-#endif
-	}
-
-	if (bytecode->SourceFilename) {
-		module->SourceFilename = StringUtils::Duplicate(bytecode->SourceFilename);
-	}
-	else if (filenameHash) {
-		char fnHash[13];
-		snprintf(fnHash, sizeof(fnHash), "%08X.ibc", filenameHash);
-		module->SourceFilename = StringUtils::Duplicate(fnHash);
-	}
-
-	ModuleList.push_back(module);
-
-	if (filenameHash) {
-		Modules->Put(filenameHash, module);
-	}
-	else {
-		TempModuleList.push_back(module);
-	}
-
-	delete bytecode;
-
-	return module;
-}
 bool ScriptManager::RunBytecode(VMThread* thread, BytecodeContainer bytecodeContainer, Uint32 filenameHash) {
-	ObjModule* module = LoadBytecode(thread, bytecodeContainer, filenameHash);
-
-	if (!module) {
+	hsl::Bytecode* bytecode = ReadBytecode(bytecodeContainer);
+	if (!bytecode) {
 		return false;
 	}
 
-	thread->RunFunction((*module->Functions)[0], 0);
+	char filename[13];
+	snprintf(filename, sizeof(filename), "%08X.ibc", filenameHash);
 
-	return true;
+	bool succeeded = hsl::ScriptManager::RunBytecode(thread, bytecode, filename, filenameHash);
+
+	delete bytecode;
+
+	return succeeded;
 }
 bool ScriptManager::CallGlobalFunction(const char* functionName) {
 	VMValue callable;
@@ -692,7 +444,7 @@ bool ScriptManager::CallStaticClassFunction(ObjClass* klass, const char* functio
 		return false;
 	}
 
-	VMThread* thread = &ScriptManager::Threads[0];
+	VMThread* thread = &Threads[0];
 	VMValue* stackTop = thread->StackTop;
 	thread->RunValue(callable, 0);
 	thread->StackTop = stackTop;
@@ -708,7 +460,7 @@ bool ScriptManager::CallStaticClassFunction(ObjClass* klass, const char* functio
 		return false;
 	}
 
-	VMThread* thread = &ScriptManager::Threads[0];
+	VMThread* thread = &Threads[0];
 	VMValue* stackTop = thread->StackTop;
 
 	for (size_t i = 0; i < args.size(); i++) {
@@ -717,7 +469,7 @@ bool ScriptManager::CallStaticClassFunction(ObjClass* klass, const char* functio
 
 	int numArgs = thread->StackTop - stackTop;
 	int minArity, maxArity;
-	if (thread->GetArity(callable, minArity, maxArity) && numArgs > maxArity) {
+	if (GetArity(callable, minArity, maxArity) && numArgs > maxArity) {
 		numArgs = maxArity;
 		thread->StackTop = stackTop + numArgs;
 	}
@@ -729,61 +481,6 @@ bool ScriptManager::CallStaticClassFunction(ObjClass* klass, const char* functio
 }
 bool ScriptManager::CallStaticClassFunction(const char* className, const char* functionName, std::vector<VMValue> args) {
 	return CallStaticClassFunction(GetGlobalClass(className), functionName, args);
-}
-VMValue ScriptManager::FindFunction(const char* functionName) {
-	VMValue callable;
-
-	char* methodName = StringUtils::StrCaseStr(functionName, "::");
-	if (methodName) {
-		std::string name = std::string(functionName, methodName - functionName);
-
-		methodName += 2;
-
-		if (*methodName == '\0') {
-			return NULL_VAL;
-		}
-
-		if (!Globals->Exists(name.c_str())) {
-			return NULL_VAL;
-		}
-
-		VMValue value = Globals->Get(name.c_str());
-		if (!IS_CLASS(value)) {
-			return NULL_VAL;
-		}
-
-		ObjClass* klass = AS_CLASS(value);
-		Uint32 hash = Murmur::EncryptString(methodName);
-		if (!GetClassMethod(klass, hash, &callable)) {
-			return NULL_VAL;
-		}
-	}
-	else {
-		if (!Globals->Exists(functionName)) {
-			return NULL_VAL;
-		}
-
-		callable = Globals->Get(functionName);
-	}
-
-	if (!IS_CALLABLE(callable)) {
-		return NULL_VAL;
-	}
-
-	return callable;
-}
-Uint32 ScriptManager::MakeFilenameHash(const char* filename) {
-	size_t length = strlen(filename);
-	const char* dot = strrchr(filename, '.');
-	if (dot) {
-		length = dot - filename;
-	}
-	return CombinedHash::EncryptData((const void*)filename, length);
-}
-std::string ScriptManager::GetBytecodeFilenameForHash(Uint32 filenameHash) {
-	char filename[sizeof(OBJECTS_DIR_NAME) + 12];
-	snprintf(filename, sizeof filename, "%s%08X.ibc", OBJECTS_DIR_NAME, filenameHash);
-	return std::string(filename);
 }
 BytecodeContainer ScriptManager::GetBytecodeFromFilenameHash(Uint32 filenameHash) {
 	if (Sources->Exists(filenameHash)) {
@@ -837,51 +534,34 @@ bool ScriptManager::BytecodeForFilenameHashExists(Uint32 filenameHash) {
 
 	return true;
 }
+bool ScriptManager::ScriptExists(const char* name) {
+	return BytecodeForFilenameHashExists(MakeFilenameHash(name));
+}
 bool ScriptManager::ClassExists(const char* objectName) {
 	return SourceFileMap::ClassMap->Exists(objectName);
 }
 bool ScriptManager::ClassExists(Uint32 hash) {
 	return SourceFileMap::ClassMap->Exists(hash);
 }
-bool ScriptManager::IsClassLoaded(const char* className) {
-	return ScriptManager::Classes->Exists(className);
-}
-bool ScriptManager::IsStandardLibraryClass(const char* className) {
-	return IS_CLASS(Constants->Get(className));
-}
-bool ScriptManager::LoadScript(char* filename) {
+bool ScriptManager::LoadScript(VMThread* thread, const char* filename) {
 	if (!filename || !*filename) {
 		return false;
 	}
 
 	Uint32 hash = MakeFilenameHash(filename);
-	return LoadScript(hash);
-}
-bool ScriptManager::LoadScript(const char* filename) {
-	return LoadScript((char*)filename);
-}
-bool ScriptManager::LoadScript(Uint32 hash) {
 	if (!Sources->Exists(hash)) {
-		BytecodeContainer bytecode = ScriptManager::GetBytecodeFromFilenameHash(hash);
+		BytecodeContainer bytecode = GetBytecodeFromFilenameHash(hash);
 		if (!bytecode.Data) {
 			return false;
 		}
 
-		return RunBytecode(&Threads[0], bytecode, hash);
+		return RunBytecode(thread, bytecode, hash);
 	}
 
 	return true;
 }
-bool ScriptManager::IsScriptLoaded(const char* filename) {
-	Uint32 hash = MakeFilenameHash(filename);
-	return IsScriptLoaded(hash);
-}
 bool ScriptManager::IsScriptLoaded(Uint32 filenameHash) {
 	return Sources->Exists(filenameHash);
-}
-ObjModule* ScriptManager::GetScriptModule(const char* filename) {
-	Uint32 hash = MakeFilenameHash(filename);
-	return GetScriptModule(hash);
 }
 ObjModule* ScriptManager::GetScriptModule(Uint32 filenameHash) {
 	if (Modules->Exists(filenameHash)) {
@@ -889,48 +569,22 @@ ObjModule* ScriptManager::GetScriptModule(Uint32 filenameHash) {
 	}
 	return nullptr;
 }
-ObjFunction* ScriptManager::GetFunctionAtScriptLine(ObjModule* module, int lineNum) {
-	if (lineNum == 0) {
-		return (*module->Functions)[0];
-	}
-
-	for (size_t i = 0; i < module->Functions->size(); i++) {
-		ObjFunction* function = (*module->Functions)[i];
-		Chunk* chunk = &function->Chunk;
-		if (!chunk->Lines) {
-			continue;
-		}
-
-		for (size_t offset = 0; offset < chunk->Count;) {
-			int line = chunk->Lines[offset] & 0xFFFF;
-			if (line == lineNum) {
-				return function;
-			}
-
-			offset += Bytecode::GetTotalOpcodeSize(chunk->Code + offset);
-		}
-	}
-
-	return nullptr;
-}
-bool ScriptManager::LoadObjectClass(const char* objectName) {
-	if (ScriptManager::IsClassLoaded(objectName)) {
+bool ScriptManager::LoadObjectClass(VMThread* thread, const char* objectName) {
+	if (IsClassLoaded(objectName)) {
 		return true;
 	}
 
-	if (!ScriptManager::ClassExists(objectName)) {
+	if (!ClassExists(objectName)) {
 		return false;
 	}
 
-	// On first load:
 	vector<Uint32>* filenameHashList = SourceFileMap::ClassMap->Get(objectName);
 
 	for (size_t fn = 0; fn < filenameHashList->size(); fn++) {
 		Uint32 filenameHash = (*filenameHashList)[fn];
 
 		if (!Sources->Exists(filenameHash)) {
-			BytecodeContainer bytecode =
-				ScriptManager::GetBytecodeFromFilenameHash(filenameHash);
+			BytecodeContainer bytecode = GetBytecodeFromFilenameHash(filenameHash);
 			if (!bytecode.Data) {
 				Log::Print(Log::LOG_WARN,
 					"Code for the object class \"%s\" does not exist!",
@@ -945,12 +599,12 @@ bool ScriptManager::LoadObjectClass(const char* objectName) {
 					(int)filenameHashList->size());
 			}
 
-			RunBytecode(&Threads[0], bytecode, filenameHash);
+			RunBytecode(thread, bytecode, filenameHash);
 		}
 	}
 
 	if (!IsStandardLibraryClass(objectName) && !Classes->Exists(objectName)) {
-		ObjClass* klass = GetClass(objectName);
+		ObjClass* klass = GetObjectClass(objectName);
 		if (!klass) {
 			Log::Print(Log::LOG_ERROR, "Could not find class of %s!", objectName);
 			return false;
@@ -960,17 +614,8 @@ bool ScriptManager::LoadObjectClass(const char* objectName) {
 
 	return true;
 }
-ObjClass* ScriptManager::GetClass(const char* className) {
-	VMValue value = Globals->Get(className);
-
-	if (IS_CLASS(value)) {
-		return AS_CLASS(value);
-	}
-
-	return nullptr;
-}
 ObjClass* ScriptManager::GetGlobalClass(const char* className) {
-	ObjClass* klass = GetClass(className);
+	ObjClass* klass = GetObjectClass(className);
 	if (klass) {
 		return klass;
 	}
@@ -983,12 +628,11 @@ ObjClass* ScriptManager::GetGlobalClass(const char* className) {
 	return nullptr;
 }
 void ScriptManager::LoadClasses() {
-	SourceFileMap::ClassMap->ForAll([](Uint32, vector<Uint32>* filenameHashList) -> void {
+	SourceFileMap::ClassMap->WithAll([this](Uint32, vector<Uint32>* filenameHashList) -> void {
 		for (size_t fn = 0; fn < filenameHashList->size(); fn++) {
 			Uint32 filenameHash = (*filenameHashList)[fn];
 
-			BytecodeContainer bytecode =
-				ScriptManager::GetBytecodeFromFilenameHash(filenameHash);
+			BytecodeContainer bytecode = GetBytecodeFromFilenameHash(filenameHash);
 			if (!bytecode.Data) {
 				Log::Print(
 					Log::LOG_WARN, "Class %08X does not exist!", filenameHash);
@@ -999,87 +643,387 @@ void ScriptManager::LoadClasses() {
 		}
 	});
 
-	ScriptManager::ForceGarbageCollection();
+	ForceGarbageCollection(false);
 }
-#ifdef VM_DEBUG
-void ScriptManager::LoadSourceCodeLines(SourceFile* sourceFile, char* text) {
-	char* ptr = text;
-	char* end = text + strlen(text);
-	char* lineStart = ptr;
-
-	while (true) {
-		if (*ptr == '\n' || ptr == end) {
-			sourceFile->Lines.push_back(lineStart);
-
-			if (ptr == end) {
-				break;
-			}
-			else {
-				*ptr = '\0';
-				lineStart = ptr + 1;
-			}
-		}
-
-		ptr++;
+Uint32 ScriptManager::MakeFilenameHash(const char* filename) {
+	size_t length = strlen(filename);
+	const char* dot = strrchr(filename, '.');
+	if (dot) {
+		length = dot - filename;
 	}
-
-	sourceFile->Text = text;
-	sourceFile->Exists = true;
+	return CombinedHash::EncryptData((const void*)filename, length);
 }
-void ScriptManager::LoadSourceCodeLines(SourceFile* sourceFile, const char* sourceFilename) {
-	Stream* stream = File::Open(sourceFilename, File::READ_ACCESS);
-	if (!stream) {
-		return;
+Uint32 ScriptManager::GetFilenameHash(const char* filename) {
+	return MakeFilenameHash(filename);
+}
+std::string ScriptManager::GetBytecodeFilenameForHash(Uint32 filenameHash) {
+	char filename[sizeof(OBJECTS_DIR_NAME) + 12];
+	snprintf(filename, sizeof filename, "%s%08X.ibc", OBJECTS_DIR_NAME, filenameHash);
+	return std::string(filename);
+}
+// #endregion
+
+namespace ScriptTypes {
+int GetInteger(VMValue* args, int index, VMThread* thread) {
+	return thread->GetInteger(args, index);
+}
+float GetDecimal(VMValue* args, int index, VMThread* thread) {
+	return thread->GetDecimal(args, index);
+}
+char* GetString(VMValue* args, int index, VMThread* thread) {
+	return thread->GetString(args, index);
+}
+ObjString* GetVMString(VMValue* args, int index, VMThread* thread) {
+	return thread->GetVMString(args, index);
+}
+ObjArray* GetArray(VMValue* args, int index, VMThread* thread) {
+	return thread->GetArray(args, index);
+}
+ObjMap* GetMap(VMValue* args, int index, VMThread* thread) {
+	return thread->GetMap(args, index);
+}
+ObjBoundMethod* GetBoundMethod(VMValue* args, int index, VMThread* thread) {
+	return thread->GetBoundMethod(args, index);
+}
+ObjFunction* GetFunction(VMValue* args, int index, VMThread* thread) {
+	return thread->GetFunction(args, index);
+}
+ObjNativeFunction* GetNativeFunction(VMValue* args, int index, VMThread* thread) {
+	return thread->GetNativeFunction(args, index);
+}
+VMValue GetCallable(VMValue* args, int index, VMThread* thread) {
+	return thread->GetCallable(args, index);
+}
+ObjInstance* GetInstance(VMValue* args, int index, VMThread* thread) {
+	return thread->GetInstance(args, index);
+}
+ObjStream* GetStream(VMValue* args, int index, VMThread* thread) {
+	return thread->GetStream(args, index);
+}
+CollisionBox GetHitbox(VMValue* args, int index, VMThread* thread) {
+	CollisionBox box;
+	if (IS_HITBOX(args[index])) {
+		Sint16* values = AS_HITBOX(args[index]);
+		box.Left = values[HITBOX_LEFT];
+		box.Top = values[HITBOX_TOP];
+		box.Right = values[HITBOX_RIGHT];
+		box.Bottom = values[HITBOX_BOTTOM];
 	}
+	else if (IS_ARRAY(args[index])) {
+		if (thread->Manager->Lock()) {
+			Sint16 values[NUM_HITBOX_SIDES];
 
-	size_t size = stream->Length();
-	char* text = (char*)Memory::Calloc(size + 1, sizeof(char));
-	stream->ReadBytes(text, size);
-	stream->Close();
+			ObjArray* array = AS_ARRAY(args[index]);
 
-	LoadSourceCodeLines(sourceFile, text);
-}
-char* ScriptManager::GetSourceCodeLine(const char* sourceFilename, int line) {
-	SourceFile* sourceFile = nullptr;
+			if (array->Values->size() != NUM_HITBOX_SIDES) {
+				VM_THROW_ERROR("Expected array to have %d elements instead of %d.",
+					    NUM_HITBOX_SIDES,
+					    array->Values->size());
+				thread->Manager->Unlock();
+				return box;
+			}
 
-	if (!SourceFiles->Exists(sourceFilename)) {
-		sourceFile = new SourceFile;
+			for (int i = 0; i < NUM_HITBOX_SIDES; i++) {
+				VMValue value = (*array->Values)[i];
+				if (!IS_INTEGER(value)) {
+					VM_THROW_ERROR(
+						"Expected value at index %d to be of type %s instead of %s.",
+						i,
+						GetTypeString(VAL_INTEGER),
+						GetValueTypeString(value));
+					thread->Manager->Unlock();
+					return box;
+				}
+				values[i] = AS_INTEGER(value);
+			}
 
-		if (File::Exists(sourceFilename)) {
-			LoadSourceCodeLines(sourceFile, sourceFilename);
+			box.Left = values[HITBOX_LEFT];
+			box.Top = values[HITBOX_TOP];
+			box.Right = values[HITBOX_RIGHT];
+			box.Bottom = values[HITBOX_BOTTOM];
+
+			thread->Manager->Unlock();
 		}
-
-		if (!sourceFile->Exists) {
-			Log::Print(Log::LOG_WARN, "Source file \"%s\" does not exist.", sourceFilename);
-		}
-
-		SourceFiles->Put(sourceFilename, sourceFile);
 	}
 	else {
-		sourceFile = SourceFiles->Get(sourceFilename);
+		VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+			    index + 1,
+			    GetTypeString(VAL_HITBOX),
+			    GetValueTypeString(args[index]));
+	}
+	return box;
+}
+ObjEntity* GetEntity(VMValue* args, int index, VMThread* thread) {
+	ObjEntity* value = NULL;
+	if (thread->Manager->Lock()) {
+		if (IS_ENTITY(args[index])) {
+			value = AS_ENTITY(args[index]);
+		}
+		else {
+			VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    GetObjectTypeString(OBJ_ENTITY),
+				    GetValueTypeString(args[index]));
+		}
+		thread->Manager->Unlock();
+	}
+	return value;
+}
+ObjShader* GetShader(VMValue* args, int index, VMThread* thread) {
+	ObjShader* value = nullptr;
+	if (thread->Manager->Lock()) {
+		if (IS_SHADER(args[index])) {
+			value = AS_SHADER(args[index]);
+		}
+		else {
+			VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    Value::GetClassObjectName(GetScriptManager(thread)->ImplShader->Class),
+				    GetValueTypeString(args[index]));
+		}
+		thread->Manager->Unlock();
+	}
+	return value;
+}
+ObjFont* GetFont(VMValue* args, int index, VMThread* thread) {
+	ObjFont* value = nullptr;
+	if (thread->Manager->Lock()) {
+		if (IS_FONT(args[index])) {
+			value = AS_FONT(args[index]);
+		}
+		else {
+			VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    Value::GetClassObjectName(GetScriptManager(thread)->ImplFont->Class),
+				    GetValueTypeString(args[index]));
+		}
+		thread->Manager->Unlock();
+	}
+	return value;
+}
+ISprite* GetSpriteIndex(int where, VMThread* thread) {
+	if (where < 0 || where >= (int)Scene::SpriteList.size()) {
+		VM_THROW_ERROR("Sprite index \"%d\" outside bounds of list.", where);
+
+		return NULL;
 	}
 
-	if (!sourceFile->Exists || line < 1 || (size_t)line > sourceFile->Lines.size()) {
-		return nullptr;
+	if (!Scene::SpriteList[where]) {
+		return NULL;
 	}
 
-	return sourceFile->Lines[line - 1];
+	return Scene::SpriteList[where]->AsSprite;
 }
-void ScriptManager::AddSourceFile(const char* sourceFilename, char* text) {
-	SourceFile* sourceFile = new SourceFile;
-	sourceFile->Exists = true;
-
-	LoadSourceCodeLines(sourceFile, text);
-
-	RemoveSourceFile(sourceFilename);
-	SourceFiles->Put(sourceFilename, sourceFile);
+ISprite* GetSprite(VMValue* args, int index, VMThread* thread) {
+	int where = GetInteger(args, index, thread);
+	return GetSpriteIndex(where, thread);
 }
-void ScriptManager::RemoveSourceFile(const char* sourceFilename) {
-	if (SourceFiles->Exists(sourceFilename)) {
-		Memory::Free(SourceFiles->Get(sourceFilename));
+Image* GetImage(VMValue* args, int index, VMThread* thread) {
+	int where = GetInteger(args, index, thread);
+	if (where < 0 || where >= (int)Scene::ImageList.size()) {
+		VM_THROW_ERROR("Image index \"%d\" outside bounds of list.", where);
 
-		SourceFiles->Remove(sourceFilename);
+		return NULL;
 	}
+
+	if (!Scene::ImageList[where]) {
+		return NULL;
+	}
+
+	return Scene::ImageList[where]->AsImage;
 }
-#endif
-// #endregion
+ObjTexture* GetTexture(VMValue* args, int index, VMThread* thread) {
+	ObjTexture* value = nullptr;
+	if (thread->Manager->Lock()) {
+		if (IS_TEXTURE(args[index])) {
+			value = AS_TEXTURE(args[index]);
+		}
+		else {
+			VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    Value::GetClassObjectName(GetScriptManager(thread)->ImplTexture->Class),
+				    GetValueTypeString(args[index]));
+		}
+		thread->Manager->Unlock();
+	}
+	return value;
+}
+Texture* GetDrawable(VMValue* args, int index, VMThread* thread) {
+	Texture* texture = nullptr;
+	if (thread->Manager->Lock()) {
+		if (IS_TEXTURE(args[index])) {
+			ObjTexture* textureObj = AS_TEXTURE(args[index]);
+
+			texture = (Texture*)GetScriptManager(thread)->ImplTexture->GetTexture(textureObj);
+
+			if (texture == nullptr) {
+				VM_THROW_ERROR("Texture is no longer valid!");
+			}
+		}
+		else if (IS_INTEGER(args[index])) {
+			thread->Manager->Unlock();
+
+			Image* image = GetImage(args, index, thread);
+			if (!image) {
+				return nullptr;
+			}
+
+			return image->TexturePtr;
+		}
+		else {
+			VM_THROW_ERROR("Expected argument %d to be of type %s instead of %s.",
+				    index + 1,
+				    Value::GetClassObjectName(GetScriptManager(thread)->ImplTexture->Class),
+				    GetValueTypeString(args[index]));
+		}
+		thread->Manager->Unlock();
+	}
+	return texture;
+}
+ISound* GetSound(VMValue* args, int index, VMThread* thread) {
+	int where = GetInteger(args, index, thread);
+	if (where < 0 || where >= (int)Scene::SoundList.size()) {
+		VM_THROW_ERROR("Sound index \"%d\" outside bounds of list.", where);
+
+		return NULL;
+	}
+
+	if (!Scene::SoundList[where]) {
+		return NULL;
+	}
+
+	return Scene::SoundList[where]->AsSound;
+}
+ISound* GetMusic(VMValue* args, int index, VMThread* thread) {
+	int where = GetInteger(args, index, thread);
+	if (where < 0 || where >= (int)Scene::MusicList.size()) {
+		VM_THROW_ERROR("Music index \"%d\" outside bounds of list.", where);
+
+		return NULL;
+	}
+
+	if (!Scene::MusicList[where]) {
+		return NULL;
+	}
+
+	return Scene::MusicList[where]->AsMusic;
+}
+IModel* GetModel(VMValue* args, int index, VMThread* thread) {
+	int where = GetInteger(args, index, thread);
+	if (where < 0 || where >= (int)Scene::ModelList.size()) {
+		VM_THROW_ERROR("Model index \"%d\" outside bounds of list.", where);
+
+		return NULL;
+	}
+
+	if (!Scene::ModelList[where]) {
+		return NULL;
+	}
+
+	return Scene::ModelList[where]->AsModel;
+}
+MediaBag* GetVideo(VMValue* args, int index, VMThread* thread) {
+	int where = GetInteger(args, index, thread);
+	if (where < 0 || where >= (int)Scene::MediaList.size()) {
+		VM_THROW_ERROR("Video index \"%d\" outside bounds of list.", where);
+
+		return NULL;
+	}
+
+	if (!Scene::MediaList[where]) {
+		return NULL;
+	}
+
+	return Scene::MediaList[where]->AsMedia;
+}
+Animator* GetAnimator(VMValue* args, int index, VMThread* thread) {
+	if (IS_ANIMATOR(args[index])) {
+		return AS_ANIMATOR(args[index])->AnimatorPtr;
+	}
+
+	int where = GetInteger(args, index, thread);
+	if (where < 0 || where >= (int)Scene::AnimatorList.size()) {
+		VM_THROW_ERROR("Animator index \"%d\" outside bounds of list.", where);
+
+		return NULL;
+	}
+
+	if (!Scene::AnimatorList[where]) {
+		return NULL;
+	}
+
+	return Scene::AnimatorList[where];
+}
+} // namespace ScriptTypes
+
+int ScriptManager::GetInteger(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetInteger(args, index, thread);
+}
+float ScriptManager::GetDecimal(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetDecimal(args, index, thread);
+}
+char* ScriptManager::GetString(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetString(args, index, thread);
+}
+ObjString* ScriptManager::GetVMString(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetVMString(args, index, thread);
+}
+ISprite* ScriptManager::GetSprite(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetSprite(args, index, thread);
+}
+Image* ScriptManager::GetImage(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetImage(args, index, thread);
+}
+ISound* ScriptManager::GetSound(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetSound(args, index, thread);
+}
+ObjEntity* ScriptManager::GetEntity(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetEntity(args, index, thread);
+}
+ObjShader* ScriptManager::GetShader(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetShader(args, index, thread);
+}
+ObjFont* ScriptManager::GetFont(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetFont(args, index, thread);
+}
+ObjTexture* ScriptManager::GetTexture(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetTexture(args, index, thread);
+}
+Texture* ScriptManager::GetDrawable(VMValue* args, int index, VMThread* thread) {
+	return ScriptTypes::GetDrawable(args, index, thread);
+}
+
+ObjEntity* ScriptManager::NewEntity(ObjClass* klass) {
+	return (ObjEntity*)ImplEntity->New(klass);
+}
+
+VMValue ScriptManager::ValueFromProperty(Property property) {
+	switch (property.Type) {
+	case PROPERTY_NULL:
+		return NULL_VAL;
+	case PROPERTY_INTEGER:
+		return INTEGER_VAL(property.as.Integer);
+	case PROPERTY_DECIMAL:
+		return DECIMAL_VAL(property.as.Decimal);
+	case PROPERTY_BOOL:
+		return INTEGER_VAL(property.as.Bool ? 1 : 0);
+	case PROPERTY_STRING:
+		return OBJECT_VAL(CopyString(property.as.String));
+	case PROPERTY_ARRAY: {
+		if (Lock()) {
+			ObjArray* array = NewArray();
+			for (size_t i = 0; i < property.as.Array.Count; i++) {
+				Property* data = (Property*)property.as.Array.Data;
+				array->Values->push_back(ValueFromProperty(data[i]));
+			}
+			Unlock();
+			return OBJECT_VAL(array);
+		}
+		return NULL_VAL;
+	}
+	default:
+		break;
+	}
+
+	return NULL_VAL;
+}

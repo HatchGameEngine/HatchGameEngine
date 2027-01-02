@@ -113,10 +113,11 @@ void ExecuteImageFetchCallback(DiscordIntegrationCallback* callback,
 		funcPtr(avatar);
 		break;
 	}
+#ifdef HSL_VM
 	case DiscordIntegrationCallbackType_Script: {
 		VMThreadCallback* scriptCallback = (VMThreadCallback*)callback->Function;
 
-		VMThread* thread = ScriptManager::Threads + scriptCallback->ThreadID;
+		VMThread* thread = (VMThread*)scriptCallback->Thread;
 		VMValue* stackTop = thread->StackTop;
 
 		VMValue value = NULL_VAL;
@@ -133,6 +134,7 @@ void ExecuteImageFetchCallback(DiscordIntegrationCallback* callback,
 		thread->StackTop = stackTop;
 		break;
 	}
+#endif
 	}
 }
 

@@ -2,7 +2,6 @@
 #define ENGINE_BYTECODE_TYPEIMPL_ANIMATORIMPL_H
 
 #include <Engine/Bytecode/Types.h>
-#include <Engine/Includes/Standard.h>
 #include <Engine/Sprites/Animation.h>
 
 #define CLASS_ANIMATOR "Animator"
@@ -10,19 +9,19 @@
 #define IS_ANIMATOR(value) IsNativeInstance(value, CLASS_ANIMATOR)
 #define AS_ANIMATOR(value) ((ObjAnimator*)AS_OBJECT(value))
 
-class AnimatorImpl {
+class ScriptManager;
+
+class AnimatorImpl : public TypeImpl {
 public:
-	static ObjClass* Class;
+	AnimatorImpl(ScriptManager* manager);
 
-	static void Init();
-
-	static Obj* Constructor();
-	static ObjAnimator* New(Animator* animator);
+	static Obj* Constructor(VMThread* thread);
+	ObjAnimator* New(Animator* animator);
 	static void Dispose(Obj* object);
 
-	static VMValue VM_Initializer(int argCount, VMValue* args, Uint32 threadID);
-	static bool VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, Uint32 threadID);
-	static bool VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint32 threadID);
+	static VMValue VM_Initializer(int argCount, VMValue* args, VMThread* thread);
+	static bool VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMThread* thread);
+	static bool VM_PropertySet(Obj* object, Uint32 hash, VMValue value, VMThread* thread);
 
 	static void ApplyAnimation(Animator* animator, int spriteIndex, int animationID, int frameID, bool forceApply);
 };

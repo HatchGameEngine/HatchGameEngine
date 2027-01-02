@@ -1,5 +1,6 @@
 #ifdef USING_OPENGL
 
+#include <Engine/Diagnostics/Memory.h>
 #include <Engine/IO/TextStream.h>
 #include <Engine/Rendering/GL/GLRenderer.h>
 #include <Engine/Rendering/GL/GLShader.h>
@@ -71,6 +72,10 @@ uniform vec2 u_screenTextureSize;
 vec4 hatch_sampleScreenTexture(void) {
     vec2 coords = gl_FragCoord.xy / u_screenTextureSize;
     return texture2D(u_screenTexture, coords);
+}
+
+vec2 hatch_screenCoord(void) {
+    return gl_FragCoord.xy / u_screenTextureSize;
 }
 )";
 

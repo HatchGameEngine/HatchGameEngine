@@ -1,3 +1,4 @@
+#include <Engine/Diagnostics/Memory.h>
 #include <Engine/IO/Compression/CompressionEnums.h>
 #include <Engine/IO/Compression/ZLibStream.h>
 #include <Engine/IO/MemoryStream.h>
@@ -7,8 +8,6 @@
 
 #define MINIZ_HEADER_FILE_ONLY
 #include <Libraries/miniz.h>
-
-// TODO: Implement
 
 ZLibStream* ZLibStream::New(Stream* other_stream, Uint8 mode) {
 	ZLibStream* stream = new ZLibStream;

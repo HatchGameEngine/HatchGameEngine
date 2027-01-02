@@ -1,7 +1,6 @@
 #ifndef ENGINE_IO_STREAM_H
 #define ENGINE_IO_STREAM_H
 
-#include <Engine/Diagnostics/Memory.h>
 #include <Engine/Includes/Standard.h>
 
 class Stream {

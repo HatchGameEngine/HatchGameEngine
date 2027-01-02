@@ -55,17 +55,17 @@ else()
   option(DEVELOPER_MODE "Developer mode" OFF)
 endif()
 
+option(BUILD_HSL_PROGRAM "Build hsl program" OFF)
+option(BUILD_HSLC_PROGRAM "Build hslc program" OFF)
+
 if(NOT NINTENDO_SWITCH)
   option(ENABLE_USING_LINENOISE "Use linenoise-ng for the script debugger command line interface" ON)
-  if (ENABLE_USING_LINENOISE)
-    list(APPEND LIBRARY_SOURCES
-      source/Libraries/linenoise-ng/linenoise.cpp
-      source/Libraries/linenoise-ng/wcwidth.cpp
-    )
-  endif()
+else()
+  set(ENABLE_USING_LINENOISE OFF)
 endif()
 
 option(PORTABLE_MODE "Portable mode" OFF)
+option(ENABLE_MODS "Enable the mod loader" ON)
 option(ALLOW_COMMAND_LINE_RESOURCE_LOAD "Allow loading resource files from command line" ON)
 
 option(USE_OPEN_ASSET_IMPORT_LIBRARY "Use Open Asset Import Library" ON)
@@ -93,24 +93,16 @@ if(EXECUTABLE_NAME)
 endif()
 set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "${OUT_EXEC_NAME}")
 
+if(${CMAKE_BUILD_TYPE} MATCHES "Debug")
+  target_compile_definitions(${PROJECT_NAME} PRIVATE -DMEMORY_TRACKING)
+endif()
+
 if(USING_OPENGL)
   target_compile_definitions(${PROJECT_NAME} PRIVATE -DUSING_OPENGL)
 endif()
 
 if(NOT ENABLE_SCRIPT_COMPILING)
   target_compile_definitions(${PROJECT_NAME} PRIVATE -DNO_SCRIPT_COMPILING)
-endif()
-
-if(ENABLE_USING_VM_FUNCPTRS)
-  target_compile_definitions(${PROJECT_NAME} PRIVATE -DUSING_VM_FUNCPTRS)
-endif()
-
-if(ENABLE_VM_DEBUGGING)
-  target_compile_definitions(${PROJECT_NAME} PRIVATE -DVM_DEBUG)
-
-  if (ENABLE_USING_LINENOISE)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE -DUSING_LINENOISE)
-  endif()
 endif()
 
 if(DEVELOPER_MODE)
@@ -121,6 +113,10 @@ if(PORTABLE_MODE)
   target_compile_definitions(${PROJECT_NAME} PRIVATE -DPORTABLE_MODE)
 endif()
 
+if(ENABLE_MODS)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE -DENABLE_MODS)
+endif()
+
 if(ALLOW_COMMAND_LINE_RESOURCE_LOAD)
   target_compile_definitions(${PROJECT_NAME} PRIVATE -DALLOW_COMMAND_LINE_RESOURCE_LOAD)
 endif()
@@ -128,6 +124,8 @@ endif()
 if(USE_DEFAULT_FONTS)
   target_compile_definitions(${PROJECT_NAME} PRIVATE -DUSE_DEFAULT_FONTS)
 endif()
+
+target_compile_definitions(${PROJECT_NAME} PRIVATE USE_MEMORY_CACHE USE_ZLIB USE_CLOCK)
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_ARCHIVE_WRITING_APIS -DMINIZ_NO_TIME)
 
@@ -140,7 +138,7 @@ endif()
 
 find_file(REPO_DIR NAMES .git PATHS ${CMAKE_SOURCE_DIR} NO_DEFAULT_PATH)
 
-if (REPO_DIR)
+if(REPO_DIR)
   execute_process(
     COMMAND git log -1 --format=%H
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -151,12 +149,31 @@ if (REPO_DIR)
 endif()
 
 # Add needed directories
-include_directories(
+target_include_directories(${PROJECT_NAME} PUBLIC
   source
   ${SDL2_INCLUDE_DIRS}
 )
 
+# Build the HSL library. This is a submodule.
+if(NOT EXISTS "${CMAKE_SOURCE_DIR}/source/Libraries/hsl/CMakeLists.txt")
+  message(FATAL_ERROR "The hsl submodule is missing. Run: git submodule update --init")
+endif()
+
+set(USING_HSL_VM ON)
+set(USING_HSL_COMPILER ON)
+set(USING_HSL_STANDARD_LIBRARY ON)
+set(USING_CLOCK ON)
+
+# Hatch provides its own File class.
+set(USING_FILE_CLASS OFF)
+
+set(BUILD_LIBHSL ON)
+set(BUILD_STATIC_LIBHSL ON)
+
+add_subdirectory(source/Libraries/hsl)
+
 # Add libraries
+target_link_libraries(${PROJECT_NAME} libhsl)
 target_link_libraries(${PROJECT_NAME} ${SDL2_LIBRARIES})
 
 if(PNG_FOUND)

@@ -161,6 +161,7 @@ void ISprite::RemoveFrames(int animID) {
 
 void ISprite::RefreshGraphicsID() {
 	Graphics::MakeFrameBufferID(this);
+	FrameBufferDirty = false;
 }
 
 void ISprite::ConvertToNonIndexed(Uint32* palColors, unsigned numPaletteColors) {

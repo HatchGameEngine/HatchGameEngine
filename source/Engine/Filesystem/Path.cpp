@@ -1,9 +1,12 @@
-#include <Engine/Application.h>
+#include <Engine/Diagnostics/Memory.h>
 #include <Engine/Filesystem/Directory.h>
 #include <Engine/Filesystem/Path.h>
-#include <Engine/Includes/StandardSDL2.h>
-#include <Engine/ResourceTypes/ResourceManager.h>
 #include <Engine/Utilities/StringUtils.h>
+
+#include <Engine/Application.h>
+#include <Engine/Includes/StandardSDL2.h>
+#include <Engine/ResourceTypes/ModLoader.h>
+#include <Engine/ResourceTypes/ResourceManager.h>
 
 #if UNIX
 #include <Engine/Filesystem/File.h>
@@ -17,6 +20,11 @@
 #include <unistd.h>
 #endif
 
+#define GetEnv SDL_getenv
+
+#define CONFIG_DIR_NAME "config"
+#define LOCAL_DIR_NAME "local"
+#define CACHE_DIR_NAME "cache"
 #define PICTURES_DIR_NAME "pictures"
 #define SCREENSHOTS_DIR_NAME "screenshots"
 
@@ -309,7 +317,7 @@ bool Path::LoadXdgUserDirs() {
 		return false;
 	}
 
-	const char* homePath = SDL_getenv("HOME");
+	const char* homePath = GetEnv("HOME");
 	std::string homePathStr = "";
 	if (homePath != nullptr) {
 		homePathStr = std::string(homePath);
@@ -391,9 +399,9 @@ bool Path::LoadXdgUserDirs() {
 }
 
 std::string Path::GetXdgPath(const char* env, const char* fallbackPath) {
-	const char* envPath = SDL_getenv(env);
+	const char* envPath = GetEnv(env);
 	if (!envPath) {
-		envPath = SDL_getenv("HOME");
+		envPath = GetEnv("HOME");
 		if (envPath == nullptr) {
 			return "";
 		}
@@ -405,7 +413,7 @@ std::string Path::GetXdgPath(const char* env, const char* fallbackPath) {
 }
 
 std::string Path::GetXdgUserDir(const char* userDir) {
-	const char* envPath = SDL_getenv(userDir);
+	const char* envPath = GetEnv(userDir);
 	if (envPath) {
 		return std::string(envPath);
 	}
@@ -460,7 +468,7 @@ std::string Path::GetFallbackLocalPath(std::string suffix) {
 }
 
 std::string Path::GetBaseConfigPath() {
-#ifdef PORTABLE_MODE
+#if PORTABLE_MODE
 	return GetPortableModePath();
 #elif WIN32
 	std::string gamePath = GetGameNamePath();
@@ -497,12 +505,12 @@ std::string Path::GetBaseConfigPath() {
 
 	return Concat(xdgPath, gamePath);
 #else
-	return GetFallbackLocalPath("config");
+	return GetFallbackLocalPath(CONFIG_DIR_NAME);
 #endif
 }
 
 std::string Path::GetStatePath() {
-#ifdef PORTABLE_MODE
+#if PORTABLE_MODE
 	return GetPortableModePath();
 #elif WIN32
 	// Returns %LocalAppData%
@@ -520,18 +528,18 @@ std::string Path::GetStatePath() {
 
 	return Concat(xdgPath, gamePath);
 #else
-	return GetFallbackLocalPath("local");
+	return GetFallbackLocalPath(LOCAL_DIR_NAME);
 #endif
 }
 
 std::string Path::GetCachePath() {
-#ifdef PORTABLE_MODE
+#if PORTABLE_MODE
 	std::string workingDir = GetPortableModePath();
 	if (workingDir == "") {
 		return "";
 	}
 
-	return Concat(workingDir, "cache");
+	return Concat(workingDir, CACHE_DIR_NAME);
 #elif WIN32
 	// Returns %LocalAppData%
 	return GetBaseConfigPath();
@@ -548,12 +556,12 @@ std::string Path::GetCachePath() {
 
 	return Concat(xdgPath, gamePath);
 #else
-	return GetFallbackLocalPath("cache");
+	return GetFallbackLocalPath(CACHE_DIR_NAME);
 #endif
 }
 
 std::string Path::GetPicturesPath() {
-#ifdef PORTABLE_MODE
+#if PORTABLE_MODE
 	std::string workingDir = GetPortableModePath();
 	if (workingDir == "") {
 		return "";
@@ -610,7 +618,8 @@ std::string Path::GetScreenshotsPath(bool makeDirs) {
 			return resolved;
 		}
 	}
-	else {
+	else
+	{
 #ifdef PORTABLE_MODE
 		std::string workingDir = GetPortableModePath();
 		if (workingDir != "") {
@@ -659,6 +668,13 @@ std::string Path::GetForLocation(PathLocation location, bool makeDirs, bool allo
 		break;
 	// save://
 	case PathLocation::SAVEGAME:
+#ifdef ENABLE_MODS
+		// An active mod with RedirectSave stores its saves in its own folder
+		if (ModLoader::CustomUserFileDir != "") {
+			finalPath = ModLoader::CustomUserFileDir;
+			break;
+		}
+#endif
 		finalPath = GetBaseUserPath();
 		if (finalPath != "") {
 			suffix = Application::GetSavesDir();
