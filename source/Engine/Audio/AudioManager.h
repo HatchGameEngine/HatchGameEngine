@@ -88,6 +88,7 @@ public:
 	static void AlterChannel(int channel, float pan, float speed, float volume);
 	static bool AudioIsPlaying(int channel);
 	static bool AudioIsPlaying(ISound* audio);
+	static bool AudioIsPlaying(int channel, ISound* audio);
 	static void AudioUnpause(int channel);
 	static void AudioUnpause(ISound* audio);
 	static void AudioPause(int channel);
