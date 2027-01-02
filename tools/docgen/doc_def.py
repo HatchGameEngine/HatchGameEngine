@@ -27,9 +27,9 @@ class DocDef:
 
   def get_existing(doc_def):
     group = doc_globals.lists[doc_def.type.value]
-    for existing_doc_def in group.doc_list:
-      if existing_doc_def.title == doc_def.title and existing_doc_def.type == doc_def.type:
-        return existing_doc_def
+    for existing in group.doc_list:
+      if existing.title == doc_def.title and existing.type == doc_def.type and existing.namespace == doc_def.namespace:
+        return existing
 
     return None
 
