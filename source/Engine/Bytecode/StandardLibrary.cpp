@@ -13365,7 +13365,7 @@ VMValue Scene_GetTileAnimSequenceFrame(int argCount, VMValue* args, VMThread* th
 
 	TileAnimator* animator = Scene::GetTileAnimator(tileID);
 	if (animator) {
-		return INTEGER_VAL(animator->AnimationIndex);
+		return INTEGER_VAL(animator->FrameIndex);
 	}
 
 	return NULL_VAL;
