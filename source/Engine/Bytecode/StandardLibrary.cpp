@@ -16267,6 +16267,27 @@ VMValue Sound_IsChannelFree(int argCount, VMValue* args, VMThread* thread) {
 	return INTEGER_VAL(AudioManager::AudioIsPlaying(channel % AudioManager::SoundArrayLength));
 }
 /***
+ * Sound.IsChannelPlaying
+ * \desc Checks whether a channel is currently playing a specific sound. Unlike <ref Sound.IsChannelFree>, this is false once the channel has been reused for a different sound.
+ * \param channel (integer): The channel index.
+ * \param sound (integer): The sound index.
+ * \return boolean Returns a boolean value.
+ * \ns Sound
+ */
+VMValue Sound_IsChannelPlaying(int argCount, VMValue* args, Uint32 threadID) {
+	CHECK_ARGCOUNT(2);
+	int channel = GET_ARG(0, GetInteger);
+	ISound* audio = GET_ARG(1, GetSound);
+	if (channel < 0) {
+		THROW_ERROR("Invalid channel index %d.", channel);
+		return NULL_VAL;
+	}
+	if (!audio) {
+		return INTEGER_VAL(0);
+	}
+	return INTEGER_VAL(AudioManager::AudioIsPlaying(channel % AudioManager::SoundArrayLength, audio));
+}
+/***
  * Sound.GetLoopPoint
  * \desc Gets the loop point of a sound index, if it has one.
  * \param sound (integer): The sound index to get the loop point.
@@ -21530,6 +21551,7 @@ Some layer-related functions can only be used with layers of type <ref LAYERTYPE
 	DEF_NATIVE(Sound, AlterChannel);
 	DEF_NATIVE(Sound, GetFreeChannel);
 	DEF_NATIVE(Sound, IsChannelFree);
+	DEF_NATIVE(Sound, IsChannelPlaying);
 	DEF_NATIVE(Sound, GetLoopPoint);
 	DEF_NATIVE(Sound, SetLoopPoint);
 	// #endregion

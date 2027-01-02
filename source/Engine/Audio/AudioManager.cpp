@@ -497,6 +497,13 @@ bool AudioManager::AudioIsPlaying(ISound* audio) {
 	AudioManager::Unlock();
 	return isPlaying;
 }
+bool AudioManager::AudioIsPlaying(int channel, ISound* audio) {
+	bool isPlaying = false;
+	AudioManager::Lock();
+	isPlaying = !SoundArray[channel].Stopped && !SoundArray[channel].Paused && SoundArray[channel].Audio == audio;
+	AudioManager::Unlock();
+	return isPlaying;
+}
 void AudioManager::AudioUnpause(int channel) {
 	AudioManager::Lock();
 	SoundArray[channel].Paused = false;
