@@ -2564,6 +2564,10 @@ void GLRenderer::UpdateClipRect() {
 	}
 }
 void GLRenderer::UpdateOrtho(float left, float top, float right, float bottom) {
+	// The window can be resized or made fullscreen before the views are created
+	if (!Scene::Views[Scene::ViewCurrent].ProjectionMatrix) {
+		return;
+	}
 	Matrix4x4::Ortho(Scene::Views[Scene::ViewCurrent].ProjectionMatrix,
 		left,
 		right,
