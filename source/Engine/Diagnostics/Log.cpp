@@ -29,18 +29,30 @@ FILE* Log::File = nullptr;
 bool Log::Initialized = false;
 char* Log::Buffer = nullptr;
 size_t Log::BufferSize = 0;
+LogCallback Log::Callback;
 
 #if WIN32 || LINUX
 #define USING_COLOR_CODES 1
 #endif
 
 void Log::Init() {
+	if (Initialized) {
+		return;
+	}
+
+	LogLevel = -1;
+	WriteToFile = true;
 	Initialized = true;
 }
 
 void Log::OpenFile(const char* filename) {
 	if (!Initialized || !WriteToFile) {
 		return;
+	}
+
+	if (File) {
+		fclose(File);
+		File = nullptr;
 	}
 
 	std::string pathToLogFile;
@@ -71,16 +83,34 @@ void Log::OpenFile(const char* filename) {
 	}
 }
 
+bool Log::IsLoggingToFile() {
+	return File != nullptr;
+}
+
 void Log::SetLogLevel(int sev) {
 	Log::LogLevel = sev;
 }
 
+void Log::SetCallback(LogCallback callback) {
+	Log::Callback = callback;
+}
+
 void Log::Close() {
+	if (Initialized) {
+		return;
+	}
+
+	Initialized = false;
+	Callback = nullptr;
+
 	if (File) {
 		fclose(File);
 		File = nullptr;
 	}
-	free(Buffer);
+	if (Buffer) {
+		free(Buffer);
+		Buffer = nullptr;
+	}
 }
 
 bool Log::ResizeBuffer(int written_chars) {
@@ -115,8 +145,6 @@ void Log::Print(int sev, const char* format, ...) {
 		return;
 	}
 
-	const char* severityText = NULL;
-
 	va_list args;
 	va_start(args, format);
 	int written_chars = vsnprintf(Buffer, BufferSize, format, args);
@@ -133,6 +161,11 @@ void Log::Print(int sev, const char* format, ...) {
 		va_start(args, format);
 		vsnprintf(Buffer, BufferSize, format, args);
 		va_end(args);
+	}
+
+	if (Log::Callback) {
+		Log::HandleCallback(sev, Buffer);
+		return;
 	}
 
 #if defined(ANDROID)
@@ -210,6 +243,8 @@ void Log::Print(int sev, const char* format, ...) {
 	printf("\x1b[%d;1m", ColorCode);
 #endif
 
+	const char* severityText = "";
+
 	switch (sev) {
 	case LOG_VERBOSE:
 		severityText = "  VERBOSE: ";
@@ -254,23 +289,34 @@ void Log::Print(int sev, const char* format, ...) {
 	}
 }
 
-void Log::PrintSimple(const char* format, ...) {
-	va_list args;
-	va_start(args, format);
-	int written_chars = vsnprintf(Buffer, BufferSize, format, args);
-	va_end(args);
+#define PRINT_VARIADIC_ARGS(fmt) { \
+	va_list args; \
+	va_start(args, fmt); \
+	int written_chars = vsnprintf(Buffer, BufferSize, fmt, args); \
+	va_end(args); \
+	if (written_chars <= 0) { \
+		return; \
+	} \
+	else if ((size_t)written_chars + 1 >= BufferSize) { \
+		if (!ResizeBuffer(written_chars)) { \
+			return; \
+		} \
+		va_start(args, fmt); \
+		vsnprintf(Buffer, BufferSize, fmt, args); \
+		va_end(args); \
+	} \
+}
 
-	if (written_chars <= 0) {
+void Log::PrintSimple(const char* format, ...) {
+	if (!Initialized) {
 		return;
 	}
-	else if ((size_t)written_chars + 1 >= BufferSize) {
-		if (!ResizeBuffer(written_chars)) {
-			return;
-		}
 
-		va_start(args, format);
-		vsnprintf(Buffer, BufferSize, format, args);
-		va_end(args);
+	PRINT_VARIADIC_ARGS(format);
+
+	if (Log::Callback) {
+		Log::HandleCallback(LOG_INFO, Buffer);
+		return;
 	}
 
 	printf("%s", Buffer);
@@ -279,4 +325,19 @@ void Log::PrintSimple(const char* format, ...) {
 	if (File) {
 		fprintf(File, "%s", Buffer);
 	}
+}
+
+void Log::HandleCallback(int sev, const char* text) {
+
+	Log::Callback(sev, text);
+}
+
+void Log::Write(const char* format, ...) {
+	if (!Initialized || !File) {
+		return;
+	}
+
+	PRINT_VARIADIC_ARGS(format);
+
+	fprintf(File, "%s", Buffer);
 }

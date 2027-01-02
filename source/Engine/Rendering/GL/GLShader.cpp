@@ -1,5 +1,6 @@
 #ifdef USING_OPENGL
 
+#include <Engine/Diagnostics/Memory.h>
 #include <Engine/IO/TextStream.h>
 #include <Engine/Rendering/GL/GLRenderer.h>
 #include <Engine/Rendering/GL/GLShader.h>

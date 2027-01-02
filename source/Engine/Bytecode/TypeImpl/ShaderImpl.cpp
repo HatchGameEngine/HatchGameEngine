@@ -1,9 +1,7 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/ShaderImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
-#include <Engine/Bytecode/Value.h>
+#include <Engine/IO/ResourceStream.h>
 #include <Engine/Graphics.h>
 #include <Engine/Rendering/Shader.h>
 
@@ -20,28 +18,27 @@ void ReadFloatVectorArray(ObjArray* array, size_t arrIndex, size_t numElements, 
 void ReadIntVectorArray(ObjArray* array, size_t arrIndex, size_t numElements, void* values);
 void ThrowElementTypeMismatchError(size_t element, const char* expected, const char* elementType);
 
-ObjClass* ShaderImpl::Class = nullptr;
-
-void ShaderImpl::Init() {
-	Class = NewClass(CLASS_SHADER);
+ShaderImpl::ShaderImpl(ScriptManager* manager) {
+	Manager = manager;
+	Class = Manager->NewClass(CLASS_SHADER);
 	Class->NewFn = Constructor;
 
-	ScriptManager::DefineNative(Class, "HasStage", VM_HasStage);
-	ScriptManager::DefineNative(Class, "CanCompile", VM_CanCompile);
-	ScriptManager::DefineNative(Class, "IsValid", VM_IsValid);
-	ScriptManager::DefineNative(Class, "AddStage", VM_AddStage);
-	ScriptManager::DefineNative(Class, "AssignTextureUnit", VM_AssignTextureUnit);
-	ScriptManager::DefineNative(Class, "GetTextureUnit", VM_GetTextureUnit);
-	ScriptManager::DefineNative(Class, "Compile", VM_Compile);
-	ScriptManager::DefineNative(Class, "GetUniformNames", VM_GetUniformNames);
-	ScriptManager::DefineNative(Class, "HasUniform", VM_HasUniform);
-	ScriptManager::DefineNative(Class, "GetUniformType", VM_GetUniformType);
-	ScriptManager::DefineNative(Class, "SetUniform", VM_SetUniform);
-	ScriptManager::DefineNative(Class, "SetTexture", VM_SetTexture);
-	ScriptManager::DefineNative(Class, "Delete", VM_Delete);
+	TYPEIMPL_DEF_NATIVE(HasStage);
+	TYPEIMPL_DEF_NATIVE(CanCompile);
+	TYPEIMPL_DEF_NATIVE(IsValid);
+	TYPEIMPL_DEF_NATIVE(AddStage);
+	TYPEIMPL_DEF_NATIVE(AssignTextureUnit);
+	TYPEIMPL_DEF_NATIVE(GetTextureUnit);
+	TYPEIMPL_DEF_NATIVE(Compile);
+	TYPEIMPL_DEF_NATIVE(GetUniformNames);
+	TYPEIMPL_DEF_NATIVE(HasUniform);
+	TYPEIMPL_DEF_NATIVE(GetUniformType);
+	TYPEIMPL_DEF_NATIVE(SetUniform);
+	TYPEIMPL_DEF_NATIVE(SetTexture);
+	TYPEIMPL_DEF_NATIVE(Delete);
 
-	TypeImpl::RegisterClass(Class);
-	TypeImpl::ExposeClass(Class);
+	RegisterClass();
+	ExposeClass();
 }
 
 #define CHECK_EXISTS(ptr) \
@@ -49,25 +46,25 @@ void ShaderImpl::Init() {
 		throw ScriptException("Shader has been deleted!"); \
 	}
 
-#define GET_ARG(argIndex, argFunction) (StandardLibrary::argFunction(args, argIndex, threadID))
+#define GET_ARG(argIndex, argFunction) (ScriptTypes::argFunction(args, argIndex, thread))
 
 /***
  * \constructor
  * \desc Creates a shader program.
  * \ns Shader
  */
-Obj* ShaderImpl::Constructor() {
+Obj* ShaderImpl::Constructor(VMThread* thread) {
 	Shader* shader = Graphics::CreateShader();
 	if (shader == nullptr) {
 		throw ScriptException("Could not create shader!");
 	}
 
-	ObjShader* obj = New((void*)shader);
+	ObjShader* obj = GetScriptManager(thread)->ImplShader->New((void*)shader);
 	shader->Object = (void*)obj;
 	return (Obj*)obj;
 }
 ObjShader* ShaderImpl::New(void* shaderPtr) {
-	ObjShader* shader = (ObjShader*)NewNativeInstance(sizeof(ObjShader));
+	ObjShader* shader = (ObjShader*)Manager->NewNativeInstance(sizeof(ObjShader));
 	Memory::Track(shader, "NewShader");
 	shader->Object.Class = Class;
 	shader->InstanceObj.Destructor = Dispose;
@@ -93,8 +90,8 @@ void ShaderImpl::Dispose(Obj* object) {
  * \return boolean Returns whether there is a shader stage of the given type.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_HasStage(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 2);
+VMValue ShaderImpl::VM_HasStage(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -116,8 +113,8 @@ VMValue ShaderImpl::VM_HasStage(int argCount, VMValue* args, Uint32 threadID) {
  * \return boolean Returns whether the shader can be compiled.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_CanCompile(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 1);
+VMValue ShaderImpl::VM_CanCompile(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -137,8 +134,8 @@ VMValue ShaderImpl::VM_CanCompile(int argCount, VMValue* args, Uint32 threadID) 
  * \return boolean Returns whether the shader can be used.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_IsValid(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 1);
+VMValue ShaderImpl::VM_IsValid(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -160,8 +157,8 @@ This should not be called multiple times for the same stage.
  * \param shader (string): Filename of the resource containing shader code.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_AddStage(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 3);
+VMValue ShaderImpl::VM_AddStage(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(3);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -190,7 +187,7 @@ VMValue ShaderImpl::VM_AddStage(int argCount, VMValue* args, Uint32 threadID) {
 
 		errorMessage += std::string(error.what());
 
-		ScriptManager::Threads[threadID].ShowErrorLocation(errorMessage.c_str());
+		thread->ShowErrorLocation(errorMessage.c_str());
 	}
 
 	stream->Close();
@@ -204,8 +201,8 @@ This is safe to call multiple times for the same uniform name. This cannot be ca
  * \param uniform (string): The name of the uniform.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_AssignTextureUnit(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 2);
+VMValue ShaderImpl::VM_AssignTextureUnit(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -233,8 +230,8 @@ This can only be called after the shader has been compiled.
  * \return integer Returns an integer value, or `null` if no texture unit was assigned.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_GetTextureUnit(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 2);
+VMValue ShaderImpl::VM_GetTextureUnit(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = GET_ARG(0, GetShader);
 	if (objShader == nullptr) {
@@ -270,8 +267,8 @@ VMValue ShaderImpl::VM_GetTextureUnit(int argCount, VMValue* args, Uint32 thread
  * \return boolean Returns whether the shader was compiled.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_Compile(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 1);
+VMValue ShaderImpl::VM_Compile(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -289,7 +286,7 @@ VMValue ShaderImpl::VM_Compile(int argCount, VMValue* args, Uint32 threadID) {
 
 		errorMessage += std::string(error.what());
 
-		ScriptManager::Threads[threadID].ShowErrorLocation(errorMessage.c_str());
+		thread->ShowErrorLocation(errorMessage.c_str());
 	}
 
 	return INTEGER_VAL(success);
@@ -301,8 +298,8 @@ This can only be called after the shader has been compiled.
  * \return array Returns an array of string values.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_GetUniformNames(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 1);
+VMValue ShaderImpl::VM_GetUniformNames(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -313,16 +310,16 @@ VMValue ShaderImpl::VM_GetUniformNames(int argCount, VMValue* args, Uint32 threa
 		throw ScriptException("Cannot get uniform names before compilation!");
 	}
 
-	if (ScriptManager::Lock()) {
-		ObjArray* array = NewArray();
+	if (thread->Manager->Lock()) {
+		ObjArray* array = thread->Manager->NewArray();
 
 		for (auto it = shader->UniformMap.begin(); it != shader->UniformMap.end();
 			it++) {
-			ObjString* name = CopyString(it->first.c_str());
+			ObjString* name = thread->Manager->CopyString(it->first.c_str());
 			array->Values->push_back(OBJECT_VAL(name));
 		}
 
-		ScriptManager::Unlock();
+		thread->Manager->Unlock();
 		return OBJECT_VAL(array);
 	}
 
@@ -336,8 +333,8 @@ This can only be called after the shader has been compiled.
  * \return boolean Returns whether there is an uniform with the given name.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_HasUniform(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 2);
+VMValue ShaderImpl::VM_HasUniform(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -359,8 +356,8 @@ This can only be called after the shader has been compiled.
  * \return <ref SHADERSTAGE_*> Returns the data type of the uniform, or `null` if there is no uniform with that name.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_GetUniformType(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 2);
+VMValue ShaderImpl::VM_GetUniformType(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(2);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -399,8 +396,8 @@ This can only be called after the shader has been compiled.
  * \paramOpt dataType (<ref SHADERDATATYPE_*>): The data type of the value being sent. This is required if the value being passed is an array.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_SetUniform(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckAtLeastArgCount(argCount, 3);
+VMValue ShaderImpl::VM_SetUniform(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_AT_LEAST_ARGCOUNT(3);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	char* uniformName = GET_ARG(1, GetString);
@@ -871,8 +868,8 @@ The texture unit must have been defined using <ref Shader.AssignTextureUnit> for
  * \param drawable (Drawable): The Drawable to bind to the uniform.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 3);
+VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(3);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;
@@ -905,8 +902,8 @@ VMValue ShaderImpl::VM_SetTexture(int argCount, VMValue* args, Uint32 threadID) 
  * \desc Deletes the shader. It can no longer be used after this function is called.
  * \ns Shader
  */
-VMValue ShaderImpl::VM_Delete(int argCount, VMValue* args, Uint32 threadID) {
-	StandardLibrary::CheckArgCount(argCount, 1);
+VMValue ShaderImpl::VM_Delete(int argCount, VMValue* args, VMThread* thread) {
+	VM_CHECK_ARGCOUNT(1);
 
 	ObjShader* objShader = AS_SHADER(args[0]);
 	Shader* shader = (Shader*)objShader->ShaderPtr;

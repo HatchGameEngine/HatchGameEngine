@@ -1,8 +1,6 @@
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/StandardLibrary.h>
-#include <Engine/Bytecode/TypeImpl/InstanceImpl.h>
 #include <Engine/Bytecode/TypeImpl/MaterialImpl.h>
-#include <Engine/Bytecode/TypeImpl/TypeImpl.h>
 #include <Engine/Bytecode/Types.h>
 #include <Engine/Error.h>
 #include <Engine/Rendering/Material.h>
@@ -12,42 +10,13 @@
 * \desc Representation of a 3D model material.
 */
 
-ObjClass* MaterialImpl::Class = nullptr;
-
-Uint32 Hash_Name = 0;
-
-Uint32 Hash_DiffuseRed = 0;
-Uint32 Hash_DiffuseGreen = 0;
-Uint32 Hash_DiffuseBlue = 0;
-Uint32 Hash_DiffuseAlpha = 0;
-Uint32 Hash_DiffuseTexture = 0;
-
-Uint32 Hash_SpecularRed = 0;
-Uint32 Hash_SpecularGreen = 0;
-Uint32 Hash_SpecularBlue = 0;
-Uint32 Hash_SpecularAlpha = 0;
-Uint32 Hash_SpecularTexture = 0;
-
-Uint32 Hash_AmbientRed = 0;
-Uint32 Hash_AmbientGreen = 0;
-Uint32 Hash_AmbientBlue = 0;
-Uint32 Hash_AmbientAlpha = 0;
-Uint32 Hash_AmbientTexture = 0;
-
-#ifdef MATERIAL_EXPOSE_EMISSIVE
-Uint32 Hash_EmissiveRed = 0;
-Uint32 Hash_EmissiveGreen = 0;
-Uint32 Hash_EmissiveBlue = 0;
-Uint32 Hash_EmissiveAlpha = 0;
-Uint32 Hash_EmissiveTexture = 0;
-#endif
-
-void MaterialImpl::Init() {
-	Class = NewClass(CLASS_MATERIAL);
+MaterialImpl::MaterialImpl(ScriptManager* manager) {
+	Manager = manager;
+	Class = Manager->NewClass(CLASS_MATERIAL);
 	Class->NewFn = Constructor;
-	Class->Initializer = OBJECT_VAL(NewNative(VM_Initializer));
+	Class->Initializer = OBJECT_VAL(Manager->NewNative(VM_Initializer));
 
-	Hash_Name = Murmur::EncryptString("Name");
+	Hash_Name = hsl::ScriptHash::EncryptString("Name");
 
 	/***
     * \field DiffuseRed
@@ -55,35 +24,35 @@ void MaterialImpl::Init() {
     * \ns Material
     * \desc The red component of the diffuse color.
     */
-	Hash_DiffuseRed = Murmur::EncryptString("DiffuseRed");
+	Hash_DiffuseRed = hsl::ScriptHash::EncryptString("DiffuseRed");
 	/***
     * \field DiffuseGreen
     * \type decimal
     * \ns Material
     * \desc The green component of the diffuse color.
     */
-	Hash_DiffuseGreen = Murmur::EncryptString("DiffuseGreen");
+	Hash_DiffuseGreen = hsl::ScriptHash::EncryptString("DiffuseGreen");
 	/***
     * \field DiffuseBlue
     * \type decimal
     * \ns Material
     * \desc The blue component of the diffuse color.
     */
-	Hash_DiffuseBlue = Murmur::EncryptString("DiffuseBlue");
+	Hash_DiffuseBlue = hsl::ScriptHash::EncryptString("DiffuseBlue");
 	/***
     * \field DiffuseAlpha
     * \type decimal
     * \ns Material
     * \desc The alpha component of the diffuse color.
     */
-	Hash_DiffuseAlpha = Murmur::EncryptString("DiffuseAlpha");
+	Hash_DiffuseAlpha = hsl::ScriptHash::EncryptString("DiffuseAlpha");
 	/***
     * \field DiffuseTexture
     * \type integer
     * \ns Material
     * \desc The diffuse texture.
     */
-	Hash_DiffuseTexture = Murmur::EncryptString("DiffuseTexture");
+	Hash_DiffuseTexture = hsl::ScriptHash::EncryptString("DiffuseTexture");
 
 	/***
     * \field SpecularRed
@@ -91,35 +60,35 @@ void MaterialImpl::Init() {
     * \ns Material
     * \desc The red component of the specular color.
     */
-	Hash_SpecularRed = Murmur::EncryptString("SpecularRed");
+	Hash_SpecularRed = hsl::ScriptHash::EncryptString("SpecularRed");
 	/***
     * \field SpecularGreen
     * \type decimal
     * \ns Material
     * \desc The green component of the specular color.
     */
-	Hash_SpecularGreen = Murmur::EncryptString("SpecularGreen");
+	Hash_SpecularGreen = hsl::ScriptHash::EncryptString("SpecularGreen");
 	/***
     * \field SpecularBlue
     * \type decimal
     * \ns Material
     * \desc The blue component of the specular color.
     */
-	Hash_SpecularBlue = Murmur::EncryptString("SpecularBlue");
+	Hash_SpecularBlue = hsl::ScriptHash::EncryptString("SpecularBlue");
 	/***
     * \field SpecularAlpha
     * \type decimal
     * \ns Material
     * \desc The alpha component of the specular color.
     */
-	Hash_SpecularAlpha = Murmur::EncryptString("SpecularAlpha");
+	Hash_SpecularAlpha = hsl::ScriptHash::EncryptString("SpecularAlpha");
 	/***
     * \field SpecularTexture
     * \type integer
     * \ns Material
     * \desc The specular texture.
     */
-	Hash_SpecularTexture = Murmur::EncryptString("SpecularTexture");
+	Hash_SpecularTexture = hsl::ScriptHash::EncryptString("SpecularTexture");
 
 	/***
     * \field AmbientRed
@@ -127,61 +96,61 @@ void MaterialImpl::Init() {
     * \ns Material
     * \desc The red component of the ambient color.
     */
-	Hash_AmbientRed = Murmur::EncryptString("AmbientRed");
+	Hash_AmbientRed = hsl::ScriptHash::EncryptString("AmbientRed");
 	/***
     * \field AmbientGreen
     * \type decimal
     * \ns Material
     * \desc The green component of the ambient color.
     */
-	Hash_AmbientGreen = Murmur::EncryptString("AmbientGreen");
+	Hash_AmbientGreen = hsl::ScriptHash::EncryptString("AmbientGreen");
 	/***
     * \field AmbientBlue
     * \type decimal
     * \ns Material
     * \desc The blue component of the ambient color.
     */
-	Hash_AmbientBlue = Murmur::EncryptString("AmbientBlue");
+	Hash_AmbientBlue = hsl::ScriptHash::EncryptString("AmbientBlue");
 	/***
     * \field AmbientAlpha
     * \type decimal
     * \ns Material
     * \desc The alpha component of the ambient color.
     */
-	Hash_AmbientAlpha = Murmur::EncryptString("AmbientAlpha");
+	Hash_AmbientAlpha = hsl::ScriptHash::EncryptString("AmbientAlpha");
 	/***
     * \field AmbientTexture
     * \type integer
     * \ns Material
     * \desc The ambient texture.
     */
-	Hash_AmbientTexture = Murmur::EncryptString("AmbientTexture");
+	Hash_AmbientTexture = hsl::ScriptHash::EncryptString("AmbientTexture");
 
 #ifdef MATERIAL_EXPOSE_EMISSIVE
-	Hash_EmissiveRed = Murmur::EncryptString("EmissiveRed");
-	Hash_EmissiveGreen = Murmur::EncryptString("EmissiveGreen");
-	Hash_EmissiveBlue = Murmur::EncryptString("EmissiveBlue");
-	Hash_EmissiveAlpha = Murmur::EncryptString("EmissiveAlpha");
-	Hash_EmissiveTexture = Murmur::EncryptString("EmissiveTexture");
+	Hash_EmissiveRed = hsl::ScriptHash::EncryptString("EmissiveRed");
+	Hash_EmissiveGreen = hsl::ScriptHash::EncryptString("EmissiveGreen");
+	Hash_EmissiveBlue = hsl::ScriptHash::EncryptString("EmissiveBlue");
+	Hash_EmissiveAlpha = hsl::ScriptHash::EncryptString("EmissiveAlpha");
+	Hash_EmissiveTexture = hsl::ScriptHash::EncryptString("EmissiveTexture");
 #endif
 
-	TypeImpl::RegisterClass(Class);
-	TypeImpl::ExposeClass(Class);
+	RegisterClass();
+	ExposeClass();
 }
 
-#define GET_ARG(argIndex, argFunction) (StandardLibrary::argFunction(args, argIndex, threadID))
+#define GET_ARG(argIndex, argFunction) (GetScriptManager(thread)->argFunction(args, argIndex, thread))
 
 /***
  * \constructor
  * \desc Creates a material.
  * \ns Material
  */
-Obj* MaterialImpl::Constructor() {
+Obj* MaterialImpl::Constructor(VMThread* thread) {
 	Material* materialPtr = Material::Create(nullptr);
-	return (Obj*)New((void*)materialPtr);
+	return (Obj*)GetScriptManager(thread)->ImplMaterial->New((void*)materialPtr);
 }
 ObjMaterial* MaterialImpl::New(void* materialPtr) {
-	ObjMaterial* material = (ObjMaterial*)NewNativeInstance(sizeof(ObjMaterial));
+	ObjMaterial* material = (ObjMaterial*)Manager->NewNativeInstance(sizeof(ObjMaterial));
 	Memory::Track(material, "NewMaterial");
 	material->Object.Class = Class;
 	material->InstanceObj.PropertyGet = VM_PropertyGet;
@@ -198,11 +167,11 @@ void MaterialImpl::Dispose(Obj* object) {
 	InstanceImpl::Dispose(object);
 }
 
-VMValue MaterialImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadID) {
+VMValue MaterialImpl::VM_Initializer(int argCount, VMValue* args, VMThread* thread) {
 	ObjMaterial* objMaterial = AS_MATERIAL(args[0]);
 	Material* material = objMaterial->MaterialPtr;
 
-	StandardLibrary::CheckArgCount(argCount, 2);
+	VM_CHECK_ARGCOUNT(2);
 
 	char* name = GET_ARG(1, GetString);
 
@@ -213,9 +182,11 @@ VMValue MaterialImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadI
 
 #undef GET_ARG
 
+#define IS_FIELD(fieldName) (hash == GetScriptManager(thread)->ImplMaterial->Hash_##fieldName)
+
 #define GET_COLOR(type, col, idx) \
 	{ \
-		if (hash == Hash_##type##col) { \
+		if (hash == GetScriptManager(thread)->ImplMaterial->Hash_##type##col) { \
 			if (result) \
 				*result = DECIMAL_VAL(material->Color##type[idx]); \
 			return true; \
@@ -224,7 +195,7 @@ VMValue MaterialImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadI
 
 #define GET_TEXTURE(type) \
 	{ \
-		if (hash == Hash_##type##Texture) { \
+		if (hash == GetScriptManager(thread)->ImplMaterial->Hash_##type##Texture) { \
 			Image* image = material->Texture##type; \
 			if (image != nullptr) { \
 				*result = INTEGER_VAL(image->ID); \
@@ -236,19 +207,18 @@ VMValue MaterialImpl::VM_Initializer(int argCount, VMValue* args, Uint32 threadI
 		} \
 	}
 
-bool MaterialImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, Uint32 threadID) {
+bool MaterialImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, VMThread* thread) {
 	ObjMaterial* objMaterial = (ObjMaterial*)object;
 	Material* material = objMaterial->MaterialPtr;
 	if (material == nullptr) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(
-			false, "Material is no longer valid!");
+		thread->ThrowRuntimeError("Material is no longer valid!");
 		return false;
 	}
 
-	if (hash == Hash_Name) {
-		if (ScriptManager::Lock()) {
-			ObjString* string = CopyString(material->Name);
-			ScriptManager::Unlock();
+	if (IS_FIELD(Name)) {
+		if (thread->Manager->Lock()) {
+			ObjString* string = thread->Manager->CopyString(material->Name);
+			thread->Manager->Unlock();
 			*result = OBJECT_VAL(string);
 		}
 		else {
@@ -290,8 +260,8 @@ bool MaterialImpl::VM_PropertyGet(Obj* object, Uint32 hash, VMValue* result, Uin
 
 #define SET_COLOR(type, col, idx) \
 	{ \
-		if (hash == Hash_##type##col) { \
-			if (ScriptManager::DoDecimalConversion(value, hash, threadID)) \
+		if (hash == GetScriptManager(thread)->ImplMaterial->Hash_##type##col) { \
+			if (thread->DoDecimalConversion(value, hash)) \
 				material->Color##type[idx] = AS_DECIMAL(value); \
 			return true; \
 		} \
@@ -307,11 +277,10 @@ static void DoTextureRemoval(Image** image) {
 	}
 }
 
-static void DoTextureReplacement(int imageID, Image** image, Uint32 threadID) {
+static void DoTextureReplacement(int imageID, Image** image, VMThread* thread) {
 	ResourceType* resource = Scene::GetImageResource(imageID);
 	if (!resource) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(
-			false, "Image index \"%d\" is not valid!", imageID);
+		thread->ThrowRuntimeError("Image index \"%d\" is not valid!", imageID);
 		return;
 	}
 
@@ -324,30 +293,28 @@ static void DoTextureReplacement(int imageID, Image** image, Uint32 threadID) {
 
 #define SET_TEXTURE(type) \
 	{ \
-		if (hash == Hash_##type##Texture) { \
+		if (hash == GetScriptManager(thread)->ImplMaterial->Hash_##type##Texture) { \
 			if (IS_NULL(value)) { \
 				DoTextureRemoval(&material->Texture##type); \
 			} \
-			else if (ScriptManager::DoIntegerConversion(value, hash, threadID)) { \
+			else if (thread->DoIntegerConversion(value, hash)) { \
 				DoTextureReplacement( \
-					AS_INTEGER(value), &material->Texture##type, threadID); \
+					AS_INTEGER(value), &material->Texture##type, thread); \
 			} \
 			return true; \
 		} \
 	}
 
-bool MaterialImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint32 threadID) {
+bool MaterialImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, VMThread* thread) {
 	ObjMaterial* objMaterial = (ObjMaterial*)object;
 	Material* material = objMaterial->MaterialPtr;
 	if (material == nullptr) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(
-			false, "Material is no longer valid!");
+		thread->ThrowRuntimeError("Material is no longer valid!");
 		return false;
 	}
 
-	if (hash == Hash_Name) {
-		ScriptManager::Threads[threadID].ThrowRuntimeError(
-			false, "Field cannot be written to!");
+	if (IS_FIELD(Name)) {
+		thread->ThrowRuntimeError("Field cannot be written to!");
 		return true;
 	}
 
@@ -379,5 +346,7 @@ bool MaterialImpl::VM_PropertySet(Obj* object, Uint32 hash, VMValue value, Uint3
 
 	return false;
 }
+
+#undef IS_FIELD
 
 #undef SET_TEXTURE

@@ -1,12 +1,9 @@
 #include <Engine/Application.h>
 #include <Engine/Graphics.h>
 
-#include <Engine/Bytecode/Bytecode.h>
-#include <Engine/Bytecode/GarbageCollector.h>
 #include <Engine/Bytecode/ScriptEntity.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/SourceFileMap.h>
-#include <Engine/Bytecode/VMThreadDebugger.h>
 #include <Engine/Data/DefaultFonts.h>
 #include <Engine/Diagnostics/Clock.h>
 #include <Engine/Diagnostics/Log.h>
@@ -17,6 +14,7 @@
 #include <Engine/Filesystem/Directory.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/Filesystem/VFS/MemoryCache.h>
+#include <Engine/IO/ResourceStream.h>
 #include <Engine/ResourceTypes/ImageFormats/PNG.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
 #include <Engine/Scene/SceneInfo.h>
@@ -27,6 +25,16 @@
 
 #include <Engine/Media/MediaPlayer.h>
 #include <Engine/Media/MediaSource.h>
+
+#ifdef HSL_COMPILER
+#include <HSL/Compiler.h>
+#endif
+#include <HSL/GarbageCollector.h>
+#include <HSL/HSL.h>
+#include <HSL/VMThreadDebugger.h>
+
+#include <Utilities/Log.h>
+#include <Utilities/Memory.h>
 
 #ifdef IOS
 extern "C" {
@@ -124,6 +132,8 @@ int Application::MasterVolume = 100;
 int Application::MusicVolume = 100;
 int Application::SoundVolume = 100;
 
+ScriptManager* Application::GlobalScriptManager = nullptr;
+
 bool HitScreenshotKey = false;
 
 bool Application::DisableDefaultActions = false;
@@ -189,7 +199,12 @@ void Application::Init(int argc, char* args[]) {
 
 	Log::Init();
 
+	// Make the hsl library allocate memory the same way the engine does
+	hsl::Memory::SetFunctions({Memory::Malloc, Memory::Calloc, Memory::Realloc, Memory::Free});
+
+#if 0
 	MemoryPools::Init();
+#endif
 
 	Application::InitPerformanceMetrics();
 
@@ -411,27 +426,95 @@ size_t Application::ProcessCommandLineOption(std::string arg, size_t i) {
 	return i;
 }
 
+static void HandleScriptLog(int level, const char* text) {
+	int sev = Log::LOG_INFO;
+
+	switch (level) {
+	case HSL_LOG_VERBOSE:
+		sev = Log::LOG_VERBOSE;
+		break;
+	case HSL_LOG_WARN:
+		sev = Log::LOG_WARN;
+		break;
+	case HSL_LOG_ERROR:
+		sev = Log::LOG_ERROR;
+		break;
+	case HSL_LOG_IMPORTANT:
+		sev = Log::LOG_IMPORTANT;
+		break;
+	case HSL_LOG_FATAL:
+		sev = Log::LOG_FATAL;
+		break;
+	case HSL_LOG_API:
+		sev = Log::LOG_API;
+		break;
+	}
+
+	Log::Print(sev, "%s", text);
+}
+static void HandleScriptSimpleLog(const char* text) {
+	Log::PrintSimple("%s", text);
+}
+
+#ifdef HSL_COMPILER
+void Application::InitScriptCompiler() {
+	hsl::CompilerSettings& settings = hsl::Compiler::Settings;
+
+#ifdef DEVELOPER_MODE
+	bool writeDebugInfo = true;
+	bool writeSourceFilename = true;
+#else
+	bool writeDebugInfo = false;
+	bool writeSourceFilename = false;
+#endif
+
+#define GET_SETTING(name, var, def) \
+	var = def; \
+	Application::Settings->GetBool("compiler", name, &var)
+
+	GET_SETTING("log", hsl::Compiler::DoLogging, true);
+	GET_SETTING("showWarnings", settings.ShowWarnings, true);
+	GET_SETTING("warnUnusedVariables", settings.WarnUnusedVariables, true);
+	GET_SETTING("warnConstVariables", settings.WarnConstVariables, true);
+	GET_SETTING("warnShadowedVariables", settings.WarnShadowedVariables, true);
+	GET_SETTING("warnUnreachable", settings.WarnUnreachable, true);
+	GET_SETTING("warnDivideByZero", settings.WarnDivideByZero, true);
+	GET_SETTING("warnModuloByZero", settings.WarnModuloByZero, true);
+	GET_SETTING("warnEnumerationTypeChange", settings.WarnEnumerationTypeChange, true);
+
+	GET_SETTING("writeDebugInfo", settings.WriteDebugInfo, writeDebugInfo);
+	GET_SETTING("writeSourceFilename", settings.WriteSourceFilename, writeSourceFilename);
+	GET_SETTING("optimizations", settings.DoOptimizations, true);
+
+#undef GET_SETTING
+
+	Application::Settings->GetBool("dev", "debugCompiler", &settings.PrintChunks);
+}
+#endif
 void Application::InitScripting() {
-	Bytecode::MakeOpcodeInfo();
-
 	SourceFileMap::Init();
-	GarbageCollector::Init();
 
-	Compiler::Init();
+	hsl::Init();
+	hsl::SetScriptsDirectory(SCRIPTS_DIRECTORY_NAME);
+	hsl::Log::SetCallback(HandleScriptLog);
+	hsl::Log::SetSimpleCallback(HandleScriptSimpleLog);
+
+#ifdef HSL_COMPILER
+	InitScriptCompiler();
+#endif
 
 	ScriptManager::Init();
-	ScriptManager::ResetStack();
-	ScriptManager::LinkStandardLibrary();
-	ScriptManager::LinkExtensions();
 
-	Compiler::GetStandardConstants();
+	GlobalScriptManager = new ScriptManager;
+	GlobalScriptManager->NewThread();
+	GlobalScriptManager->LinkHatchStandardLibrary();
 
-#ifdef VM_DEBUG
-	VMThreadDebugger::Initialize();
+#ifdef HSL_COMPILER
+	hsl::Compiler::GetStandardConstants(GlobalScriptManager);
 #endif
 
 	if (SourceFileMap::CheckForUpdate()) {
-		ScriptManager::ForceGarbageCollection();
+		GlobalScriptManager->ForceGarbageCollection(false);
 	}
 }
 void Application::LogEngineVersion() {
@@ -970,7 +1053,9 @@ void Application::GetPerformanceSnapshot() {
 			totalRender / 1000.0);
 	}
 
-	Log::Print(Log::LOG_IMPORTANT, "Garbage Size: %u", (Uint32)GarbageCollector::GarbageSize);
+	if (GlobalScriptManager && GlobalScriptManager->GC) {
+		Log::Print(Log::LOG_IMPORTANT, "Garbage Size: %u", (Uint32)GlobalScriptManager->GC->GarbageSize);
+	}
 }
 double Application::GetOverdelay() {
 	return Overdelay;
@@ -1029,11 +1114,11 @@ void Application::UpdateWindowTitle() {
 
 void Application::EndGame() {
 	// Call Application.OnGameEnd
-	ScriptManager::CallStaticClassFunction("Application", "OnGameEnd");
+	GlobalScriptManager->CallStaticClassFunction("Application", "OnGameEnd");
 
 	if (!Running) {
 		// Call Application.OnQuit if no longer running
-		ScriptManager::CallStaticClassFunction("Application", "OnQuit");
+		GlobalScriptManager->CallStaticClassFunction("Application", "OnQuit");
 	}
 
 	Application::UnloadDefaultFont();
@@ -1051,9 +1136,9 @@ void Application::EndGame() {
 
 	AudioManager::LowPassFilter = 0.0f;
 
-	Application::TerminateScripting();
+	Entity::UnloadAll(GlobalScriptManager);
 
-	Entity::UnloadAll();
+	Application::TerminateScripting();
 
 	Entity::DisableAutoAnimate = false;
 	Entity::UseAnimationFrameSkip = true;
@@ -1163,7 +1248,7 @@ bool Application::ChangeGame(const char* path) {
 	Application::UpdateWindowTitle();
 
 	// Call Application.OnGameChange
-	ScriptManager::CallStaticClassFunction("Application", "OnGameChange");
+	GlobalScriptManager->CallStaticClassFunction("Application", "OnGameChange");
 
 	return true;
 }
@@ -1394,7 +1479,9 @@ void Application::LoadDevSettings() {
 
 	if (!Running) {
 		Application::Settings->GetBool("dev", "writeLogFile", &Log::WriteToFile);
+#ifdef MEMORY_TRACKING
 		Application::Settings->GetBool("dev", "trackMemory", &Memory::IsTracking);
+#endif
 	}
 
 	int logLevel = 0;
@@ -2061,17 +2148,17 @@ void Application::StartGame(const char* startingScene) {
 	Application::LoadDefaultFont();
 	Application::InitScripting();
 
-	Entity::InitAll();
+	Entity::InitAll(GlobalScriptManager);
 
 	Scene::Init();
 	Scene::Prepare();
 	Scene::Initialize();
 
 	// Load initial scripts
-	ScriptManager::LoadScript("init.hsl");
+	GlobalScriptManager->LoadScript(&GlobalScriptManager->Threads[0], "init.hsl");
 
 	if (ScriptManager::LoadAllClasses) {
-		ScriptManager::LoadClasses();
+		GlobalScriptManager->LoadClasses();
 	}
 
 	// Load Static class
@@ -2163,8 +2250,8 @@ void Application::MainLoop() {
 	}
 
 #ifdef VM_DEBUG
-	if (ToggleDebugger && ScriptManager::ThreadCount > 0) {
-		VMThreadDebugger* debugger;
+	if (ToggleDebugger && GlobalScriptManager->ThreadCount > 0) {
+		hsl::VMThreadDebugger* debugger;
 		bool wasInterrupted;
 
 		printf("Entering debugger.\n");
@@ -2176,7 +2263,7 @@ void Application::MainLoop() {
 			AudioManager::SetInterrupted(true);
 		}
 
-		debugger = new VMThreadDebugger(&ScriptManager::Threads[0]);
+		debugger = new hsl::VMThreadDebugger(&GlobalScriptManager->Threads[0]);
 		debugger->Enter();
 		debugger->MainLoop();
 		debugger->Exit();
@@ -2269,7 +2356,9 @@ void Application::Cleanup() {
 	Memory::PrintLeak();
 	Memory::ClearTrackedMemory();
 
+#if 0
 	MemoryPools::Dispose();
+#endif
 
 	Log::Close();
 
@@ -2282,19 +2371,15 @@ void Application::Cleanup() {
 #endif
 }
 void Application::TerminateScripting() {
-	ScriptManager::Dispose();
+	if (GlobalScriptManager) {
+		delete GlobalScriptManager;
+		GlobalScriptManager = nullptr;
+	}
+
 	SourceFileMap::Dispose();
-	Compiler::Dispose();
-	GarbageCollector::Dispose();
-#ifdef VM_DEBUG
-	VMThreadDebugger::Dispose();
-#endif
-	Bytecode::FreeOpcodeInfo();
+	hsl::Dispose();
 
 	ScriptManager::LoadAllClasses = false;
-#ifdef VM_DEBUG
-	ScriptManager::BreakpointsEnabled = false;
-#endif
 }
 
 static char* ParseGameConfigText(XMLNode* parent, const char* option) {

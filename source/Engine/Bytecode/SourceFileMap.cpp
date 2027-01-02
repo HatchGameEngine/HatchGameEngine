@@ -1,17 +1,26 @@
-#include <Engine/Application.h>
-#include <Engine/Bytecode/Compiler.h>
 #include <Engine/Bytecode/ScriptManager.h>
 #include <Engine/Bytecode/SourceFileMap.h>
 #include <Engine/Diagnostics/Log.h>
-#include <Engine/Exceptions/CompilerErrorException.h>
 #include <Engine/Filesystem/Directory.h>
 #include <Engine/Filesystem/File.h>
 #include <Engine/Filesystem/Path.h>
+#include <Engine/Hashing/CombinedHash.h>
 #include <Engine/Hashing/FNV1A.h>
 #include <Engine/IO/FileStream.h>
 #include <Engine/IO/ResourceStream.h>
-#include <Engine/ResourceTypes/ResourceManager.h>
 #include <Engine/Utilities/StringUtils.h>
+
+#ifdef HSL_COMPILER
+#include <HSL/Compiler.h>
+#include <HSL/Exceptions/CompilerErrorException.h>
+
+using hsl::Compiler;
+#endif
+
+#include <HSL/ScriptHash.h>
+
+#include <Engine/Application.h>
+#include <Engine/ResourceTypes/ResourceManager.h>
 
 #define SOURCEFILEMAP_NAME "cache://SourceFileMap.bin"
 
@@ -35,7 +44,7 @@ void SourceFileMap::Init() {
 		SourceFileMap::Checksums = new HashMap<Uint32>(CombinedHash::EncryptData, 16);
 	}
 	if (SourceFileMap::ClassMap == NULL) {
-		SourceFileMap::ClassMap = new HashMap<vector<Uint32>*>(Murmur::EncryptData, 16);
+		SourceFileMap::ClassMap = new HashMap<vector<Uint32>*>(hsl::ScriptHash::EncryptData, 16);
 	}
 
 	#if __APPLE__
@@ -88,7 +97,7 @@ void SourceFileMap::Load() {
 		Log::Print(Log::LOG_ERROR, "Could not find ClassMap!");
 	}
 
-#ifndef NO_SCRIPT_COMPILING
+#if defined(HSL_COMPILER) && !defined(NO_SCRIPT_COMPILING)
 	SourceFileMap::AllowCompilation = true;
 	SourceFileMap::ReadFileMap();
 #endif
@@ -125,7 +134,7 @@ void SourceFileMap::ReadFileMap() {
 bool SourceFileMap::CheckForUpdate() {
 	SourceFileMap::Load();
 
-#ifndef NO_SCRIPT_COMPILING
+#if defined(HSL_COMPILER) && !defined(NO_SCRIPT_COMPILING)
 	if (!SourceFileMap::AllowCompilation) {
 		return false;
 	}
@@ -266,49 +275,48 @@ bool SourceFileMap::CheckForUpdate() {
 				}
 			}
 
-			MemoryStream* memStream = MemoryStream::New(0x100);
-			if (memStream) {
-				bool didCompile = false;
+			bool didCompile = false;
 
-				Compiler* compiler = new Compiler;
-				compiler->CurrentSettings = Compiler::Settings;
+			Compiler* compiler = new Compiler(Application::GlobalScriptManager);
+			compiler->CurrentSettings = Compiler::Settings;
 
-				compiler->Initialize();
-				compiler->SetupLocals();
+			compiler->Initialize();
+			compiler->SetupLocals();
 
-				try {
-					didCompile = compiler->Compile(scriptFilename, source, memStream);
-				}
-				catch (const CompilerErrorException& error) {
-					compiler->ShowWarnings();
+			Uint8* output = nullptr;
+			size_t outputLength = 0;
 
-					HandleCompileError(error.what());
-				}
+			try {
+				compiler->Compile(scriptFilename, source, &output, &outputLength);
 
-				if (didCompile) {
-					Stream* outStream = mainVfs->OpenWriteStream(outFile);
-					if (outStream) {
-						outStream->WriteBytes(memStream->pointer_start, memStream->Position());
-						mainVfs->CloseStream(outStream);
-					}
-					else {
-						Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outFile);
-					}
-
-					// Add this file to the list
-					AddToList(compiler, filenameHash);
-
-					// Update checksum
-					SourceFileMap::Checksums->Put(filenameHash, newChecksum);
-				}
-
-				memStream->Close();
-
-				delete compiler;
+				didCompile = true;
 			}
-			else {
-				Log::Print(Log::LOG_ERROR, "Not enough memory for compiling \"%s\"!", outFile);
+			catch (const hsl::CompilerErrorException& error) {
+				compiler->ShowWarnings();
+
+				HandleCompileError(error.what());
 			}
+
+			if (didCompile) {
+				Stream* outStream = mainVfs->OpenWriteStream(outFile);
+				if (outStream) {
+					outStream->WriteBytes(output, outputLength);
+					mainVfs->CloseStream(outStream);
+				}
+				else {
+					Log::Print(Log::LOG_ERROR, "Couldn't open \"%s\"!", outFile);
+				}
+
+				// Add this file to the list
+				AddToList(compiler, filenameHash);
+
+				// Update checksum
+				SourceFileMap::Checksums->Put(filenameHash, newChecksum);
+			}
+
+			Memory::Free(output);
+
+			delete compiler;
 
 			Compiler::FinishCompiling();
 		}
@@ -364,6 +372,7 @@ bool SourceFileMap::CheckForUpdate() {
 	return false;
 #endif
 }
+#ifdef HSL_COMPILER
 void SourceFileMap::HandleCompileError(const char* error) {
 	Log::Print(Log::LOG_ERROR, error);
 
@@ -413,6 +422,7 @@ void SourceFileMap::AddToList(Compiler* compiler, Uint32 filenameHash) {
 		}
 	}
 }
+#endif
 
 void SourceFileMap::Dispose() {
 	if (SourceFileMap::Checksums) {

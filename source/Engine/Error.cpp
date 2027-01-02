@@ -1,7 +1,8 @@
-#include <Engine/Application.h>
 #include <Engine/Diagnostics/Log.h>
 #include <Engine/Error.h>
 #include <Engine/Includes/Standard.h>
+
+#include <Engine/Application.h>
 #include <Engine/Includes/StandardSDL2.h>
 
 void Error::ShowFatal(const char* errorString, bool showMessageBox) {
