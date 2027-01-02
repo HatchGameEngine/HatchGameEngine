@@ -32,7 +32,7 @@ jobs:
       - name: Generate HSL documentation
         run: |
           mkdir -p ${{ github.workspace }}/docs/hsl/stdlib
-          python ${{ github.workspace }}/tools/docgen/ --dox -i ${{ github.workspace }}/source/Libraries/hsl/source/HSL/TypeImpl ${{ github.workspace }}/source/Libraries/hsl/source/HSL/StandardLibrary ${{ github.workspace }}/source/Engine/Bytecode ${{ github.workspace }}/source/Libraries/hsl/source -o ${{ github.workspace }}/docs/hsl/stdlib
+          python ${{ github.workspace }}/tools/docgen/ --dox -i ${{ github.workspace }}/source/Libraries/hsl/source/HSL/TypeImpl ${{ github.workspace }}/source/Libraries/hsl/source/HSL/StandardLibrary ${{ github.workspace }}/source/Engine/Bytecode ${{ github.workspace }}/source/Engine/Types -o ${{ github.workspace }}/docs/hsl/stdlib
 
       - name: Generate Doxygen documentation
         run: doxygen
