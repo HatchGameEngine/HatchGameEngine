@@ -5,6 +5,7 @@
 
 #include <Engine/Application.h>
 #include <Engine/Includes/StandardSDL2.h>
+#include <Engine/ResourceTypes/ModLoader.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
 
 #if UNIX
@@ -667,6 +668,13 @@ std::string Path::GetForLocation(PathLocation location, bool makeDirs, bool allo
 		break;
 	// save://
 	case PathLocation::SAVEGAME:
+#ifdef ENABLE_MODS
+		// An active mod with RedirectSave stores its saves in its own folder
+		if (ModLoader::CustomUserFileDir != "") {
+			finalPath = ModLoader::CustomUserFileDir;
+			break;
+		}
+#endif
 		finalPath = GetBaseUserPath();
 		if (finalPath != "") {
 			suffix = Application::GetSavesDir();

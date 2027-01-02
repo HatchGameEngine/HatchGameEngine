@@ -63,6 +63,7 @@ private:
 	static void EndGame();
 	static void UnloadGame();
 	static void Restart(bool keepScene);
+	static void StopAudioAndRumble();
 	static void LoadVideoSettings();
 	static void LoadAudioSettings();
 	static void LoadKeyBinds();
@@ -87,6 +88,8 @@ private:
 	static int HandleAppEvents(void* data, SDL_Event* event);
 	static bool IsResourcesBrowserAvailable();
 	static void DrawDevString(const char* string, int x, int y, int align, bool isSelected);
+	static float MeasureDevString(const char* string);
+	static std::string FitDevString(std::string string, float maxWidth);
 	static void OpenDevMenu();
 	static void CloseDevMenu();
 	static void SetBlendColor(int color);
@@ -114,6 +117,9 @@ private:
 	static void DevMenu_SettingsMenu();
 	static void DevMenu_VideoMenu();
 	static void DevMenu_AudioMenu();
+#ifdef ENABLE_MODS
+	static void DevMenu_ModsMenu();
+#endif
 
 public:
 	static vector<std::string> CmdLineArgs;
@@ -160,6 +166,7 @@ public:
 	static bool DevConvertModels;
 	static bool AllowCmdLineSceneLoad;
 	static bool DisableDefaultActions;
+	static bool EngineMenuEnabled;
 
 	static bool DevMenuActivated;
 	static DeveloperMenu DevMenu;

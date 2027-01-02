@@ -1457,6 +1457,17 @@ VMValue Application_ShowFPSCounter(int argCount, VMValue* args, VMThread* thread
 	return NULL_VAL;
 }
 /***
+ * Application.EnableEngineMenu
+ * \desc Enables or disables the engine menu, which the Escape key opens when the engine isn't built with developer mode. While it's disabled, the key closes the application.
+ * \param enable (boolean): Whether to enable the engine menu.
+ * \ns Application
+ */
+VMValue Application_EnableEngineMenu(int argCount, VMValue* args, VMThread* thread) {
+	CHECK_ARGCOUNT(1);
+	Application::EngineMenuEnabled = !!GET_ARG(0, GetInteger);
+	return NULL_VAL;
+}
+/***
  * Application.GetKeyBind
  * \desc Gets a keybind.
  * \param keyBind (<ref KeyBind_*>): The keybind.
@@ -10970,7 +10981,7 @@ VMValue Music_Play(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	if (loopPoint == AUDIO_LOOP_DEFAULT) {
+	if (audio && loopPoint == AUDIO_LOOP_DEFAULT) {
 		loopPoint = audio->LoopPoint;
 	}
 
@@ -15959,7 +15970,7 @@ VMValue Sound_Play(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	if (loopPoint == AUDIO_LOOP_DEFAULT) {
+	if (audio && loopPoint == AUDIO_LOOP_DEFAULT) {
 		loopPoint = audio->LoopPoint;
 	}
 
@@ -16090,7 +16101,7 @@ VMValue Sound_PlayMultiple(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	if (loopPoint == AUDIO_LOOP_DEFAULT) {
+	if (audio && loopPoint == AUDIO_LOOP_DEFAULT) {
 		loopPoint = audio->LoopPoint;
 	}
 
@@ -16139,7 +16150,7 @@ VMValue Sound_PlayAtChannel(int argCount, VMValue* args, VMThread* thread) {
 		return NULL_VAL;
 	}
 
-	if (loopPoint == AUDIO_LOOP_DEFAULT) {
+	if (audio && loopPoint == AUDIO_LOOP_DEFAULT) {
 		loopPoint = audio->LoopPoint;
 	}
 
@@ -19468,6 +19479,7 @@ They require the Game SDK library to be present.
 	DEF_NATIVE(Application, UseFixedTimestep);
 	DEF_NATIVE(Application, GetFPS);
 	DEF_NATIVE(Application, ShowFPSCounter);
+	DEF_NATIVE(Application, EnableEngineMenu);
 	DEF_NATIVE(Application, GetKeyBind);
 	DEF_NATIVE(Application, SetKeyBind);
 	DEF_NATIVE(Application, GetGameTitle);

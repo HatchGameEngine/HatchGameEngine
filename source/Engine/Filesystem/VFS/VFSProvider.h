@@ -40,7 +40,7 @@ private:
 	Uint16 Flags;
 
 protected:
-	bool Opened;
+	bool Opened = false;
 	std::vector<VFSOpenStream> OpenStreams;
 
 	void AddOpenStream(VFSEntry* entry, Stream* stream);

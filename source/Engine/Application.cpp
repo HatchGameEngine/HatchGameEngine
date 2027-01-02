@@ -16,7 +16,9 @@
 #include <Engine/Filesystem/VFS/MemoryCache.h>
 #include <Engine/IO/ResourceStream.h>
 #include <Engine/ResourceTypes/ImageFormats/PNG.h>
+#include <Engine/ResourceTypes/ModLoader.h>
 #include <Engine/ResourceTypes/ResourceManager.h>
+#include <Engine/ResourceTypes/SceneFormats/RSDKSceneReader.h>
 #include <Engine/Scene/SceneInfo.h>
 #include <Engine/TextFormats/XML/XMLNode.h>
 #include <Engine/TextFormats/XML/XMLParser.h>
@@ -137,6 +139,7 @@ ScriptManager* Application::GlobalScriptManager = nullptr;
 bool HitScreenshotKey = false;
 
 bool Application::DisableDefaultActions = false;
+bool Application::EngineMenuEnabled = false;
 bool Application::DevMenuActivated = false;
 DeveloperMenu Application::DevMenu;
 
@@ -1143,6 +1146,8 @@ void Application::EndGame() {
 	Entity::DisableAutoAnimate = false;
 	Entity::UseAnimationFrameSkip = true;
 
+	Application::EngineMenuEnabled = false;
+
 	Discord::Dispose();
 }
 
@@ -1677,6 +1682,18 @@ void Application::PollEvents() {
 				Application::ShowFPS = !Application::ShowFPS;
 				break;
 			}
+#ifndef DEVELOPER_MODE
+			// Open engine menu (non-dev)
+			else if (key == KeyBindsSDL[(int)KeyBind::DevMenuToggle] && !Application::DisableDefaultActions) {
+				if (Application::EngineMenuEnabled) {
+					Application::DevMenuActivated ? Application::CloseDevMenu() : Application::OpenDevMenu();
+				}
+				else {
+					Running = false;
+				}
+				break;
+			}
+#endif
 
 			if (Application::DevMode) {
 				// Quit application (dev)
@@ -1743,6 +1760,13 @@ void Application::PollEvents() {
 						Scene::CurrentScene,
 						MAX_RESOURCE_PATH_LENGTH);
 
+#ifdef ENABLE_MODS
+					// Rescan the mods so files added while the game is running are found
+					ModLoader::RescanMods();
+#endif
+
+					Application::StopAudioAndRumble();
+
 					Application::Restart(true);
 					Application::StartGame(lastScene);
 					if (Application::DevMenuActivated) {
@@ -1757,10 +1781,7 @@ void Application::PollEvents() {
 					BenchmarkFrame = 0;
 					BenchmarkCounter = 0.0f;
 
-					InputManager::ControllerStopRumble();
-					AudioManager::AudioStopAll();
-					AudioManager::ClearMusic();
-					AudioManager::LowPassFilter = 0.0f;
+					Application::StopAudioAndRumble();
 
 					if (Application::DevMenuActivated) {
 						Application::CloseDevMenu();
@@ -1887,6 +1908,21 @@ void Application::RunFrame(int runFrames) {
 	InputManager::OnFrameBegin();
 	Application::PollEvents();
 	Metrics.Event.End();
+
+#ifdef ENABLE_MODS
+	if (DevMenu.ModsChanged && !Application::DevMenuActivated) {
+		DevMenu.ModsChanged = false;
+
+		Application::StopAudioAndRumble();
+
+		ModLoader::SaveMods();
+		ModLoader::LoadMods(false);
+		RSDKSceneReader::UnloadNameLists();
+		Application::Restart(false);
+		Application::StartGame(StartingScene);
+		Application::UpdateWindowTitle();
+	}
+#endif
 
 	// BUG: Having Stepper on prevents the first
 	//   frame of a new scene from Updating, but still rendering.
@@ -2712,6 +2748,25 @@ void Application::LoadGameInfo() {
 	}
 }
 
+static XMLNode* ReadSceneConfig(VFSFile& file) {
+	XMLNode* xml = nullptr;
+
+	MemoryStream* stream = MemoryStream::New(file.Data, file.Size);
+	if (stream) {
+		xml = XMLParser::ParseFromStream(stream);
+		stream->Close();
+	}
+
+	return xml;
+}
+static bool IsModSceneConfig(VFSFile& file) {
+#ifdef ENABLE_MODS
+	return StringUtils::StartsWith(file.MountName.c_str(), MODLOADER_MOUNT_PREFIX);
+#else
+	return false;
+#endif
+}
+
 void Application::LoadSceneInfo(int activeCategory, int currentSceneNum, bool keepScene) {
 	XMLNode* sceneConfig = nullptr;
 	int startSceneNum = currentSceneNum;
@@ -2720,16 +2775,37 @@ void Application::LoadSceneInfo(int activeCategory, int currentSceneNum, bool ke
 	Scene::CurrentSceneInList = 0;
 
 	// Open and read SceneConfig
-	if (ResourceManager::ResourceExists("Game/SceneConfig.xml")) {
-		sceneConfig = XMLParser::ParseFromResource("Game/SceneConfig.xml");
-	}
-	else if (ResourceManager::ResourceExists("SceneConfig.xml")) {
-		sceneConfig = XMLParser::ParseFromResource("SceneConfig.xml");
+	std::vector<VFSFile> files = ResourceManager::GetVFS()->LoadAllFiles({"Game/SceneConfig.xml", "SceneConfig.xml"});
+	for (size_t i = 0; i < files.size(); i++) {
+		if (!IsModSceneConfig(files[i])) {
+			sceneConfig = ReadSceneConfig(files[i]);
+			break;
+		}
 	}
 
 	// Parse Scene List
 	if (sceneConfig) {
-		if (SceneInfo::Load(sceneConfig->children[0])) {
+		SceneInfo::Load(sceneConfig->children[0]);
+
+#ifdef ENABLE_MODS
+		// Mods with a higher priority are applied last
+		for (size_t i = files.size(); i > 0; i--) {
+			VFSFile& file = files[i - 1];
+			if (!IsModSceneConfig(file)) {
+				continue;
+			}
+
+			XMLNode* modConfig = ReadSceneConfig(file);
+			if (modConfig) {
+				if (modConfig->children.size() > 0) {
+					SceneInfo::LoadMod(modConfig->children[0], file.MountName.c_str() + strlen(MODLOADER_MOUNT_PREFIX));
+				}
+				XMLParser::Free(modConfig);
+			}
+		}
+#endif
+
+		if (SceneInfo::Categories.size() > 0) {
 			// Read category and starting scene number to be used by the SceneConfig
 			if (Application::GameConfig) {
 				XMLNode* node = Application::GameConfig->children[0];
@@ -2794,6 +2870,10 @@ void Application::LoadSceneInfo(int activeCategory, int currentSceneNum, bool ke
 
 		XMLParser::Free(sceneConfig);
 	}
+
+	for (size_t i = 0; i < files.size(); i++) {
+		Memory::Free(files[i].Data);
+	}
 }
 
 void Application::DevNavigateSceneList(bool previous) {
@@ -2836,10 +2916,7 @@ void Application::DevNavigateSceneList(bool previous) {
 
 	BenchmarkFrame = 0;
 	BenchmarkCounter = 0.0f;
-	InputManager::ControllerStopRumble();
-	AudioManager::AudioStopAll();
-	AudioManager::ClearMusic();
-	AudioManager::LowPassFilter = 0.0f;
+	Application::StopAudioAndRumble();
 
 	Scene::SetCurrent(categoryName, sceneName);
 	StringUtils::Copy(Scene::NextScene,
@@ -3078,6 +3155,13 @@ int Application::HandleAppEvents(void* data, SDL_Event* event) {
 	}
 }
 
+void Application::StopAudioAndRumble() {
+	InputManager::ControllerStopRumble();
+	AudioManager::AudioStopAll();
+	AudioManager::ClearMusic();
+	AudioManager::LowPassFilter = 0.0f;
+}
+
 bool Application::IsResourcesBrowserAvailable() {
 	VFSProvider* mainVfs = ResourceManager::GetMainResource();
 	if (!mainVfs) {
@@ -3086,6 +3170,37 @@ bool Application::IsResourcesBrowserAvailable() {
 
 	std::string testPath = "Test/path";
 	return mainVfs->TransformFilename(testPath.c_str()) == testPath;
+}
+
+float Application::MeasureDevString(const char* string) {
+	float scaleX = (float)DevMenu.CurrentWindowWidth / Application::WindowWidth;
+
+	TextDrawParams textParams;
+	textParams.FontSize = 15 * scaleX;
+	textParams.Ascent = DefaultFont->Ascent;
+	textParams.Descent = DefaultFont->Descent;
+	textParams.Leading = DefaultFont->Leading;
+
+	float maxW = 0.0, maxH = 0.0;
+	Graphics::MeasureText(DefaultFont, string, &textParams, maxW, maxH);
+	return maxW / scaleX;
+}
+
+std::string Application::FitDevString(std::string string, float maxWidth) {
+	if (MeasureDevString(string.c_str()) <= maxWidth) {
+		return string;
+	}
+
+	while (!string.empty() && MeasureDevString((string + "...").c_str()) > maxWidth) {
+		while (!string.empty() && ((unsigned char)string.back() & 0xC0) == 0x80) {
+			string.pop_back();
+		}
+		if (!string.empty()) {
+			string.pop_back();
+		}
+	}
+
+	return string + "...";
 }
 
 void Application::DrawDevString(const char* string, int x, int y, int align, bool isSelected) {
@@ -3171,6 +3286,7 @@ void Application::OpenDevMenu() {
 	DevMenu.SubSelection = 0;
 	DevMenu.SubScrollPos = 0;
 	DevMenu.Timer = 0;
+	DevMenu.ReorderingMod = false;
 
 	DevMenu.WindowScale = Application::WindowScale;
 	SDL_GetWindowSize(
@@ -3215,21 +3331,39 @@ void Application::CloseDevMenu() {
 	AudioManager::Unlock();
 }
 
-void Application::DevMenu_DrawMainMenu() {
-	const char* selectionNames[] = {"Resume", "Restart", "Scene Select", "Settings", "Exit"};
+static const char* DevMenuOptionNames[] = {"Resume", "Restart", "Scene Select", "Settings", "Mods", "Exit"};
+static const char* DevMenuOptionTooltips[] = {"Resume the game.", "Restart the current scene.", "Navigate to a certain scene.", "Adjust the application's settings.", "Enable, disable, and reorder mods.", "Close the application."};
 
+// Without DEVELOPER_MODE, the dev menu becomes the engine menu with limited options
+#ifdef DEVELOPER_MODE
+#define DEVMENU_TITLE "Hatch Engine Developer Menu"
+#ifdef ENABLE_MODS
+static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_RESTART, DEVMENU_SCENESELECT, DEVMENU_SETTINGS, DEVMENU_MODS, DEVMENU_EXIT};
+#else
+static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_RESTART, DEVMENU_SCENESELECT, DEVMENU_SETTINGS, DEVMENU_EXIT};
+#endif
+#else
+#define DEVMENU_TITLE "Hatch Engine Menu"
+#ifdef ENABLE_MODS
+static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_SETTINGS, DEVMENU_MODS, DEVMENU_EXIT};
+#else
+static const int DevMenuOptions[] = {DEVMENU_RESUME, DEVMENU_SETTINGS, DEVMENU_EXIT};
+#endif
+#endif
+
+void Application::DevMenu_DrawMainMenu() {
 	DevMenu_DrawTitleBar();
 	DrawRectangle(0, 82, 128, 124, 0x000000, 0xC0);
 	DrawRectangle(144, 82, Application::WindowWidth - 144, 124, 0x000000, 0xC0);
 
-	for (size_t i = 0, y = 109; i < std::size(selectionNames); ++i, y += 14) {
-		DrawDevString(selectionNames[i], 16, y, ALIGN_LEFT, (size_t)DevMenu.Selection == i);
+	for (size_t i = 0, y = 109; i < std::size(DevMenuOptions); ++i, y += 14) {
+		DrawDevString(DevMenuOptionNames[DevMenuOptions[i]], 16, y, ALIGN_LEFT, (size_t)DevMenu.Selection == i);
 	}
 }
 
 void Application::DevMenu_DrawTitleBar() {
 	DrawRectangle(0, 16, Application::WindowWidth, 54, 0x000000, 0xC0);
-	DrawDevString("Hatch Engine Developer Menu",
+	DrawDevString(DEVMENU_TITLE,
 		Application::WindowWidth / 2,
 		20,
 		ALIGN_CENTER,
@@ -3294,38 +3428,31 @@ void Application::DevMenu_MainMenu() {
 		Application::GameVersion);
 	DrawDevString(versionDisplay, Application::WindowWidth / 2, 50, ALIGN_CENTER, true);
 
-	const char* tooltips[] = {"Resume the game.",
-		"Restart the current scene.",
-		"Navigate to a certain scene.",
-		"Adjust the application's settings.",
-		"Close the application."};
-	DrawDevString(tooltips[DevMenu.Selection], 160, 86, ALIGN_LEFT, true);
+	int option = DevMenuOptions[DevMenu.Selection];
+	DrawDevString(DevMenuOptionTooltips[option], 160, 86, ALIGN_LEFT, true);
 
-	if (DevMenu.Selection == 2 &&
+	if (option == DEVMENU_SCENESELECT &&
 		SceneInfo::Categories.empty() &&
 		!DevMenu.ResourcesBrowserAvailable) {
 		DrawDevString("Warning: No scene list is loaded.", 160, 101, ALIGN_LEFT, false);
 		DrawDevString("This option is disabled.", 160, 116, ALIGN_LEFT, false);
 	}
 
-	DevMenu_MoveSelection(DevMenu.Selection, (int)std::size(tooltips));
+	DevMenu_MoveSelection(DevMenu.Selection, (int)std::size(DevMenuOptions));
 
 	if (DevMenu_IsConfirmPressed()) {
-		switch (DevMenu.Selection) {
-		case 0:
+		switch (DevMenuOptions[DevMenu.Selection]) {
+		case DEVMENU_RESUME:
 			CloseDevMenu();
 			break;
-		case 1:
+		case DEVMENU_RESTART:
 			CloseDevMenu();
 			BenchmarkFrame = 0;
-			InputManager::ControllerStopRumble();
-			AudioManager::AudioStopAll();
-			AudioManager::ClearMusic();
-			AudioManager::LowPassFilter = 0.0f;
+			Application::StopAudioAndRumble();
 			Scene::Restart();
 			UpdateWindowTitle();
 			break;
-		case 2:
+		case DEVMENU_SCENESELECT:
 			switch (DevMenu.SceneBrowserMode) {
 			case SCENEBROWSER_RESOURCES:
 				DevMenu_OpenResourcesBrowser();
@@ -3343,10 +3470,19 @@ void Application::DevMenu_MainMenu() {
 				break;
 			}
 			break;
-		case 3:
+		case DEVMENU_SETTINGS:
 			DevMenu.State = Application::DevMenu_SettingsMenu;
 			break;
-		case 4:
+#ifdef ENABLE_MODS
+		case DEVMENU_MODS:
+			// Detect mods added since the list was last loaded
+			ModLoader::LoadMods(true);
+			DevMenu.State = Application::DevMenu_ModsMenu;
+			DevMenu.SubScrollPos = 0;
+			DevMenu.ReorderingMod = false;
+			break;
+#endif
+		case DEVMENU_EXIT:
 			Running = false;
 			break;
 		}
@@ -3578,9 +3714,7 @@ void Application::DevMenu_ResourcesBrowserMenu() {
 
 			DevMenu_CloseResourcesBrowser();
 			CloseDevMenu();
-			AudioManager::AudioStopAll();
-			AudioManager::ClearMusic();
-			AudioManager::LowPassFilter = 0.0f;
+			Application::StopAudioAndRumble();
 		}
 
 		DevMenu.SubSelection = 0;
@@ -3647,9 +3781,7 @@ void Application::DevMenu_SceneSelectMenu() {
 
 	if (DevMenu_IsConfirmPressed()) {
 		CloseDevMenu();
-		AudioManager::AudioStopAll();
-		AudioManager::ClearMusic();
-		AudioManager::LowPassFilter = 0.0f;
+		Application::StopAudioAndRumble();
 
 		const char* categoryName = list->Name;
 		const char* sceneName = list->Entries[DevMenu.SubSelection].Name;
@@ -3696,9 +3828,16 @@ void Application::DevMenu_SettingsMenu() {
 		std::string("Scene Browser Mode ") + browserMode[DevMenu.SceneBrowserMode]
 	};
 
+#ifdef DEVELOPER_MODE
+	size_t labelCount = std::size(labels);
+#else
+	// The engine menu only has video and audio settings
+	size_t labelCount = 2;
+#endif
+
 	DevMenu_ScrollToSelection();
 
-	for (size_t i = 0, y = 86; i < 8 && DevMenu.SubScrollPos + i < std::size(labels);
+	for (size_t i = 0, y = 86; i < 8 && DevMenu.SubScrollPos + i < labelCount;
 		i++, y += 14) {
 		DrawDevString(labels[DevMenu.SubScrollPos + i].c_str(),
 			160,
@@ -3707,7 +3846,7 @@ void Application::DevMenu_SettingsMenu() {
 			(size_t)(DevMenu.SubSelection - DevMenu.SubScrollPos) == i);
 	}
 
-	if (DevMenu_MoveSelection(DevMenu.SubSelection, (int)std::size(labels))) {
+	if (DevMenu_MoveSelection(DevMenu.SubSelection, (int)labelCount)) {
 		DevMenu_ScrollToSelection();
 	}
 
@@ -3910,3 +4049,91 @@ void Application::DevMenu_AudioMenu() {
 		DevMenu.Timer = 1 * FrameTimeDesired;
 	}
 }
+
+#ifdef ENABLE_MODS
+void Application::DevMenu_ModsMenu() {
+	DevMenu_DrawMainMenu();
+
+	DrawDevString(DevMenu.ReorderingMod ? "Reordering mod..." : "Manage mods...", Application::WindowWidth / 2, 50, ALIGN_CENTER, true);
+
+	int modCount = (int)ModLoader::Mods.size();
+	if (!modCount) {
+		DrawDevString("No mods found!", 160, 86, ALIGN_LEFT, true);
+
+		if (DevMenu_IsActionPressed("B")) {
+			DevMenu.State = DevMenu_MainMenu;
+			DevMenu.SubSelection = 0;
+			DevMenu.SubScrollPos = 0;
+			DevMenu.Timer = 1 * FrameTimeDesired;
+		}
+		return;
+	}
+
+	for (size_t i = 0, y = 86; i < 8 && DevMenu.SubScrollPos + i < ModLoader::Mods.size(); i++, y += 14) {
+		ModInfo& mod = ModLoader::Mods[DevMenu.SubScrollPos + i];
+		bool isSelected = (size_t)(DevMenu.SubSelection - DevMenu.SubScrollPos) == i;
+
+		int statusX = Application::WindowWidth - 28;
+
+		float nameWidth = (statusX - 14) - MeasureDevString("<") / 2 - 8 - 160;
+		std::string name = DevMenu.ReorderingMod && isSelected ? "> " + mod.Name : mod.Name;
+		DrawDevString(FitDevString(name, nameWidth).c_str(), 160, y, ALIGN_LEFT, isSelected);
+
+		DrawDevString(mod.Active ? "Y" : "N", statusX, y, ALIGN_CENTER, isSelected);
+		if (isSelected) {
+			DrawDevString("<", statusX - 14, y, ALIGN_CENTER, isSelected);
+			DrawDevString(">", statusX + 14, y, ALIGN_CENTER, isSelected);
+		}
+	}
+
+	// A/Enter pick up the selected mod, Up/Down move it, and A/Enter or B put it down
+	if (DevMenu.ReorderingMod) {
+		int direction = 0;
+		if (DevMenu_IsActionRepeated("Up")) {
+			direction = -1;
+		}
+		else if (DevMenu_IsActionRepeated("Down")) {
+			direction = 1;
+		}
+
+		int target = DevMenu.SubSelection + direction;
+		if (direction && target >= 0 && target < modCount) {
+			std::swap(ModLoader::Mods[DevMenu.SubSelection], ModLoader::Mods[target]);
+			DevMenu.SubSelection = target;
+			DevMenu.ModsChanged = true;
+			DevMenu.Timer = 8 * FrameTimeDesired;
+			DevMenu_ScrollToSelection();
+		}
+		DevMenu_UpdateTimer();
+
+		if (DevMenu_IsConfirmPressed() || DevMenu_IsActionPressed("B")) {
+			DevMenu.ReorderingMod = false;
+		}
+		return;
+	}
+
+	if (DevMenu_MoveSelection(DevMenu.SubSelection, modCount)) {
+		DevMenu_ScrollToSelection();
+	}
+
+	if (DevMenu_IsConfirmPressed()) {
+		DevMenu.ReorderingMod = true;
+	}
+	else if (DevMenu_IsActionPressed("Left") || DevMenu_IsActionPressed("Right")) {
+		ModInfo& mod = ModLoader::Mods[DevMenu.SubSelection];
+		mod.Active = !mod.Active;
+		DevMenu.ModsChanged = true;
+	}
+	else if (DevMenu_IsActionPressed("B")) {
+		ModLoader::SaveMods();
+		if (DevMenu.ModsChanged) {
+			ModLoader::LoadMods(false);
+		}
+
+		DevMenu.State = DevMenu_MainMenu;
+		DevMenu.SubSelection = 0;
+		DevMenu.SubScrollPos = 0;
+		DevMenu.Timer = 1 * FrameTimeDesired;
+	}
+}
+#endif

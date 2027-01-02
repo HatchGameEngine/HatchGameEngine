@@ -85,7 +85,7 @@
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <LanguageStandard>stdcpp17</LanguageStandard>
-      <PreprocessorDefinitions>WIN32;TARGET_NAME="$(ProjectName)";DEVELOPER_MODE;GLEW_STATIC;USING_OPENGL;USE_DEFAULT_FONTS;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;USE_CLOCK;USE_MEMORY_CACHE;USE_ZLIB;VM_DEBUG;_WINDOWS;DEBUG;MEMORY_TRACKING;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;TARGET_NAME="$(ProjectName)";DEVELOPER_MODE;ENABLE_MODS;GLEW_STATIC;USING_OPENGL;USE_DEFAULT_FONTS;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;USE_CLOCK;USE_MEMORY_CACHE;USE_ZLIB;VM_DEBUG;_WINDOWS;DEBUG;MEMORY_TRACKING;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level3</WarningLevel>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
@@ -107,7 +107,7 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Debug.exe"</Comm
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <ClCompile>
       <LanguageStandard>stdcpp17</LanguageStandard>
-      <PreprocessorDefinitions>WIN32;TARGET_NAME="$(ProjectName)";DEVELOPER_MODE;GLEW_STATIC;USING_OPENGL;USE_DEFAULT_FONTS;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;USE_CLOCK;USE_MEMORY_CACHE;USE_ZLIB;NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;TARGET_NAME="$(ProjectName)";DEVELOPER_MODE;ENABLE_MODS;GLEW_STATIC;USING_OPENGL;USE_DEFAULT_FONTS;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;USE_CLOCK;USE_MEMORY_CACHE;USE_ZLIB;NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level3</WarningLevel>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
@@ -131,7 +131,7 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <PreprocessorDefinitions>WIN32;TARGET_NAME="$(ProjectName)";DEVELOPER_MODE;GLEW_STATIC;USING_OPENGL;USE_DEFAULT_FONTS;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;USE_CLOCK;USE_MEMORY_CACHE;USE_ZLIB;VM_DEBUG;_WINDOWS;DEBUG;MEMORY_TRACKING;_USE_MATH_DEFINES;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;TARGET_NAME="$(ProjectName)";DEVELOPER_MODE;ENABLE_MODS;GLEW_STATIC;USING_OPENGL;USE_DEFAULT_FONTS;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;USE_CLOCK;USE_MEMORY_CACHE;USE_ZLIB;VM_DEBUG;_WINDOWS;DEBUG;MEMORY_TRACKING;_USE_MATH_DEFINES;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
@@ -151,7 +151,7 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Debug.exe"</Comm
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
       <LanguageStandard>stdcpp17</LanguageStandard>
-      <PreprocessorDefinitions>WIN32;TARGET_NAME="$(ProjectName)";DEVELOPER_MODE;GLEW_STATIC;USING_OPENGL;USE_DEFAULT_FONTS;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;USE_CLOCK;USE_MEMORY_CACHE;USE_ZLIB;USING_ASSIMP;NDEBUG;_WINDOWS;USING_VM_FUNCPTRS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;TARGET_NAME="$(ProjectName)";DEVELOPER_MODE;ENABLE_MODS;GLEW_STATIC;USING_OPENGL;USE_DEFAULT_FONTS;HSL_LIBRARY;HSL_VM;HSL_COMPILER;HSL_STDLIB;USE_CLOCK;USE_MEMORY_CACHE;USE_ZLIB;USING_ASSIMP;NDEBUG;_WINDOWS;USING_VM_FUNCPTRS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
@@ -277,6 +277,7 @@ copy "$(TargetPath)" "$(SolutionDir)..\builds\win\$(TargetName)-Release.exe"</Co
     <ClCompile Include="..\source\engine\resourcetypes\modelformats\Importer.cpp" />
     <ClCompile Include="..\source\engine\resourcetypes\modelformats\MD3Model.cpp" />
     <ClCompile Include="..\source\engine\resourcetypes\modelformats\RSDKModel.cpp" />
+    <ClCompile Include="..\source\engine\resourcetypes\ModLoader.cpp" />
     <ClCompile Include="..\source\engine\resourcetypes\ResourceManager.cpp" />
     <ClCompile Include="..\source\engine\resourcetypes\SceneFormats\HatchSceneReader.cpp" />
     <ClCompile Include="..\source\engine\resourcetypes\sceneformats\RSDKSceneReader.cpp" />
