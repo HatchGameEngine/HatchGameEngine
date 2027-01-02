@@ -362,45 +362,76 @@ void IModel::DoVertexFrameInterpolation(Mesh* mesh,
 	}
 }
 
-void IModel::UpdateChannel(Matrix4x4* out, NodeAnim* channel, Uint32 frame) {
+void IModel::GetChannelValues(NodeAnim* channel, Uint32 frame, Vector3* pos, Vector4* rot, Vector3* scale) {
 	Uint32 keyframe = GetKeyFrame(frame);
 	Sint64 inbetween = GetInBetween(frame);
 
 	// TODO: Use the keys' time values instead of what I'm doing
 	// right now
 	if (inbetween == 0) {
-		AnimVectorKey& p1 = channel->PositionKeys[keyframe % channel->NumPositionKeys];
-		AnimQuaternionKey& r1 = channel->RotationKeys[keyframe % channel->NumRotationKeys];
-		AnimVectorKey& s1 = channel->ScalingKeys[keyframe % channel->NumScalingKeys];
-
-		MakeChannelMatrix(out, &p1.Value, &r1.Value, &s1.Value);
+		*pos = channel->PositionKeys[keyframe % channel->NumPositionKeys].Value;
+		*rot = channel->RotationKeys[keyframe % channel->NumRotationKeys].Value;
+		*scale = channel->ScalingKeys[keyframe % channel->NumScalingKeys].Value;
 	}
 	else if (inbetween == 0x10000) {
-		AnimVectorKey& p2 =
-			channel->PositionKeys[(keyframe + 1) % channel->NumPositionKeys];
-		AnimQuaternionKey& r2 =
-			channel->RotationKeys[(keyframe + 1) % channel->NumRotationKeys];
-		AnimVectorKey& s2 = channel->ScalingKeys[(keyframe + 1) % channel->NumScalingKeys];
-
-		MakeChannelMatrix(out, &p2.Value, &r2.Value, &s2.Value);
+		*pos = channel->PositionKeys[(keyframe + 1) % channel->NumPositionKeys].Value;
+		*rot = channel->RotationKeys[(keyframe + 1) % channel->NumRotationKeys].Value;
+		*scale = channel->ScalingKeys[(keyframe + 1) % channel->NumScalingKeys].Value;
 	}
 	else {
 		AnimVectorKey& p1 = channel->PositionKeys[keyframe % channel->NumPositionKeys];
-		AnimVectorKey& p2 =
-			channel->PositionKeys[(keyframe + 1) % channel->NumPositionKeys];
+		AnimVectorKey& p2 = channel->PositionKeys[(keyframe + 1) % channel->NumPositionKeys];
 
 		AnimQuaternionKey& r1 = channel->RotationKeys[keyframe % channel->NumRotationKeys];
-		AnimQuaternionKey& r2 =
-			channel->RotationKeys[(keyframe + 1) % channel->NumRotationKeys];
+		AnimQuaternionKey& r2 = channel->RotationKeys[(keyframe + 1) % channel->NumRotationKeys];
 
 		AnimVectorKey& s1 = channel->ScalingKeys[keyframe % channel->NumScalingKeys];
 		AnimVectorKey& s2 = channel->ScalingKeys[(keyframe + 1) % channel->NumScalingKeys];
 
-		Vector3 pos = Vector::Interpolate(p1.Value, p2.Value, inbetween);
-		Vector4 rot = InterpolateQuaternions(r1.Value, r2.Value, inbetween);
-		Vector3 scale = Vector::Interpolate(s1.Value, s2.Value, inbetween);
+		*pos = Vector::Interpolate(p1.Value, p2.Value, inbetween);
+		*rot = InterpolateQuaternions(r1.Value, r2.Value, inbetween);
+		*scale = Vector::Interpolate(s1.Value, s2.Value, inbetween);
+	}
+}
 
-		MakeChannelMatrix(out, &pos, &rot, &scale);
+void IModel::UpdateChannel(Matrix4x4* out, NodeAnim* channel, Uint32 frame) {
+	Vector3 pos, scale;
+	Vector4 rot;
+
+	GetChannelValues(channel, frame, &pos, &rot, &scale);
+
+	MakeChannelMatrix(out, &pos, &rot, &scale);
+}
+
+// Poses a node partway between two animations, blend going from 0 (all of A) to 0x10000 (all of B).
+// A node that only one of them animates takes that one's pose
+void IModel::AnimateNodeBlended(ModelNode* node, SkeletalAnim* animationA, Uint32 frameA, SkeletalAnim* animationB, Uint32 frameB, Sint64 blend, Matrix4x4* parentMatrix) {
+	NodeAnim* nodeAnimA = animationA->NodeLookup->Get(node->Name);
+	NodeAnim* nodeAnimB = animationB->NodeLookup->Get(node->Name);
+	if (nodeAnimA && nodeAnimB) {
+		Vector3 posA, scaleA, posB, scaleB;
+		Vector4 rotA, rotB;
+
+		GetChannelValues(nodeAnimA, frameA, &posA, &rotA, &scaleA);
+		GetChannelValues(nodeAnimB, frameB, &posB, &rotB, &scaleB);
+
+		Vector3 pos = Vector::Interpolate(posA, posB, blend);
+		Vector4 rot = InterpolateQuaternions(rotA, rotB, blend);
+		Vector3 scale = Vector::Interpolate(scaleA, scaleB, blend);
+
+		MakeChannelMatrix(node->LocalTransform, &pos, &rot, &scale);
+	}
+	else if (nodeAnimA) {
+		UpdateChannel(node->LocalTransform, nodeAnimA, frameA);
+	}
+	else if (nodeAnimB) {
+		UpdateChannel(node->LocalTransform, nodeAnimB, frameB);
+	}
+
+	Matrix4x4::Multiply(node->GlobalTransform, node->LocalTransform, parentMatrix);
+
+	for (size_t i = 0; i < node->Children.size(); i++) {
+		AnimateNodeBlended(node->Children[i], animationA, frameA, animationB, frameB, blend, node->GlobalTransform);
 	}
 }
 
@@ -414,6 +445,31 @@ void IModel::Animate(Armature* armature, ModelAnim* animation, Uint32 frame) {
 	}
 
 	Pose(armature, animation->Skeletal, frame);
+
+	armature->UpdateSkeletons();
+}
+
+void IModel::Animate(Armature* armature, ModelAnim* animationA, Uint32 frameA, ModelAnim* animationB, Uint32 frameB, float blend) {
+	if (animationA->Skeletal == nullptr || animationB->Skeletal == nullptr) {
+		Animate(armature, animationA, frameA);
+		return;
+	}
+
+	if (armature == nullptr) {
+		armature = BaseArmature;
+	}
+
+	if (blend < 0.0f) {
+		blend = 0.0f;
+	}
+	else if (blend > 1.0f) {
+		blend = 1.0f;
+	}
+
+	Matrix4x4 identity;
+	Matrix4x4::Identity(&identity);
+
+	AnimateNodeBlended(armature->RootNode, animationA->Skeletal, frameA, animationB->Skeletal, frameB, (Sint64)(blend * 0x10000), &identity);
 
 	armature->UpdateSkeletons();
 }

@@ -10872,6 +10872,9 @@ VMValue Model_CreateArmature(int argCount, VMValue* args, VMThread* thread) {
  * \param armature (integer): The armature index to pose.
  * \paramOpt animation (integer): Animation to pose the armature.
  * \paramOpt frame (decimal): Frame to pose the armature.
+ * \paramOpt animationB (integer): A second animation to blend the pose towards.
+ * \paramOpt frameB (decimal): Frame of the second animation.
+ * \paramOpt blend (decimal): How far to blend towards the second animation, from 0.0 (only the first) to 1.0 (only the second).
  * \ns Model
  */
 VMValue Model_PoseArmature(int argCount, VMValue* args, VMThread* thread) {
@@ -10894,7 +10897,21 @@ VMValue Model_PoseArmature(int argCount, VMValue* args, VMThread* thread) {
 
 		CHECK_MODEL_ANIMATION_INDEX(animation);
 
-		model->Animate(model->Armatures[armature], model->Animations[animation], frame);
+		if (argCount >= 7) {
+			int animationB = GET_ARG(4, GetInteger);
+			int frameB = GET_ARG(5, GetDecimal) * 0x100;
+			float blend = GET_ARG(6, GetDecimal);
+			if (frameB < 0) {
+				frameB = 0;
+			}
+
+			CHECK_MODEL_ANIMATION_INDEX(animationB);
+
+			model->Animate(model->Armatures[armature], model->Animations[animation], frame, model->Animations[animationB], frameB, blend);
+		}
+		else {
+			model->Animate(model->Armatures[armature], model->Animations[animation], frame);
+		}
 	}
 	else {
 		// Just update the skeletons

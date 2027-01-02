@@ -10,7 +10,9 @@
 
 class IModel {
 private:
+	void GetChannelValues(NodeAnim* channel, Uint32 frame, Vector3* pos, Vector4* rot, Vector3* scale);
 	void UpdateChannel(Matrix4x4* out, NodeAnim* channel, Uint32 frame);
+	void AnimateNodeBlended(ModelNode* node, SkeletalAnim* animationA, Uint32 frameA, SkeletalAnim* animationB, Uint32 frameB, Sint64 blend, Matrix4x4* parentMatrix);
 
 public:
 	vector<Mesh*> Meshes;
@@ -48,6 +50,7 @@ public:
 		Vector3** normalBuffer,
 		Vector2** uvBuffer);
 	void Animate(Armature* armature, ModelAnim* animation, Uint32 frame);
+	void Animate(Armature* armature, ModelAnim* animationA, Uint32 frameA, ModelAnim* animationB, Uint32 frameB, float blend);
 	void Animate(Uint16 animation, Uint32 frame);
 	int GetAnimationIndex(const char* animationName);
 	int NewArmature();
