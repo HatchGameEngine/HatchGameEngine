@@ -19756,9 +19756,6 @@ VMValue Video_Pause(int argCount, VMValue* args, Uint32 threadID) {
 		return NULL_VAL;
 	}
 	video->Player->Pause();
-#else
-	(void)video;
-#endif
 	return NULL_VAL;
 }
 /***
@@ -19818,9 +19815,9 @@ VMValue Video_Close(int argCount, VMValue* args, Uint32 threadID) {
 }
 /***
  * Video.IsBuffering
- * \desc
- * \return
  * \desc Checks whether a video is waiting on its decoder.
+ * \param video (integer): The video index.
+ * \return boolean Returns a boolean value.
  * \ns Video
  */
 VMValue Video_IsBuffering(int argCount, VMValue* args, Uint32 threadID) {
